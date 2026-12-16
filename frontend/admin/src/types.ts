@@ -470,3 +470,32 @@ export interface ActivityStatsVO {
   quotaTotal: number
   quotaUsed: number
 }
+
+// ===== 审计日志 =====
+export interface LoginLogVO {
+  id: number
+  tenantId: number
+  userId: number
+  username: string
+  success: number
+  failReason?: string
+  ip?: string
+  ua?: string
+  createdAt?: string
+}
+
+export interface OperLogVO {
+  id: number
+  tenantId: number
+  userId: number
+  module: string
+  action: string
+  method: string
+  uri: string
+  requestSummary?: string
+  responseCode: number
+  costMs: number
+  traceId?: string
+  ip?: string
+  createdAt?: string
+}

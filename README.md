@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，20 页）与 `deploy/`（Compose + K8s 清单）已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，21 页）与 `deploy/`（Compose + K8s 清单）已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -12,10 +12,10 @@
 | `saas-common` | - | 统一响应 `R`/`PageResult`、错误码、`BizException`、`UserContext`、`JwtUtil`、`ActivityTypeEnum`（61 = 60 玩法 + COUPON） |
 | `saas-api` | - | MQ 消息体 + `SystemAuthFeignClient`、`OrgFeignClient`、`MemberFeignClient`、`ProductFeignClient`、`MarketingFeignClient`、`TradeFeignClient`、`PayFeignClient` 及 DTO |
 | `saas-framework` | - | Web 自动配置：全局异常、`X-Trace-Id` 过滤器、`UserContext` 过滤器、Jackson 时间格式 + 金额两位小数字符串 |
-| `saas-gateway` | 8100 | 路由 + JWT 鉴权：校验 token、剥离伪造身份头、注入 `X-User-*`；白名单 `/api/auth/login`；`/internal/**` 不转发；`/api/marketing/**`→8107、`/api/trade/**`→8108、`/api/pay/**`→8109 |
-| `saas-auth` | 8101 | `POST /api/auth/login`、`GET /api/auth/me`；Feign 调 system 聚合账号 → BCrypt 校验 → 签发 JWT |
+| `saas-gateway` | 8100 | 路由 + JWT 鉴权：校验 token、剥离伪造身份头、注入 `X-User-*`；白名单 `/api/auth/login`；`/internal/**` 不转发；写操作经 `OperLogGlobalFilter` 异步上报操作日志到 infra；`/api/marketing/**`→8107、`/api/trade/**`→8108、`/api/pay/**`→8109 |
+| `saas-auth` | 8101 | `POST /api/auth/login`（成功/失败均写登录日志到 infra）、`GET /api/auth/me`；Feign 调 system 聚合账号 → BCrypt 校验 → 签发 JWT |
 | `saas-system` | 8102 | 租户/账号/角色/菜单/参数；`/api/system/users`、`/roles`、`/menus`、`/configs/{key}`；内部接口 `/internal/system/users/auth` |
-| `saas-infra` | 8103 | 操作日志/登录日志分页查询 |
+| `saas-infra` | 8103 | 操作日志/登录日志分页查询（用户名/结果、模块/方法/URI 筛选）；内部接口 `/internal/infra/login-logs`、`/internal/infra/oper-logs` 供 auth / 网关写入 |
 | `saas-org` | 8104 | 品牌/门店查询，`DataScopeService` 按 `ALL/BRAND/STORE` 收敛数据范围；内部接口 `/internal/org/stores`、`/stores/{id}` |
 | `saas-member` | 8105 | 会员规则（7 key 继承覆盖 + 强制下发 + 审计 + Caffeine 缓存）、等级、会员/标签/分群/签到、积分/成长/储值内部接口 |
 | `saas-product` | 8106 | 分类树、连锁商品 + SKU、门店自建商品、铺货下发（幂等）、门店改价/上下架、库存；内部价格/库存接口 |
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包/标签管理/操作与登录日志等）；自动化测试、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包管理、标签管理独立页等）；自动化测试、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -34,7 +34,7 @@
 | 00~07 | 蓝图 / 概览 / 需求 / PRD / 功能清单 / 流程 / 商业 / 合规 | 需求与规划层（v2.0） |
 | 08~12 | 技术规格书 / 系统设计 / 工程规范与部署 / 测试验收标准 / 工程约束清单 | 施工与质量层（55 表 DDL、60 玩法枚举、错误码、架构与部署设计） |
 | 13 | 视觉设计系统 | 设计令牌（真源 `frontend/admin/src/styles/tokens.css`）、字体/布局/组件/状态映射/数据可视化/无障碍规范 |
-| 14 | 页面与交互规格 | 20 个路由页面逐页规格、通用交互约定、角色与数据范围差异、演示路径 |
+| 14 | 页面与交互规格 | 21 个路由页面逐页规格、通用交互约定、角色与数据范围差异、演示路径 |
 | 15 | API 接口文档 | 公共约定与错误码、对外 REST 清单（auth/system/infra/org/member/product/marketing/trade/pay）、内部 Feign 清单与调用链、关键流程示例、枚举速查 |
 | 16 | 测试与验收报告 | 测试方法与用例结果（A~H 共 60+ 项）、缺陷修复记录、性能/HA 现状、验收对照、遗留风险与下一步测试计划 |
 | 17 | 部署与运维手册 | 拓扑、环境要求、配置清单、本地/Compose/K8s 部署、扩缩容与回滚、故障排查、压测方法、M3 中间件替换指引、发布清单、安全基线 |
@@ -75,7 +75,8 @@ npm run dev        # http://127.0.0.1:5173
 npm run build      # 类型检查 vue-tsc + 产物构建到 dist/
 ```
 
-前端页面（20 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/segments` 标签与分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
+前端页面（21 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/segments` 标签与分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）、`/system/logs` 审计日志（登录日志：成功/失败/原因/IP/UA；操作日志：模块/动作/方法/URI/响应码/耗时/TraceId/操作人，均支持筛选分页）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
+- 审计日志写入：登录成功/失败由 `saas-auth` 经 `InfraFeignClient` 写入 `saas-infra`（记录租户/用户/失败原因/IP/UA，写日志失败不影响登录）；经网关的写操作（POST/PUT/DELETE/PATCH，登录与支付回调除外）由 `OperLogGlobalFilter` 在响应结束后经 WebClient 异步上报（/internal/** 网关不转发）。
 前端约定：令牌存 `sessionStorage`（按标签页隔离，不落 `localStorage`、不进 URL）；`src/api/request.ts` 统一注入 `Authorization`、解包 `R<T>`、401 自动清理会话并跳登录、业务错误统一提示；API 模块按域拆分 `src/api/{auth,org,member,product,marketing,trade,pay,system}.ts`；生产部署需 Nginx 将 `/api` 反代到 gateway 8100 并做 SPA history fallback（见 `deploy/nginx/admin.conf`）。
 - **容器编排（Docker Compose）**：`deploy/docker-compose.yml` 将 10 个后端服务 + 前端 Nginx 放入同一 bridge 网络；服务间通过环境变量 `SAAS_*_URL=http://saas-xxx:port` 覆盖 Feign/网关地址，对外只暴露网关 `8100` 与商家后台 `8080`：
 

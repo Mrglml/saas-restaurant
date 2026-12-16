@@ -16,4 +16,8 @@ public interface SystemAuthFeignClient {
 
     @PostMapping("/users/{userId}/login-success")
     void touchLoginSuccess(@PathVariable("userId") Long userId);
+
+    /** 按租户编码解析租户 ID（失败登录埋点用）；不存在返回 0。 */
+    @GetMapping("/tenants/resolve")
+    Long resolveTenantId(@RequestParam("tenantCode") String tenantCode);
 }

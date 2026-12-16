@@ -106,6 +106,10 @@
             <el-icon><Tools /></el-icon>
             <span>系统管理</span>
           </el-menu-item>
+          <el-menu-item index="/system/logs">
+            <el-icon><Document /></el-icon>
+            <span>审计日志</span>
+          </el-menu-item>
         </el-menu-item-group>
       </el-menu>
     </el-aside>
@@ -152,6 +156,7 @@ import {
   CircleCheck,
   Coin,
   DataBoard,
+  Document,
   FolderOpened,
   Goods,
   List,
