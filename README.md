@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，21 页）与 `deploy/`（Compose + K8s 清单）已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，21 页）、`deploy/`（Compose + K8s 清单）、自动化测试（38 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包管理、标签管理独立页等）；自动化测试、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包管理、标签管理独立页等）；更多模块的自动化测试（支付/拼团/营销发奖等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -194,6 +194,23 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
   - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。
   - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
   - 注：`saas-marketing` 的 `trial-calculate` 在 item 未带 `unitPrice` 时会经 product `price-batch` 自动补价、补分类/名称/规格。
+
+## 自动化测试与 CI
+
+- **测试用例（38 例，全部通过，无外部中间件依赖）**：
+
+| 测试类 | 模块 | 数量 | 覆盖点 |
+|---|---|---|---|
+| `CalculateServiceTest` | `saas-marketing` | 16 | 8 步试算黄金链路（特价→满量→满减/满折→会员折扣→券→积分）、最低价优先、QTY 组合价/第 N 件/赠品、满赠、满减取最大与打平取高门槛、券门槛按满减后余额校验及各类 40905、可用券推荐排序、积分双重封顶、会员服务降级（degraded / 50301）、calcHash 不一致 40904、参数校验 |
+| `ActivitySchemaValidatorTest` | `saas-marketing` | 10 | 61 类型 rule_json 校验：满减/满折/满赠、三类券模板与有效期、商品/满量/第 N 件、秒杀/拼团/充值/定向券/券包/积分商城、13 类发奖型触发事件与 rewards 项、未知类型与 P2 未开放玩法（40001）、小数位与负数校验 |
+| `TradeStatsServiceTest` | `saas-trade` | 5 | 真实 H2 + Flyway + MyBatis-Plus：订单统计聚合（单量/已支付含后续退款/退款额/营销让利/客单价/状态/类型/近 7 日/门店 TOP）、ALL/BRAND/STORE/会员数据范围收敛与空范围、租户隔离 |
+| `OrderServiceTest` | `saas-trade` | 7 | 真实 H2 + Mock 全部 Feign：成功下单落库（订单/明细/支付单）、幂等重放、幂等冲突 40902、库存不足逆序补偿（释放券+返积分+删占位单）、锁券后积分失败仅释放券、建支付单失败保留订单可重放补建、参数校验 |
+
+- **运行方式**：
+  - 全量：`mvn test`（约 25s，首次启动 2 个 Spring 测试上下文；报告在各模块 `target/surefire-reports/`）。
+  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test`。
+  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
+- **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
 
 ## 约定（详见 `docs/12-工程约束清单.md`）
 
