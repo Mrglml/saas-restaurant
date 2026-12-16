@@ -1,0 +1,122 @@
+package com.restaurant.saas.api.member;
+
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** saas-member 内部接口契约（/internal/member/**）。 */
+public class MemberApiDtos {
+
+    @Data
+    public static class RuleItem {
+        private String value;
+        private String source;
+        private Integer version;
+    }
+
+    @Data
+    public static class EffectiveRules {
+        private Long storeId;
+        private Map<String, RuleItem> rules = new LinkedHashMap<>();
+    }
+
+    @Data
+    public static class MemberBrief {
+        private Long id;
+        private String phoneMask;
+        private String name;
+        private Integer tierNo;
+        private Integer growth;
+        private Integer points;
+        private BigDecimal balance;
+        private Integer status;
+    }
+
+    @Data
+    public static class PointsReq {
+        private Long tenantId;
+        private Long memberId;
+        private Integer points;
+        private String bizNo;
+        private String remark;
+    }
+
+    @Data
+    public static class PointsResult {
+        private Long memberId;
+        private Integer points;
+        private String bizNo;
+    }
+
+    @Data
+    public static class PointsCheckResult {
+        private Long memberId;
+        private Integer points;
+        private Boolean enough;
+    }
+
+    @Data
+    public static class PointsChangeReq {
+        private Long tenantId;
+        private Long memberId;
+        private Integer delta;
+        private String bizType;
+        private String bizNo;
+        private String remark;
+    }
+
+    @Data
+    public static class GrowthReq {
+        private Long tenantId;
+        private Long memberId;
+        private Integer growth;
+        private String bizNo;
+    }
+
+    @Data
+    public static class GrowthResult {
+        private Long memberId;
+        private Integer growth;
+        private Integer tierNo;
+        private Boolean levelUp;
+    }
+
+    @Data
+    public static class BalanceReq {
+        private Long tenantId;
+        private Long memberId;
+        private BigDecimal amount;
+        private String bizType;
+        private String bizNo;
+        private String remark;
+    }
+
+    @Data
+    public static class BalanceResult {
+        private Long memberId;
+        private BigDecimal balance;
+    }
+
+    @Data
+    public static class SegmentMembers {
+        private long total;
+        private List<Long> memberIds = new ArrayList<>();
+    }
+
+    @Data
+    public static class SegmentPreviewReq {
+        private Long tenantId;
+        private Long segmentId;
+        private com.fasterxml.jackson.databind.JsonNode ruleJson;
+    }
+
+    @Data
+    public static class SegmentPreviewResult {
+        private Integer count;
+        private List<Long> sample = new ArrayList<>();
+    }
+}

@@ -1,0 +1,133 @@
+package com.restaurant.saas.gateway.filter;
+
+import com.restaurant.saas.common.constant.HeaderNames;
+import com.restaurant.saas.common.context.TraceIdHolder;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.common.result.R;
+import com.restaurant.saas.common.util.JsonUtil;
+import com.restaurant.saas.common.util.JwtUtil;
+import io.jsonwebtoken.ExpiredJwtException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.core.Ordered;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Mono;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 网关鉴权：校验 JWT，剥离客户端伪造的身份头，再按 claim 注入 X-User-* 透传给下游。
+ * 白名单：登录、actuator；/internal/** 一律不放行。
+ */
+@Component
+public class AuthGlobalFilter implements GlobalFilter, Ordered {
+    private static final Set<String> WHITE_LIST = new HashSet<>(Arrays.asList(
+            "/api/auth/login",
+            "/api/pay/mock-notify"
+    ));
+
+    private final String jwtSecret;
+
+    public AuthGlobalFilter(@Value("${saas.jwt.secret}") String jwtSecret) {
+        this.jwtSecret = jwtSecret;
+    }
+
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        ServerHttpRequest request = exchange.getRequest();
+        String path = request.getURI().getPath();
+
+        if (path.startsWith("/internal/")) {
+            return reject(exchange, ErrorCode.FORBIDDEN);
+        }
+        if (path.startsWith("/actuator") || WHITE_LIST.contains(path)) {
+            return chain.filter(stripIdentityHeaders(exchange));
+        }
+
+        String auth = request.getHeaders().getFirst(HeaderNames.AUTHORIZATION);
+        if (auth == null || !auth.startsWith(HeaderNames.BEARER_PREFIX)) {
+            return reject(exchange, ErrorCode.UNAUTHORIZED, "未登录或缺少凭证");
+        }
+        UserContext ctx;
+        try {
+            ctx = JwtUtil.parse(jwtSecret, auth.substring(HeaderNames.BEARER_PREFIX.length()));
+        } catch (ExpiredJwtException e) {
+            return reject(exchange, ErrorCode.TOKEN_EXPIRED, "登录已过期");
+        } catch (Exception e) {
+            return reject(exchange, ErrorCode.UNAUTHORIZED, "凭证无效");
+        }
+
+        ServerHttpRequest mutated = request.mutate().headers(h -> {
+            removeIdentityHeaders(h);
+            h.set(HeaderNames.USER_ID, String.valueOf(ctx.getUserId()));
+            h.set(HeaderNames.TENANT_ID, String.valueOf(ctx.getTenantId()));
+            if (ctx.getUsername() != null) h.set(HeaderNames.USERNAME, ctx.getUsername());
+            h.set(HeaderNames.ROLE_CODES, String.join(",", ctx.getRoleCodes()));
+            if (ctx.getBrandId() != null) h.set(HeaderNames.BRAND_ID, String.valueOf(ctx.getBrandId()));
+            h.set(HeaderNames.STORE_IDS, joinLongs(ctx.getStoreIds()));
+            if (ctx.getDataScope() != null) h.set(HeaderNames.DATA_SCOPE, ctx.getDataScope());
+        }).build();
+        return chain.filter(exchange.mutate().request(mutated).build());
+    }
+
+    private ServerWebExchange stripIdentityHeaders(ServerWebExchange exchange) {
+        ServerHttpRequest req = exchange.getRequest().mutate()
+                .headers(this::removeIdentityHeaders).build();
+        return exchange.mutate().request(req).build();
+    }
+
+    private void removeIdentityHeaders(org.springframework.http.HttpHeaders h) {
+        h.remove(HeaderNames.USER_ID);
+        h.remove(HeaderNames.TENANT_ID);
+        h.remove(HeaderNames.USERNAME);
+        h.remove(HeaderNames.ROLE_CODES);
+        h.remove(HeaderNames.BRAND_ID);
+        h.remove(HeaderNames.STORE_IDS);
+        h.remove(HeaderNames.DATA_SCOPE);
+    }
+
+    private String joinLongs(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(ids.get(i));
+        }
+        return sb.toString();
+    }
+
+    private Mono<Void> reject(ServerWebExchange exchange, ErrorCode ec) {
+        return reject(exchange, ec, ec.getMsg());
+    }
+
+    private Mono<Void> reject(ServerWebExchange exchange, ErrorCode ec, String msg) {
+        ServerHttpResponse response = exchange.getResponse();
+        response.setStatusCode(HttpStatus.valueOf(ec.getHttpStatus()));
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        String traceId = exchange.getRequest().getHeaders().getFirst(HeaderNames.TRACE_ID);
+        TraceIdHolder.set(traceId);
+        byte[] body;
+        try {
+            body = JsonUtil.toJson(R.fail(ec.getCode(), msg)).getBytes(StandardCharsets.UTF_8);
+        } finally {
+            TraceIdHolder.clear();
+        }
+        DataBuffer buffer = response.bufferFactory().wrap(body);
+        return response.writeWith(Mono.just(buffer));
+    }
+
+    @Override
+    public int getOrder() { return Ordered.HIGHEST_PRECEDENCE + 100; }
+}

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: saas-trade
+  namespace: saas
+  labels:
+    app: saas-trade
+spec:
+  type: ClusterIP
+  selector:
+    app: saas-trade
+  ports:
+    - name: http
+      port: 8108
+      targetPort: http

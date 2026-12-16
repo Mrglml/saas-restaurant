@@ -1,0 +1,132 @@
+package com.restaurant.saas.member.internal;
+
+import com.restaurant.saas.member.dto.InternalDtos;
+import com.restaurant.saas.member.dto.MemberDtos;
+import com.restaurant.saas.member.dto.RuleDtos;
+import com.restaurant.saas.member.service.MemberRuleService;
+import com.restaurant.saas.member.service.MemberService;
+import com.restaurant.saas.member.service.SegmentService;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/** 供 trade/marketing/pay 调用的内部接口（/internal/member/**，网关不转发）。 */
+@RestController
+@RequestMapping("/internal/member")
+public class MemberInternalController {
+
+    private final MemberRuleService ruleService;
+    private final MemberService memberService;
+    private final SegmentService segmentService;
+
+    public MemberInternalController(MemberRuleService ruleService, MemberService memberService,
+                                    SegmentService segmentService) {
+        this.ruleService = ruleService;
+        this.memberService = memberService;
+        this.segmentService = segmentService;
+    }
+
+    @GetMapping("/rules/effective")
+    public RuleDtos.EffectiveVO effective(@RequestParam Long tenantId,
+                                          @RequestParam(required = false) Long storeId) {
+        Map<String, RuleDtos.RuleItemVO> rules = ruleService.effectiveForTenant(tenantId, storeId);
+        RuleDtos.EffectiveVO vo = new RuleDtos.EffectiveVO();
+        vo.setStoreId(storeId);
+        vo.setRules(new java.util.LinkedHashMap<>(rules));
+        return vo;
+    }
+
+    @PostMapping("/members/register")
+    public MemberDtos.MemberBriefVO register(@RequestBody InternalDtos.InternalRegisterReq req) {
+        return memberService.register(req);
+    }
+
+    @GetMapping("/members/{id}")
+    public MemberDtos.MemberBriefVO brief(@PathVariable("id") Long id, @RequestParam Long tenantId) {
+        return memberService.brief(tenantId, id);
+    }
+
+    @GetMapping("/members/batch")
+    public List<MemberDtos.MemberBriefVO> briefBatch(@RequestParam Long tenantId,
+                                                     @RequestParam List<Long> ids) {
+        return memberService.briefBatch(tenantId, ids);
+    }
+
+    @PostMapping("/points/check")
+    public InternalDtos.PointsCheckVO pointsCheck(@RequestBody InternalDtos.PointsCheckReq req) {
+        return memberService.pointsCheck(req);
+    }
+
+    @PostMapping("/points/deduct")
+    public InternalDtos.PointsResultVO pointsDeduct(@RequestBody InternalDtos.InternalPointsReq req) {
+        return memberService.pointsDeduct(req);
+    }
+
+    @PostMapping("/points/release")
+    public InternalDtos.PointsResultVO pointsRelease(@RequestBody InternalDtos.InternalPointsReq req) {
+        return memberService.pointsRelease(req);
+    }
+
+    @PostMapping("/points/add")
+    public InternalDtos.PointsResultVO pointsAdd(@RequestBody InternalDtos.InternalPointsReq req) {
+        return memberService.pointsAdd(req);
+    }
+
+    @PostMapping("/points/refund")
+    public InternalDtos.PointsResultVO pointsRefund(@RequestBody InternalDtos.InternalPointsReq req) {
+        return memberService.pointsRefund(req);
+    }
+
+    @PostMapping("/points/change")
+    public InternalDtos.PointsResultVO pointsChange(@RequestBody InternalDtos.PointsChangeReq req) {
+        return memberService.pointsChange(req);
+    }
+
+    @GetMapping("/members/ids")
+    public List<Long> allMemberIds(@RequestParam Long tenantId,
+                                   @RequestParam(defaultValue = "1000") int limit) {
+        return memberService.allMemberIds(tenantId, limit);
+    }
+
+    @PostMapping("/growth/add")
+    public InternalDtos.GrowthResultVO growthAdd(@RequestBody InternalDtos.GrowthReq req) {
+        return memberService.growthAdd(req);
+    }
+
+    @PostMapping("/balance/add")
+    public InternalDtos.BalanceResultVO balanceAdd(@RequestBody InternalDtos.BalanceReq req) {
+        return memberService.balanceAdd(req);
+    }
+
+    @PostMapping("/segments/preview")
+    public com.restaurant.saas.member.dto.SegmentDtos.PreviewVO segmentPreview(
+            @RequestBody InternalDtos.SegmentPreviewReq req) {
+        com.restaurant.saas.common.context.UserContext ctx = new com.restaurant.saas.common.context.UserContext();
+        ctx.setTenantId(req.getTenantId());
+        ctx.setUserId(0L);
+        com.restaurant.saas.member.dto.SegmentDtos.PreviewReq pr = new com.restaurant.saas.member.dto.SegmentDtos.PreviewReq();
+        pr.setSegmentId(req.getSegmentId());
+        pr.setRuleJson(req.getRuleJson());
+        return segmentService.preview(ctx, pr);
+    }
+
+    @GetMapping("/segments/{id}/members")
+    public InternalDtos.SegmentMembersVO segmentMembers(@PathVariable("id") Long id,
+                                                        @RequestParam Long tenantId,
+                                                        @RequestParam(defaultValue = "1") int page,
+                                                        @RequestParam(defaultValue = "50") int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 500);
+        InternalDtos.SegmentMembersVO vo = new InternalDtos.SegmentMembersVO();
+        vo.setTotal(segmentService.memberCount(tenantId, id));
+        vo.setMemberIds(segmentService.memberIds(tenantId, id, (p - 1) * s, s));
+        return vo;
+    }
+}

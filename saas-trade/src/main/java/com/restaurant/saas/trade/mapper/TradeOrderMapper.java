@@ -1,0 +1,48 @@
+package com.restaurant.saas.trade.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.restaurant.saas.trade.entity.TradeOrder;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Mapper
+public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
+
+    /** 支付成功：仅 CREATED → PAID（条件更新，幂等由调用方判读）。 */
+    @Update("UPDATE trade_order SET status = 'PAID', paid_amount = #{amount}, paid_time = #{time}, updated_at = #{time} "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED'")
+    int markPaid(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                 @Param("amount") BigDecimal amount, @Param("time") LocalDateTime time);
+
+    /** 取消/超时关单：仅 CREATED → CLOSED。 */
+    @Update("UPDATE trade_order SET status = 'CLOSED', closed_time = #{time}, close_reason = #{reason}, updated_at = #{time} "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED'")
+    int closeIfCreated(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                       @Param("reason") String reason, @Param("time") LocalDateTime time);
+
+    @Update("UPDATE trade_order SET release_done = 1, updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}")
+    int markReleaseDone(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo);
+
+    @Update("UPDATE trade_order SET stock_settled = 1, updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}")
+    int markStockSettled(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo);
+
+    @Update("UPDATE trade_order SET status = 'REFUNDING', updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status IN ('PAID','COMPLETED')")
+    int markRefunding(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo);
+
+    @Update("UPDATE trade_order SET status = #{toStatus}, updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'REFUNDING'")
+    int revertRefunding(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                        @Param("toStatus") String toStatus);
+
+    @Update("UPDATE trade_order SET status = 'REFUNDED', updated_at = #{time} "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'REFUNDING'")
+    int markRefunded(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                     @Param("time") LocalDateTime time);
+}

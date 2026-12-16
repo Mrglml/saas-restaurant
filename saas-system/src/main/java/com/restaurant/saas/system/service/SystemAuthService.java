@@ -1,0 +1,80 @@
+package com.restaurant.saas.system.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.restaurant.saas.api.system.SystemUserAuthDTO;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.system.entity.SysTenant;
+import com.restaurant.saas.system.entity.SysUser;
+import com.restaurant.saas.system.mapper.SysTenantMapper;
+import com.restaurant.saas.system.mapper.SysUserMapper;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 登录鉴权聚合：租户 + 账号 + 角色/数据范围 + 可管门店。 */
+@Service
+public class SystemAuthService {
+
+    private final SysTenantMapper tenantMapper;
+    private final SysUserMapper userMapper;
+
+    public SystemAuthService(SysTenantMapper tenantMapper, SysUserMapper userMapper) {
+        this.tenantMapper = tenantMapper;
+        this.userMapper = userMapper;
+    }
+
+    public SystemUserAuthDTO getAuthUser(String tenantCode, String username) {
+        SysTenant tenant = tenantMapper.selectOne(new LambdaQueryWrapper<SysTenant>()
+                .eq(SysTenant::getCode, tenantCode).eq(SysTenant::getStatus, 1));
+        if (tenant == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "租户不存在或已停用");
+        }
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getTenantId, tenant.getId()).eq(SysUser::getUsername, username));
+        if (user == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "账号或密码错误");
+        }
+        SystemUserAuthDTO dto = new SystemUserAuthDTO();
+        dto.setUserId(user.getId());
+        dto.setTenantId(tenant.getId());
+        dto.setTenantCode(tenant.getCode());
+        dto.setUsername(user.getUsername());
+        dto.setPasswordHash(user.getPasswordHash());
+        dto.setDisplayName(user.getDisplayName());
+        dto.setStatus(user.getStatus());
+
+        List<String> roleCodes = new ArrayList<>();
+        String dataScope = "STORE";
+        Long brandId = 0L;
+        for (SysUserMapper.RoleBrief rb : userMapper.selectRoleBriefs(tenant.getId(), user.getId())) {
+            roleCodes.add(rb.getCode());
+            if (rank(rb.getDataScope()) > rank(dataScope)) {
+                dataScope = rb.getDataScope();
+            }
+            if (rb.getBrandId() != null && rb.getBrandId() > 0) {
+                brandId = rb.getBrandId();
+            }
+        }
+        dto.setRoleCodes(roleCodes);
+        dto.setDataScope(dataScope);
+        dto.setBrandId(brandId);
+        dto.setStoreIds(userMapper.selectStoreIds(tenant.getId(), user.getId()));
+        return dto;
+    }
+
+    public void touchLoginSuccess(Long userId) {
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setLastLoginAt(java.time.LocalDateTime.now());
+        userMapper.updateById(update);
+    }
+
+    private int rank(String scope) {
+        if ("ALL".equals(scope)) return 4;
+        if ("BRAND".equals(scope)) return 3;
+        if ("CUSTOM".equals(scope)) return 2;
+        return 1;
+    }
+}

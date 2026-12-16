@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: saas-auth
+  namespace: saas
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: saas-auth

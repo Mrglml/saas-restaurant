@@ -1,0 +1,30 @@
+# 统一入口：/ 交给前端 Nginx（其内部把 /api/ 反代到 saas-gateway:8100）；/api 也可直连网关
+# 生产请在 Ingress 上配置 TLS（cert-manager / SLB 证书），并仅暴露 443
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: saas-admin
+  namespace: saas
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: saas.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: saas-web
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: saas-gateway
+                port:
+                  number: 8100

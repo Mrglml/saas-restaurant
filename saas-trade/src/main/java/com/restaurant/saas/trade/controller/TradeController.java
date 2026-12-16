@@ -1,0 +1,120 @@
+package com.restaurant.saas.trade.controller;
+
+import com.restaurant.saas.common.context.UserContextHolder;
+import com.restaurant.saas.common.result.PageResult;
+import com.restaurant.saas.common.result.R;
+import com.restaurant.saas.trade.dto.TradeDtos;
+import com.restaurant.saas.trade.service.GroupBuyService;
+import com.restaurant.saas.trade.service.OrderService;
+import com.restaurant.saas.trade.service.RedeemCodeService;
+import com.restaurant.saas.trade.service.SeckillOrderService;
+import com.restaurant.saas.trade.service.TradeStatsService;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** 交易对外接口（/api/trade/**，经网关鉴权并注入 X-User-* 头）。 */
+@RestController
+@RequestMapping("/api/trade")
+public class TradeController {
+
+    private final OrderService orderService;
+    private final SeckillOrderService seckillOrderService;
+    private final GroupBuyService groupBuyService;
+    private final RedeemCodeService redeemCodeService;
+    private final TradeStatsService statsService;
+
+    public TradeController(OrderService orderService, SeckillOrderService seckillOrderService,
+                           GroupBuyService groupBuyService, RedeemCodeService redeemCodeService,
+                           TradeStatsService statsService) {
+        this.orderService = orderService;
+        this.seckillOrderService = seckillOrderService;
+        this.groupBuyService = groupBuyService;
+        this.redeemCodeService = redeemCodeService;
+        this.statsService = statsService;
+    }
+
+    /** 订单统计（数据报表）：按当前用户数据范围聚合。 */
+    @GetMapping("/stats/orders")
+    public R<TradeDtos.OrderStatsVO> orderStats() {
+        return R.ok(statsService.stats(UserContextHolder.require()));
+    }
+
+    @PostMapping("/calculate")
+    public R<TradeDtos.CalculateVO> calculate(@RequestBody TradeDtos.CalculateReq req) {
+        return R.ok(orderService.calculate(UserContextHolder.require(), req));
+    }
+
+    @PostMapping("/orders")
+    public R<TradeDtos.OrderCreateVO> create(@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+                                             @RequestBody TradeDtos.OrderCreateReq req) {
+        return R.ok(orderService.create(UserContextHolder.require(), idempotencyKey, req));
+    }
+
+    @GetMapping("/orders")
+    public R<PageResult<TradeDtos.OrderSummaryVO>> page(@RequestParam(defaultValue = "1") long pageNum,
+                                                        @RequestParam(defaultValue = "10") long pageSize,
+                                                        @RequestParam(required = false) String status,
+                                                        @RequestParam(required = false) String orderType,
+                                                        @RequestParam(required = false) Long memberId,
+                                                        @RequestParam(required = false) Long storeId) {
+        return R.ok(orderService.page(UserContextHolder.require(), pageNum, pageSize, status, orderType, memberId, storeId));
+    }
+
+    @GetMapping("/orders/{orderNo}")
+    public R<TradeDtos.OrderVO> get(@PathVariable("orderNo") String orderNo) {
+        return R.ok(orderService.get(UserContextHolder.require(), orderNo));
+    }
+
+    @PostMapping("/orders/{orderNo}/cancel")
+    public R<TradeDtos.OrderVO> cancel(@PathVariable("orderNo") String orderNo,
+                                       @RequestBody(required = false) TradeDtos.CancelReq req) {
+        return R.ok(orderService.cancel(UserContextHolder.require(), orderNo, req == null ? null : req.getReason()));
+    }
+
+    @PostMapping("/orders/{orderNo}/refund")
+    public R<TradeDtos.RefundResultVO> refund(@PathVariable("orderNo") String orderNo,
+                                              @RequestBody(required = false) TradeDtos.RefundReq req) {
+        return R.ok(orderService.refund(UserContextHolder.require(), orderNo, req));
+    }
+
+    @PostMapping("/orders/{orderNo}/review")
+    public R<TradeDtos.ReviewVO> review(@PathVariable("orderNo") String orderNo,
+                                        @RequestBody TradeDtos.ReviewReq req) {
+        return R.ok(orderService.review(UserContextHolder.require(), orderNo, req));
+    }
+
+    @PostMapping("/seckill-orders")
+    public R<TradeDtos.SeckillOrderVO> seckillOrder(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody TradeDtos.SeckillOrderReq req) {
+        return R.ok(seckillOrderService.seckillOrder(UserContextHolder.require(), idempotencyKey, req));
+    }
+
+    @PostMapping("/group-buy/groups")
+    public R<TradeDtos.GroupBuyGroupVO> createGroup(@RequestBody TradeDtos.GroupBuyCreateReq req) {
+        return R.ok(groupBuyService.createGroup(UserContextHolder.require(), req));
+    }
+
+    @PostMapping("/group-buy/groups/{id}/join")
+    public R<TradeDtos.GroupBuyGroupVO> joinGroup(@PathVariable("id") Long id,
+                                                  @RequestBody(required = false) TradeDtos.GroupBuyJoinReq req) {
+        return R.ok(groupBuyService.joinGroup(UserContextHolder.require(), id, req));
+    }
+
+    @GetMapping("/group-buy/groups/{id}")
+    public R<TradeDtos.GroupBuyGroupVO> getGroup(@PathVariable("id") Long id) {
+        return R.ok(groupBuyService.getGroup(UserContextHolder.require(), id));
+    }
+
+    @PostMapping("/redeem-codes/{code}/verify")
+    public R<TradeDtos.RedeemCodeVO> verifyRedeemCode(@PathVariable("code") String code,
+                                                      @RequestBody(required = false) TradeDtos.RedeemVerifyReq req) {
+        return R.ok(redeemCodeService.verify(UserContextHolder.require(), code, req));
+    }
+}
