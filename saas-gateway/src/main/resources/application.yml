@@ -62,6 +62,8 @@ spring:
             - Path=/api/pay/**
 
 saas:
+  infra:
+    url: ${SAAS_INFRA_URL:http://localhost:8103}
   jwt:
     secret: ${JWT_SECRET:saas-dev-only-jwt-secret-change-me-0123456789}
 

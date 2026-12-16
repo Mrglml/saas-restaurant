@@ -26,6 +26,11 @@ public class SystemInternalController {
         return authService.getAuthUser(tenantCode, username);
     }
 
+    @GetMapping("/tenants/resolve")
+    public Long resolveTenantId(@RequestParam("tenantCode") String tenantCode) {
+        return authService.resolveTenantId(tenantCode);
+    }
+
     @PostMapping("/users/{userId}/login-success")
     public void touchLoginSuccess(@PathVariable("userId") Long userId) {
         authService.touchLoginSuccess(userId);

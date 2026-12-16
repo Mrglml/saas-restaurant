@@ -24,13 +24,22 @@ public class OperLogController {
 
     @GetMapping
     public R<PageResult<InfraOperLog>> page(@RequestParam(defaultValue = "1") long pageNum,
-                                            @RequestParam(defaultValue = "10") long pageSize) {
+                                            @RequestParam(defaultValue = "10") long pageSize,
+                                            @RequestParam(required = false) String module,
+                                            @RequestParam(required = false) String method,
+                                            @RequestParam(required = false) String uri) {
         Long tenantId = UserContextHolder.getTenantId();
         long size = Math.max(1, Math.min(pageSize, 100));
-        Page<InfraOperLog> page = operLogMapper.selectPage(new Page<>(Math.max(1, pageNum), size),
-                new LambdaQueryWrapper<InfraOperLog>()
-                        .eq(InfraOperLog::getTenantId, tenantId)
-                        .orderByDesc(InfraOperLog::getId));
+        boolean hasModule = module != null && !module.trim().isEmpty();
+        boolean hasMethod = method != null && !method.trim().isEmpty();
+        boolean hasUri = uri != null && !uri.trim().isEmpty();
+        LambdaQueryWrapper<InfraOperLog> qw = new LambdaQueryWrapper<InfraOperLog>()
+                .eq(InfraOperLog::getTenantId, tenantId == null ? 0L : tenantId)
+                .eq(hasModule, InfraOperLog::getModule, hasModule ? module.trim() : null)
+                .eq(hasMethod, InfraOperLog::getMethod, hasMethod ? method.trim().toUpperCase() : null)
+                .like(hasUri, InfraOperLog::getUri, hasUri ? uri.trim() : null)
+                .orderByDesc(InfraOperLog::getId);
+        Page<InfraOperLog> page = operLogMapper.selectPage(new Page<>(Math.max(1, pageNum), size), qw);
         return R.ok(PageResult.of(page.getTotal(), page.getRecords()));
     }
 }

@@ -64,6 +64,14 @@ public class SystemAuthService {
         return dto;
     }
 
+    /** 按租户编码解析租户 ID（不校验状态，用于失败登录埋点）；不存在返回 0。 */
+    public Long resolveTenantId(String tenantCode) {
+        if (tenantCode == null || tenantCode.trim().isEmpty()) return 0L;
+        SysTenant tenant = tenantMapper.selectOne(new LambdaQueryWrapper<SysTenant>()
+                .eq(SysTenant::getCode, tenantCode.trim()));
+        return tenant == null ? 0L : tenant.getId();
+    }
+
     public void touchLoginSuccess(Long userId) {
         SysUser update = new SysUser();
         update.setId(userId);

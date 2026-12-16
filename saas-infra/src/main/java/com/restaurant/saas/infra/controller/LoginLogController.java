@@ -24,13 +24,17 @@ public class LoginLogController {
 
     @GetMapping
     public R<PageResult<InfraLoginLog>> page(@RequestParam(defaultValue = "1") long pageNum,
-                                             @RequestParam(defaultValue = "10") long pageSize) {
+                                             @RequestParam(defaultValue = "10") long pageSize,
+                                             @RequestParam(required = false) String username,
+                                             @RequestParam(required = false) Integer success) {
         Long tenantId = UserContextHolder.getTenantId();
         long size = Math.max(1, Math.min(pageSize, 100));
-        Page<InfraLoginLog> page = loginLogMapper.selectPage(new Page<>(Math.max(1, pageNum), size),
-                new LambdaQueryWrapper<InfraLoginLog>()
-                        .eq(InfraLoginLog::getTenantId, tenantId)
-                        .orderByDesc(InfraLoginLog::getId));
+        LambdaQueryWrapper<InfraLoginLog> qw = new LambdaQueryWrapper<InfraLoginLog>()
+                .eq(InfraLoginLog::getTenantId, tenantId == null ? 0L : tenantId)
+                .like(username != null && !username.trim().isEmpty(), InfraLoginLog::getUsername, username == null ? null : username.trim())
+                .eq(success != null, InfraLoginLog::getSuccess, success)
+                .orderByDesc(InfraLoginLog::getId);
+        Page<InfraLoginLog> page = loginLogMapper.selectPage(new Page<>(Math.max(1, pageNum), size), qw);
         return R.ok(PageResult.of(page.getTotal(), page.getRecords()));
     }
 }

@@ -13,6 +13,8 @@ spring:
 saas:
   system:
     url: ${SAAS_SYSTEM_URL:http://localhost:8102}
+  infra:
+    url: ${SAAS_INFRA_URL:http://localhost:8103}
   jwt:
     secret: ${JWT_SECRET:saas-dev-only-jwt-secret-change-me-0123456789}
     access-expire-minutes: 30
