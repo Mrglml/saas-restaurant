@@ -1,0 +1,472 @@
+export interface PageResult<T> {
+  total: number
+  list: T[]
+}
+
+export interface LoginResult {
+  accessToken: string
+  tokenType: string
+  expiresIn: number
+  userId: number
+  tenantId: number
+  username: string
+  displayName?: string
+  roleCodes: string[]
+  dataScope: string
+  brandId?: number
+  storeIds: number[]
+}
+
+export interface StoreVO {
+  id: number
+  tenantId: number
+  brandId: number
+  code: string
+  name: string
+  address?: string
+  contactPhone?: string
+  businessStatus?: number
+  status?: number
+}
+
+export interface BrandVO {
+  id: number
+  tenantId: number
+  name: string
+  code?: string
+  status?: number
+}
+
+export interface RuleItemVO {
+  value: string
+  source: string
+  version: number
+}
+
+export interface EffectiveRulesVO {
+  storeId?: number
+  rules: Record<string, RuleItemVO>
+}
+
+export interface MemberVO {
+  id: number
+  phoneMask: string
+  name?: string
+  nickname?: string
+  gender?: number
+  tierNo: number
+  growth: number
+  points: number
+  balance: string
+  registerStoreId?: number
+  inviteCode?: string
+  status: number
+  createdAt?: string
+  stats?: Record<string, unknown> | null
+  tags?: Array<{ id: number; name: string }>
+}
+
+export interface StoreProductVO {
+  productId: number
+  productName: string
+  spec?: string
+  unit?: string
+  categoryId?: number
+  source: string
+  joinMemberDiscount: boolean
+  suggestPrice: string
+  salePrice?: string
+  priceOverride?: boolean
+  effectivePrice: string
+  priceSource: string
+  storeStatus: number
+  productStatus: number
+  stock: number
+}
+
+export interface ActivityTypeVO {
+  code: string
+  desc: string
+  category: string
+  priority: string
+  implemented: boolean
+  ruleTemplate?: string
+}
+
+export interface ActivityVO {
+  id: number
+  tenantId?: number
+  name: string
+  activityType: string
+  scopeType: string
+  scopeId?: number
+  ruleJson?: Record<string, unknown> | string | null
+  startTime?: string
+  endTime?: string
+  priority?: number
+  quotaTotal?: number
+  quotaUsed?: number
+  status: string
+  description?: string
+  createdAt?: string
+  updatedAt?: string
+  items?: ActivityItemVO[]
+  skus?: ActivitySkuVO[]
+}
+
+export interface ActivityItemVO {
+  id?: number
+  tenantId?: number
+  activityId?: number
+  itemType?: string
+  itemId?: number
+  refType?: string
+  qty?: number
+  activityPrice?: string | number
+  discountRate?: string | number
+  pointsPrice?: number
+  cashPrice?: string | number
+  stockTotal?: number
+  stockLeft?: number
+  perLimit?: number
+  sort?: number
+}
+
+export interface ActivitySkuVO {
+  id?: number
+  productId?: number
+  skuId?: number
+  activityPrice?: string | number
+  stockTotal?: number
+  stockLeft?: number
+  perLimit?: number
+}
+
+export interface PointsItemVO {
+  id: number
+  tenantId?: number
+  activityId?: number
+  itemType?: string
+  itemId: number
+  refType: string
+  qty?: number
+  pointsPrice: number
+  cashPrice?: string | number
+  stockTotal?: number
+  stockLeft?: number
+  perLimit?: number
+  sort?: number
+  createdAt?: string
+}
+
+export interface ExchangeResultVO {
+  exchangeNo: string
+  itemId: number
+  qty: number
+  pointsCost: number
+  cashCost?: string | number
+  couponInstanceId?: number
+  couponCode?: string
+  redeemCodeId?: number
+  redeemCode?: string
+  status: string
+}
+
+export interface RewardRecordVO {
+  id: number
+  tenantId?: number
+  memberId: number
+  activityId: number
+  bizKey?: string
+  bizType?: string
+  rewardsJson?: string
+  status: string
+  failReason?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CampaignPreviewVO {
+  count: number
+  exists: boolean
+}
+
+export interface CampaignExecuteVO {
+  activityId: number
+  total: number
+  sent: number
+  skipped: number
+  failed: number
+}
+
+export interface CouponInstanceVO {
+  id: number
+  activityId: number
+  code?: string
+  memberId: number
+  name: string
+  couponType: string
+  thresholdAmount?: string
+  discountAmount?: string
+  discountRate?: string
+  status: string
+  lockedOrderNo?: string
+  usedOrderNo?: string
+  usedTime?: string
+  validFrom?: string
+  validTo?: string
+  createdAt?: string
+}
+
+export interface GrantBatchVO {
+  successIds: number[]
+  skippedIds: number[]
+  failed: Array<{ id?: number; reason?: string }>
+}
+
+export interface OrderSummaryVO {
+  orderNo: string
+  orderType: string
+  activityId?: number
+  groupId?: number
+  status: string
+  storeId?: number
+  memberId?: number
+  totalAmount: string
+  promoAmount?: string
+  couponAmount?: string
+  pointsAmount?: string
+  payableAmount: string
+  paidAmount?: string
+  expireTime?: string
+  paidTime?: string
+  closedTime?: string
+  createdAt?: string
+}
+
+export interface OrderVO extends OrderSummaryVO {
+  id: number
+  brandId?: number
+  couponInstanceId?: number
+  usedPoints?: number
+  closeReason?: string
+  releaseDone?: number
+  items: Array<{
+    id?: number
+    productId: number
+    productName: string
+    spec?: string
+    unitPrice: string
+    promoUnitPrice?: string
+    finalUnitPrice?: string
+    qty: number
+    amount: string
+    isGift?: number
+  }>
+  promos: Array<{
+    id?: number
+    promoStage: string
+    promoType: string
+    activityId?: number
+    couponInstanceId?: number
+    title?: string
+    discountAmount?: string
+  }>
+  steps?: Array<{
+    stage: string
+    base?: string
+    discount?: string
+    after?: string
+    hits?: Array<Record<string, unknown>>
+  }>
+  review?: Record<string, unknown> | null
+}
+
+export interface PaymentVO {
+  payNo: string
+  bizType: string
+  bizNo: string
+  amount: string
+  status: string
+  channel?: string
+  tenantId?: number
+  storeId?: number
+  memberId?: number
+  notifyTime?: string
+  createdAt?: string
+}
+
+export interface NotifyResultVO {
+  payNo: string
+  status: string
+  bizType: string
+  bizNo: string
+  amount: string
+  changed: boolean
+  bizResult?: string
+  orderPaidChanged?: boolean
+  giftAmount?: string
+  giftPoints?: number
+  balance?: string
+  couponInstanceIds?: number[]
+}
+
+export interface SegmentVO {
+  id: number
+  name: string
+  ruleJson: string
+  memberCount?: number
+  status?: number
+  lastRefreshAt?: string
+  updatedAt?: string
+}
+
+export interface ActivityJoinVO {
+  id: number
+  activityId: number
+  memberId: number
+  bizNo?: string
+  status: string
+  couponInstanceId?: number
+  reason?: string
+  createdAt?: string
+}
+
+// ===== 连锁商品 / 分类 =====
+export interface ProdProduct {
+  id: number
+  tenantId?: number
+  source: string
+  storeId?: number
+  categoryId?: number
+  name: string
+  spec?: string
+  unit?: string
+  image?: string
+  suggestPrice: string
+  joinMemberDiscount: number
+  status: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface ProdSku {
+  id: number
+  productId: number
+  name: string
+  price: string
+  status?: number
+  sort?: number
+}
+
+export interface ProductDetailVO {
+  product: ProdProduct
+  skus: ProdSku[]
+}
+
+export interface CategoryNode {
+  id: number
+  parentId: number
+  name: string
+  sort?: number
+  status?: number
+  children?: CategoryNode[]
+}
+
+export interface DistributeResultVO {
+  created: number
+  skipped: number
+  failed: Array<{ id: number; reason: string }>
+}
+
+// ===== 系统管理 =====
+export interface SysUserVO {
+  id: number
+  username: string
+  displayName?: string
+  phone?: string
+  status?: number
+  lastLoginAt?: string
+  createdAt?: string
+}
+
+export interface SysRoleVO {
+  id: number
+  tenantId: number
+  code: string
+  name: string
+  dataScope: string
+  brandId?: number
+  status?: number
+  remark?: string
+  createdAt?: string
+}
+
+export interface SysMenuVO {
+  id: number
+  parentId: number
+  name: string
+  type: string
+  path?: string
+  component?: string
+  permission?: string
+  icon?: string
+  sort?: number
+  visible?: number
+  status?: number
+}
+
+// ===== 数据报表 =====
+export interface OrderStatusStatVO {
+  status: string
+  count: number
+  amount: string
+}
+
+export interface OrderTypeStatVO {
+  orderType: string
+  count: number
+  amount: string
+}
+
+export interface OrderDailyStatVO {
+  date: string
+  orderCount: number
+  paidAmount: string
+}
+
+export interface OrderStoreStatVO {
+  storeId: number
+  orderCount: number
+  paidAmount: string
+}
+
+export interface OrderStatsVO {
+  totalOrders: number
+  todayOrders: number
+  paidOrders: number
+  refundOrders: number
+  paidAmount: string
+  todayPaidAmount: string
+  promoAmount: string
+  refundAmount: string
+  avgTicket: string
+  byStatus: OrderStatusStatVO[]
+  byType: OrderTypeStatVO[]
+  daily: OrderDailyStatVO[]
+  topStores: OrderStoreStatVO[]
+}
+
+export interface ActivityStatsVO {
+  activityId: number
+  name: string
+  activityType: string
+  status: string
+  couponGranted: number
+  couponUsed: number
+  rewardSuccess: number
+  rewardFailed: number
+  exchangeCount: number
+  quotaTotal: number
+  quotaUsed: number
+}

@@ -1,0 +1,136 @@
+-- saas_system 结构（M0 子集，H2 MySQL 模式可执行；完整 MySQL DDL 以 docs/08-技术规格书.md 为准）
+
+CREATE TABLE sys_tenant (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  code VARCHAR(32) NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  mode VARCHAR(16) NOT NULL DEFAULT 'CHAIN',
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_tenant_code UNIQUE (code),
+  CONSTRAINT ck_tenant_mode CHECK (mode IN ('CHAIN','SINGLE'))
+);
+
+CREATE TABLE sys_user (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  username VARCHAR(64) NOT NULL,
+  password_hash VARCHAR(100) NOT NULL,
+  display_name VARCHAR(64) NOT NULL DEFAULT '',
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  status TINYINT NOT NULL DEFAULT 1,
+  last_login_at TIMESTAMP NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_user_username UNIQUE (tenant_id, username)
+);
+
+CREATE TABLE sys_user_store (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_user_store UNIQUE (user_id, store_id)
+);
+
+CREATE TABLE sys_role (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  code VARCHAR(32) NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  data_scope VARCHAR(16) NOT NULL DEFAULT 'STORE',
+  brand_id BIGINT NOT NULL DEFAULT 0,
+  status TINYINT NOT NULL DEFAULT 1,
+  remark VARCHAR(128) NOT NULL DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_role_code UNIQUE (tenant_id, code),
+  CONSTRAINT ck_role_scope CHECK (data_scope IN ('ALL','BRAND','STORE','CUSTOM'))
+);
+
+CREATE TABLE sys_role_store (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_role_store UNIQUE (role_id, store_id)
+);
+
+CREATE TABLE sys_menu (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  parent_id BIGINT NOT NULL DEFAULT 0,
+  name VARCHAR(64) NOT NULL,
+  type VARCHAR(8) NOT NULL,
+  path VARCHAR(128) NOT NULL DEFAULT '',
+  component VARCHAR(128) NOT NULL DEFAULT '',
+  permission VARCHAR(64) NOT NULL DEFAULT '',
+  icon VARCHAR(64) NOT NULL DEFAULT '',
+  sort INT NOT NULL DEFAULT 0,
+  visible TINYINT NOT NULL DEFAULT 1,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT ck_menu_type CHECK (type IN ('DIR','MENU','BUTTON'))
+);
+
+CREATE TABLE sys_user_role (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_user_role UNIQUE (user_id, role_id)
+);
+
+CREATE TABLE sys_role_menu (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL,
+  role_id BIGINT NOT NULL,
+  menu_id BIGINT NOT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_role_menu UNIQUE (role_id, menu_id)
+);
+
+CREATE TABLE sys_dict_type (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  dict_type VARCHAR(64) NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  status TINYINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_dict_type UNIQUE (tenant_id, dict_type)
+);
+
+CREATE TABLE sys_dict_data (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  dict_type VARCHAR(64) NOT NULL,
+  label VARCHAR(64) NOT NULL,
+  dict_value VARCHAR(64) NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  status TINYINT NOT NULL DEFAULT 1,
+  remark VARCHAR(128) NOT NULL DEFAULT '',
+  PRIMARY KEY (id),
+  CONSTRAINT uk_dict_data UNIQUE (tenant_id, dict_type, dict_value)
+);
+
+CREATE TABLE sys_config (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  config_key VARCHAR(64) NOT NULL,
+  config_value VARCHAR(256) NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  remark VARCHAR(128) NOT NULL DEFAULT '',
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT uk_config_key UNIQUE (tenant_id, config_key)
+);

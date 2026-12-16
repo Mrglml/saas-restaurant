@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: saas-infra
+  namespace: saas
+  labels:
+    app: saas-infra
+spec:
+  type: ClusterIP
+  selector:
+    app: saas-infra
+  ports:
+    - name: http
+      port: 8103
+      targetPort: http

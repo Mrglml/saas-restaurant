@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: saas-pay
+  namespace: saas
+  labels:
+    app: saas-pay
+spec:
+  type: ClusterIP
+  selector:
+    app: saas-pay
+  ports:
+    - name: http
+      port: 8109
+      targetPort: http

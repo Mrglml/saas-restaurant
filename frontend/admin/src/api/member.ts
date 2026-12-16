@@ -1,0 +1,97 @@
+import { del, get, post, put } from './request'
+import type {
+  EffectiveRulesVO,
+  MemberVO,
+  PageResult,
+  RuleItemVO,
+  SegmentVO
+} from '@/types'
+
+// ===== 会员 =====
+export function pageMembers(params: {
+  pageNum?: number
+  pageSize?: number
+  keyword?: string
+  tierNo?: number
+  status?: number
+}) {
+  return get<PageResult<MemberVO>>('/member/members', params)
+}
+
+export function getMember(id: number) {
+  return get<MemberVO>(`/member/members/${id}`)
+}
+
+export function adjustPoints(id: number, data: { delta: number; remark?: string }) {
+  return post<{ memberId: number; points: number; delta: number }>(
+    `/member/members/${id}/points/adjust`,
+    data
+  )
+}
+
+export function pagePointLogs(id: number, params: { pageNum?: number; pageSize?: number }) {
+  return get<PageResult<Record<string, unknown>>>(`/member/members/${id}/points-logs`, params)
+}
+
+// ===== 会员规则 =====
+export function effectiveRules(storeId?: number) {
+  return get<EffectiveRulesVO>('/member/member-rules/effective', storeId ? { storeId } : undefined)
+}
+
+export function rawRules(scopeType: string, scopeId?: number) {
+  return get<Array<Record<string, unknown>>>('/member/member-rules', { scopeType, scopeId })
+}
+
+export function setRules(data: {
+  scopeType: string
+  scopeId?: number
+  items: Array<{ ruleKey: string; ruleValue: string }>
+}) {
+  return put<{ scopeType: string; scopeId?: number; items: Array<{ ruleKey: string; ruleValue: string; version: number }> }>(
+    '/member/member-rules',
+    data
+  )
+}
+
+export function deleteRule(scopeType: string, ruleKey: string, scopeId?: number) {
+  return del<boolean>('/member/member-rules', { scopeType, scopeId, ruleKey })
+}
+
+export function forcePushRules(data: {
+  scopeType: string
+  scopeId?: number
+  items: Array<{ ruleKey: string; ruleValue: string }>
+}) {
+  return post<{ removedOverrides: number; version: number }>('/member/member-rules/force-push', data)
+}
+
+export function pageRuleAudit(params: { pageNum?: number; pageSize?: number }) {
+  return get<PageResult<Record<string, unknown>>>('/member/member-rules/audit', params)
+}
+
+// ===== 分群 =====
+export function listSegments() {
+  return get<SegmentVO[]>('/member/segments')
+}
+
+export function createSegment(data: { name: string; ruleJson: unknown; status?: number }) {
+  return post<SegmentVO>('/member/segments', data)
+}
+
+export function updateSegment(id: number, data: { name?: string; ruleJson?: unknown; status?: number }) {
+  return put<SegmentVO>(`/member/segments/${id}`, data)
+}
+
+export function deleteSegment(id: number) {
+  return del<boolean>(`/member/segments/${id}`)
+}
+
+export function previewSegment(data: { segmentId?: number; ruleJson?: unknown }) {
+  return post<{ count: number; sample: number[] }>('/member/segments/preview', data)
+}
+
+export function refreshSegment(id: number) {
+  return post<number>(`/member/segments/${id}/refresh`)
+}
+
+export type { RuleItemVO }

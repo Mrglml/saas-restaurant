@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: saas-common-config
+  namespace: saas
+  labels:
+    app.kubernetes.io/part-of: saas-restaurant
+data:
+  # M3 前默认关闭 Nacos 注册，服务间通过 SAAS_*_URL 直连 Service
+  NACOS_ENABLED: "false"
+  SAAS_AUTH_URL: "http://saas-auth:8101"
+  SAAS_SYSTEM_URL: "http://saas-system:8102"
+  SAAS_INFRA_URL: "http://saas-infra:8103"
+  SAAS_ORG_URL: "http://saas-org:8104"
+  SAAS_MEMBER_URL: "http://saas-member:8105"
+  SAAS_PRODUCT_URL: "http://saas-product:8106"
+  SAAS_MARKETING_URL: "http://saas-marketing:8107"
+  SAAS_TRADE_URL: "http://saas-trade:8108"
+  SAAS_PAY_URL: "http://saas-pay:8109"
+  TZ: "Asia/Shanghai"

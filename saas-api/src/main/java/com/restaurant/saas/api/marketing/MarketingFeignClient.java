@@ -1,0 +1,44 @@
+package com.restaurant.saas.api.marketing;
+
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+
+/** trade / pay 调用 saas-marketing 的内部接口。 */
+@FeignClient(name = "saas-marketing", url = "${saas.marketing.url:http://localhost:8107}", path = "/internal/marketing")
+public interface MarketingFeignClient {
+
+    @PostMapping("/calculate")
+    MarketingApiDtos.CalculateResp calculate(@RequestBody MarketingApiDtos.CalculateReq req);
+
+    @PostMapping("/coupons/lock")
+    MarketingApiDtos.CouponOpResp lockCoupon(@RequestBody MarketingApiDtos.CouponOpReq req);
+
+    @PostMapping("/coupons/release")
+    MarketingApiDtos.CouponOpResp releaseCoupon(@RequestBody MarketingApiDtos.CouponOpReq req);
+
+    @PostMapping("/coupons/use")
+    MarketingApiDtos.CouponOpResp useCoupon(@RequestBody MarketingApiDtos.CouponOpReq req);
+
+    @PostMapping("/coupons/grant")
+    MarketingApiDtos.GrantResp grantCoupon(@RequestBody MarketingApiDtos.GrantReq req);
+
+    @PostMapping("/rewards/dispatch")
+    MarketingApiDtos.DispatchResp dispatchRewards(@RequestBody MarketingApiDtos.DispatchReq req);
+
+    @PostMapping("/topup/settle")
+    MarketingApiDtos.TopupSettleResp settleTopup(@RequestBody MarketingApiDtos.TopupSettleReq req);
+
+    @PostMapping("/seckill/reserve")
+    MarketingApiDtos.SeckillResp reserveSeckill(@RequestBody MarketingApiDtos.SeckillReq req);
+
+    @PostMapping("/seckill/release")
+    void releaseSeckill(@RequestBody MarketingApiDtos.SeckillReleaseReq req);
+
+    @GetMapping("/activities/{id}/snapshot")
+    MarketingApiDtos.ActivitySnapshot activitySnapshot(@PathVariable("id") Long id,
+                                                        @RequestParam("tenantId") Long tenantId);
+}

@@ -1,0 +1,65 @@
+package com.restaurant.saas.api.member;
+
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.List;
+
+/** marketing / trade / pay 调用 saas-member 的内部接口。 */
+@FeignClient(name = "saas-member", url = "${saas.member.url:http://localhost:8105}", path = "/internal/member")
+public interface MemberFeignClient {
+
+    @GetMapping("/rules/effective")
+    MemberApiDtos.EffectiveRules effectiveRules(@RequestParam("tenantId") Long tenantId,
+                                                @RequestParam(value = "storeId", required = false) Long storeId);
+
+    @GetMapping("/members/{id}")
+    MemberApiDtos.MemberBrief getMember(@PathVariable("id") Long id,
+                                        @RequestParam("tenantId") Long tenantId);
+
+    /** ids 用英文逗号分隔。 */
+    @GetMapping("/members/batch")
+    List<MemberApiDtos.MemberBrief> batchMembers(@RequestParam("tenantId") Long tenantId,
+                                                 @RequestParam("ids") String ids);
+
+    @GetMapping("/members/ids")
+    List<Long> allMemberIds(@RequestParam("tenantId") Long tenantId,
+                            @RequestParam(value = "limit", defaultValue = "1000") Integer limit);
+
+    @PostMapping("/points/check")
+    MemberApiDtos.PointsCheckResult pointsCheck(@RequestBody MemberApiDtos.PointsReq req);
+
+    @PostMapping("/points/deduct")
+    MemberApiDtos.PointsResult pointsDeduct(@RequestBody MemberApiDtos.PointsReq req);
+
+    @PostMapping("/points/release")
+    MemberApiDtos.PointsResult pointsRelease(@RequestBody MemberApiDtos.PointsReq req);
+
+    @PostMapping("/points/add")
+    MemberApiDtos.PointsResult pointsAdd(@RequestBody MemberApiDtos.PointsReq req);
+
+    @PostMapping("/points/refund")
+    MemberApiDtos.PointsResult pointsRefund(@RequestBody MemberApiDtos.PointsReq req);
+
+    @PostMapping("/points/change")
+    MemberApiDtos.PointsResult pointsChange(@RequestBody MemberApiDtos.PointsChangeReq req);
+
+    @PostMapping("/growth/add")
+    MemberApiDtos.GrowthResult growthAdd(@RequestBody MemberApiDtos.GrowthReq req);
+
+    @PostMapping("/balance/add")
+    MemberApiDtos.BalanceResult balanceAdd(@RequestBody MemberApiDtos.BalanceReq req);
+
+    @PostMapping("/segments/preview")
+    MemberApiDtos.SegmentPreviewResult segmentPreview(@RequestBody MemberApiDtos.SegmentPreviewReq req);
+
+    @GetMapping("/segments/{id}/members")
+    MemberApiDtos.SegmentMembers segmentMembers(@PathVariable("id") Long id,
+                                                @RequestParam("tenantId") Long tenantId,
+                                                @RequestParam(value = "page", defaultValue = "1") int page,
+                                                @RequestParam(value = "size", defaultValue = "100") int size);
+}

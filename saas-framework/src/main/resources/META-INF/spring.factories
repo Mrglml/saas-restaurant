@@ -1,0 +1,2 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.restaurant.saas.framework.autoconfigure.SaasWebAutoConfiguration

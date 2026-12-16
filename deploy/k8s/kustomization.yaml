@@ -1,0 +1,61 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# 一键部署：kubectl apply -k deploy/k8s
+# 镜像升级示例：kubectl set image deployment/saas-gateway saas-gateway=registry.example.com/saas/saas-gateway:2.0.0 -n saas
+# 或在下方 images 段统一替换 name / newTag 后重新 apply -k。
+namespace: saas
+
+resources:
+  - namespace.yaml
+  - configmaps/common-config.yaml
+  - configmaps/secret.yaml
+  - deployments/saas-auth.yaml
+  - deployments/saas-gateway.yaml
+  - deployments/saas-infra.yaml
+  - deployments/saas-marketing.yaml
+  - deployments/saas-member.yaml
+  - deployments/saas-org.yaml
+  - deployments/saas-pay.yaml
+  - deployments/saas-product.yaml
+  - deployments/saas-system.yaml
+  - deployments/saas-trade.yaml
+  - deployments/web.yaml
+  - services/saas-auth.yaml
+  - services/saas-gateway.yaml
+  - services/saas-infra.yaml
+  - services/saas-marketing.yaml
+  - services/saas-member.yaml
+  - services/saas-org.yaml
+  - services/saas-pay.yaml
+  - services/saas-product.yaml
+  - services/saas-system.yaml
+  - services/saas-trade.yaml
+  - services/web.yaml
+  - pdb/saas-auth.yaml
+  - pdb/saas-gateway.yaml
+  - pdb/saas-infra.yaml
+  - pdb/saas-marketing.yaml
+  - pdb/saas-member.yaml
+  - pdb/saas-org.yaml
+  - pdb/saas-pay.yaml
+  - pdb/saas-product.yaml
+  - pdb/saas-system.yaml
+  - pdb/saas-trade.yaml
+  - hpa/saas-auth.yaml
+  - hpa/saas-gateway.yaml
+  - hpa/saas-infra.yaml
+  - hpa/saas-marketing.yaml
+  - hpa/saas-member.yaml
+  - hpa/saas-org.yaml
+  - hpa/saas-pay.yaml
+  - hpa/saas-product.yaml
+  - hpa/saas-system.yaml
+  - hpa/saas-trade.yaml
+  - ingress.yaml
+
+# 示例：统一替换镜像仓库/标签时取消注释
+# images:
+#   - name: saas/saas-gateway
+#     newName: registry.example.com/saas/saas-gateway
+#     newTag: 2.0.0

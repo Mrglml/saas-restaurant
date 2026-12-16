@@ -1,0 +1,69 @@
+server:
+  port: 8108
+
+spring:
+  application:
+    name: saas-trade
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:saas_trade;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    encoding: UTF-8
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 1500
+            read-timeout: 5000
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+saas:
+  org:
+    url: ${SAAS_ORG_URL:http://localhost:8104}
+  member:
+    url: ${SAAS_MEMBER_URL:http://localhost:8105}
+  product:
+    url: ${SAAS_PRODUCT_URL:http://localhost:8106}
+  marketing:
+    url: ${SAAS_MARKETING_URL:http://localhost:8107}
+  pay:
+    url: ${SAAS_PAY_URL:http://localhost:8109}
+  trade:
+    order-expire-minutes: 15
+    close-expired-enabled: true
+    close-expired-interval-ms: 60000
+
+logging:
+  level:
+    root: INFO
+    com.restaurant.saas: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

@@ -1,0 +1,203 @@
+# 食刻云 · 餐饮连锁/单店 SaaS（restaurant-saas）
+
+餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
+需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
+
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，20 页）与 `deploy/`（Compose + K8s 清单）已落地
+
+后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
+
+| 模块 | 端口 | 说明 |
+|---|---|---|
+| `saas-common` | - | 统一响应 `R`/`PageResult`、错误码、`BizException`、`UserContext`、`JwtUtil`、`ActivityTypeEnum`（61 = 60 玩法 + COUPON） |
+| `saas-api` | - | MQ 消息体 + `SystemAuthFeignClient`、`OrgFeignClient`、`MemberFeignClient`、`ProductFeignClient`、`MarketingFeignClient`、`TradeFeignClient`、`PayFeignClient` 及 DTO |
+| `saas-framework` | - | Web 自动配置：全局异常、`X-Trace-Id` 过滤器、`UserContext` 过滤器、Jackson 时间格式 + 金额两位小数字符串 |
+| `saas-gateway` | 8100 | 路由 + JWT 鉴权：校验 token、剥离伪造身份头、注入 `X-User-*`；白名单 `/api/auth/login`；`/internal/**` 不转发；`/api/marketing/**`→8107、`/api/trade/**`→8108、`/api/pay/**`→8109 |
+| `saas-auth` | 8101 | `POST /api/auth/login`、`GET /api/auth/me`；Feign 调 system 聚合账号 → BCrypt 校验 → 签发 JWT |
+| `saas-system` | 8102 | 租户/账号/角色/菜单/参数；`/api/system/users`、`/roles`、`/menus`、`/configs/{key}`；内部接口 `/internal/system/users/auth` |
+| `saas-infra` | 8103 | 操作日志/登录日志分页查询 |
+| `saas-org` | 8104 | 品牌/门店查询，`DataScopeService` 按 `ALL/BRAND/STORE` 收敛数据范围；内部接口 `/internal/org/stores`、`/stores/{id}` |
+| `saas-member` | 8105 | 会员规则（7 key 继承覆盖 + 强制下发 + 审计 + Caffeine 缓存）、等级、会员/标签/分群/签到、积分/成长/储值内部接口 |
+| `saas-product` | 8106 | 分类树、连锁商品 + SKU、门店自建商品、铺货下发（幂等）、门店改价/上下架、库存；内部价格/库存接口 |
+| `saas-marketing` | 8107 | 统一活动表 `mkt_activity`（61 类型）CRUD/上下架、券模板与实例（发券/锁券/核销/解锁/转赠）、8 步试算、活动试算（trial-calculate）、支付后发奖/充值结算、精准营销（分群预览/执行）、积分商城兑换、秒杀预占/释放、拼团活动快照；内部接口 `/internal/marketing/**` |
+| `saas-trade` | 8108 | 试算、下单主流程（幂等键 + 占位单 + 逆序补偿）、订单查询/取消/超时关单、模拟退款、评价、秒杀下单、拼团开团/参团、核销码生成/核销、订单数据报表 `GET /api/trade/stats/orders`（按状态/类型/近 7 日/门店 Top5 聚合，按数据范围收敛）；内部接口 `/internal/trade/**` |
+| `saas-pay` | 8109 | 支付单创建/查询/关单、模拟支付回调 `POST /api/pay/mock-notify`（幂等、金额校验、回调日志、驱动业务通知）、模拟退款；内部接口 `/internal/pay/**` |
+| `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
+| `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
+
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包/标签管理/操作与登录日志等）；自动化测试、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+
+### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
+
+| 编号 | 文档 | 内容 |
+|---|---|---|
+| 00~07 | 蓝图 / 概览 / 需求 / PRD / 功能清单 / 流程 / 商业 / 合规 | 需求与规划层（v2.0） |
+| 08~12 | 技术规格书 / 系统设计 / 工程规范与部署 / 测试验收标准 / 工程约束清单 | 施工与质量层（55 表 DDL、60 玩法枚举、错误码、架构与部署设计） |
+| 13 | 视觉设计系统 | 设计令牌（真源 `frontend/admin/src/styles/tokens.css`）、字体/布局/组件/状态映射/数据可视化/无障碍规范 |
+| 14 | 页面与交互规格 | 20 个路由页面逐页规格、通用交互约定、角色与数据范围差异、演示路径 |
+| 15 | API 接口文档 | 公共约定与错误码、对外 REST 清单（auth/system/infra/org/member/product/marketing/trade/pay）、内部 Feign 清单与调用链、关键流程示例、枚举速查 |
+| 16 | 测试与验收报告 | 测试方法与用例结果（A~H 共 60+ 项）、缺陷修复记录、性能/HA 现状、验收对照、遗留风险与下一步测试计划 |
+| 17 | 部署与运维手册 | 拓扑、环境要求、配置清单、本地/Compose/K8s 部署、扩缩容与回滚、故障排查、压测方法、M3 中间件替换指引、发布清单、安全基线 |
+| 18 | 迭代维护协议 | 上下文继承顺序、真源优先级、红线、已知坑、变更 SOP、常见任务指南、文档维护地图、状态快照（配套根 `AGENTS.md`） |
+
+## 构建与运行
+
+环境：JDK 8、Maven 3.6+（用户级 `~/.m2/settings.xml` 已指向阿里云镜像，本地仓库 `D:/java_software/maven_repository`）。
+
+```bash
+# 编译 / 打包
+mvn -DskipTests compile
+mvn -DskipTests package
+
+# 依次启动（各开一个终端；默认关闭 Nacos 注册，服务间用 localhost 直连）
+java -jar saas-system/target/saas-system-2.0.0-SNAPSHOT.jar     # 8102
+java -jar saas-org/target/saas-org-2.0.0-SNAPSHOT.jar           # 8104
+java -jar saas-infra/target/saas-infra-2.0.0-SNAPSHOT.jar       # 8103
+java -jar saas-member/target/saas-member-2.0.0-SNAPSHOT.jar     # 8105
+java -jar saas-product/target/saas-product-2.0.0-SNAPSHOT.jar   # 8106
+java -jar saas-marketing/target/saas-marketing-2.0.0-SNAPSHOT.jar # 8107
+java -jar saas-trade/target/saas-trade-2.0.0-SNAPSHOT.jar       # 8108
+java -jar saas-pay/target/saas-pay-2.0.0-SNAPSHOT.jar           # 8109
+java -jar saas-auth/target/saas-auth-2.0.0-SNAPSHOT.jar         # 8101
+java -jar saas-gateway/target/saas-gateway-2.0.0-SNAPSHOT.jar   # 8100
+```
+
+- 每个服务默认用 **H2 内存库（MODE=MySQL）+ Flyway**，启动时自动建表；演示密码占位符由 `DemoPasswordInitializer` 首次启动写成 BCrypt。
+- 演示账号（租户 `weiduoduo` / `xiaochen`）：`chain_admin`（连锁管理员）、`brand_admin`（品牌管理员）、`store_mgr_101` / `store_mgr_102`（门店店长）、`boss`（单店老板）；密码统一为演示口令 `123456`。
+- 打开 Nacos 注册：启动参数加 `--NACOS_ENABLED=true --NACOS_ADDR=127.0.0.1:8848`；JWT 密钥用环境变量 `JWT_SECRET` 覆盖（至少 32 字节）。
+- 经网关访问：`http://localhost:8100/api/...`，除 `/api/auth/login` 外都需 `Authorization: Bearer <token>`。
+- 启动前端（需先启动后端 10 个服务，Vite 代理 `/api` → `http://localhost:8100`）：
+
+```bash
+cd frontend/admin
+npm install
+npm run dev        # http://127.0.0.1:5173
+npm run build      # 类型检查 vue-tsc + 产物构建到 dist/
+```
+
+前端页面（20 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/segments` 标签与分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
+前端约定：令牌存 `sessionStorage`（按标签页隔离，不落 `localStorage`、不进 URL）；`src/api/request.ts` 统一注入 `Authorization`、解包 `R<T>`、401 自动清理会话并跳登录、业务错误统一提示；API 模块按域拆分 `src/api/{auth,org,member,product,marketing,trade,pay,system}.ts`；生产部署需 Nginx 将 `/api` 反代到 gateway 8100 并做 SPA history fallback（见 `deploy/nginx/admin.conf`）。
+- **容器编排（Docker Compose）**：`deploy/docker-compose.yml` 将 10 个后端服务 + 前端 Nginx 放入同一 bridge 网络；服务间通过环境变量 `SAAS_*_URL=http://saas-xxx:port` 覆盖 Feign/网关地址，对外只暴露网关 `8100` 与商家后台 `8080`：
+
+```bash
+mvn -DskipTests package                                        # 先产出各模块 jar
+docker compose -f deploy/docker-compose.yml up -d --build      # 启动 10 服务 + 前端
+# 商家后台：http://localhost:8080   网关：http://localhost:8100/api/...
+```
+
+  相关文件：`deploy/Dockerfile`（通用 `eclipse-temurin:8-jre` 服务镜像）、`frontend/admin/Dockerfile`（Node 构建 → Nginx 托管）、`deploy/nginx/admin.conf`（静态托管 + `/api` 反代到 `saas-gateway:8100` + SPA history fallback）。
+  说明：编写本机未安装 Docker，编排文件未在本机实测；compose 仍是演示配置（H2 内存库、无 Nacos/Redis/MQ），生产中间件替换见 M3 规划。
+- **健康检查（Actuator）**：`saas-framework` 与 `saas-gateway` 均已引入 `spring-boot-starter-actuator`，全部 10 个服务暴露 `GET /actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness`（`show-details: never`；网关只路由 `/api/**`，`/actuator/**` 不对外暴露）。实测 10 个服务三端点均返回 `200`, `{"status":"UP"}`，供 K8s 探针/负载均衡健康检查使用。
+- **K8s 部署清单（`deploy/k8s/`）**：与 `docs/10-工程规范与部署.md` §5 对齐，共 46 个 YAML：
+  - `namespace.yaml`（命名空间 `saas`）、`configmaps/common-config.yaml`（`NACOS_ENABLED=false` + `SAAS_*_URL=http://saas-xxx:端口`）、`configmaps/secret.yaml`（`JWT_SECRET` 占位模板，生产用 KMS/SealedSecret）；
+  - `deployments/*.yaml`（11 个：gateway 3、auth/system/infra/pay 各 2、org 3、member/product/marketing/trade 各 4、web 2）：镜像 `saas/saas-xxx:2.0.0-SNAPSHOT`、`RollingUpdate maxUnavailable=0/maxSurge=1`、`preStop sleep 5`、`readinessProbe`→`/actuator/health/readiness`（initialDelay 40s）、`livenessProbe`→`/actuator/health/liveness`、`topologySpreadConstraints` 跨 AZ 打散、requests/limits 按文档（核心服务 512m/1.5Gi，其余 256m/1Gi）；
+  - `services/*.yaml`（11 个 ClusterIP）、`ingress.yaml`（`saas.example.com`：`/`→`saas-web:80`、`/api`→`saas-gateway:8100`，生产补 TLS）；
+  - `hpa/*.yaml`（10 个 `autoscaling/v2`，CPU 60% 触发，min=副本数下限、max 8，网关 max 10，缩容 5 分钟稳定窗）、`pdb/*.yaml`（10 个 `minAvailable: 1`）。
+  - 用法：镜像推仓库后 `kubectl apply -k deploy/k8s`（`kustomization.yaml` 已聚合全部 46 个资源，`namespace: saas`）；也可按目录分别 `kubectl apply -f deploy/k8s/namespace.yaml -f deploy/k8s/configmaps ...`。当前清单仍是演示口径（H2 内存库、无 Nacos/Redis/MQ；MySQL/Redis/RocketMQ 集群留到 M3）。本机无 K8s 集群，仅做 YAML 解析与字段断言校验（46 文件 + kustomization 全部通过），未实际 apply。
+- `saas-member` / `saas-product` 通过 Feign 调 `saas-org`（`saas.org.url`，默认 `http://localhost:8104`），校验门店归属/品牌层；联调时请先启动 system/org。
+
+```bash
+# 登录
+curl -X POST http://localhost:8100/api/auth/login -H "Content-Type: application/json" \
+  -d '{"tenantCode":"weiduoduo","username":"chain_admin","password":"123456"}'
+
+# 带 token 查询
+curl http://localhost:8100/api/system/users -H "Authorization: Bearer <accessToken>"
+curl http://localhost:8100/api/org/stores -H "Authorization: Bearer <accessToken>"
+
+# 会员规则：生效合并（门店 101 的 MEMBER.DISCOUNT 来源 STORE=0.90）
+curl "http://localhost:8100/api/member/member-rules/effective?storeId=101" -H "Authorization: Bearer <accessToken>"
+# 门店覆盖 / 连锁强制下发
+curl -X PUT http://localhost:8100/api/member/member-rules -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"scopeType":"STORE","scopeId":101,"items":[{"ruleKey":"MEMBER.DISCOUNT","ruleValue":"0.90"}]}'
+curl -X POST http://localhost:8100/api/member/member-rules/force-push -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"scopeType":"BRAND","scopeId":1,"items":[{"ruleKey":"MEMBER.DISCOUNT","ruleValue":"0.92"}]}'
+# 会员分页 / 调积分 / 签到 / 分群预览
+curl "http://localhost:8100/api/member/members?pageSize=5" -H "Authorization: Bearer <accessToken>"
+curl -X POST http://localhost:8100/api/member/members/1001/points/adjust -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"delta":50,"remark":"补偿"}'
+curl -X POST "http://localhost:8100/api/member/sign-in?memberId=1001" -H "Authorization: Bearer <accessToken>"
+curl -X POST http://localhost:8100/api/member/segments/preview -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"ruleJson":{"and":[{"field":"points","op":">=","value":300}]}}'
+# 门店商品（生效价/来源/库存）/ 改价 / 连锁下发
+curl http://localhost:8100/api/product/stores/101/products -H "Authorization: Bearer <accessToken>"
+curl -X PUT http://localhost:8100/api/product/stores/101/products/501/price -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"salePrice":29.90,"override":true}'
+curl -X POST http://localhost:8100/api/product/products/501/distribute -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"storeIds":[101,102]}'
+
+# ===== M2：营销 8107 / 交易 8108 / 支付 8109（以会员 1001 为例） =====
+# 试算（8 步：ITEM_PRICE→QTY→COMBO→MEMBER→FULL→COUPON→POINTS）
+curl -X POST http://localhost:8100/api/trade/calculate -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"storeId":101,"memberId":1001,"items":[{"productId":501,"qty":2},{"productId":502,"qty":1}],"couponInstanceId":3001,"usePoints":50}'
+# 下单（Idempotency-Key 必填；带上次试算返回的 calcHash）
+curl -X POST http://localhost:8100/api/trade/orders -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ord-demo-001" \
+  -d '{"storeId":101,"memberId":1001,"items":[{"productId":501,"qty":2},{"productId":502,"qty":1}],"couponInstanceId":3001,"usePoints":50,"calcHash":"<calcHash>"}'
+# 模拟支付回调（网关白名单外：直连 pay）
+curl -X POST http://localhost:8109/api/pay/mock-notify -H "Content-Type: application/json" \
+  -d '{"payNo":"P<订单号去掉O>","amount":"46.50","success":true}'
+# 订单查询 / 取消 / 全额退款 / 评价
+curl "http://localhost:8100/api/trade/orders?pageNum=1&pageSize=10" -H "Authorization: Bearer <accessToken>"
+curl -X POST http://localhost:8100/api/trade/orders/<orderNo>/cancel -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" -d '{"reason":"不想要了"}'
+curl -X POST http://localhost:8100/api/trade/orders/<orderNo>/refund -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" -d '{"reason":"演示退款"}'
+curl -X POST http://localhost:8100/api/trade/orders/<orderNo>/review -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" -d '{"rating":5,"content":"好吃"}'
+# 充值（会员端下单 + 模拟回调）
+curl -X POST http://localhost:8100/api/pay/payments -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"bizType":"TOPUP","amount":100,"storeId":101}'
+curl -X POST http://localhost:8109/api/pay/mock-notify -H "Content-Type: application/json" \
+  -d '{"payNo":"<PT 开头的 payNo>","amount":"100.00","success":true}'
+# 精准营销：分群预览 / 执行（活动 8 种子里已有，ruleJson 可按需更新）
+curl -X POST http://localhost:8100/api/marketing/campaigns/preview -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"segmentId":1}'
+curl -X POST http://localhost:8100/api/marketing/campaigns/8/execute -H "Authorization: Bearer <accessToken>"
+# 秒杀下单 / 拼团开团、参团 / 核销码核销
+curl -X POST http://localhost:8100/api/trade/seckill-orders -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"activityId":100,"skuId":501,"qty":1,"storeId":101,"memberId":1001}'
+curl -X POST http://localhost:8100/api/trade/group-buy/groups -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"activityId":101,"productId":501,"qty":1,"storeId":101,"memberId":1001}'
+curl -X POST http://localhost:8100/api/trade/group-buy/groups/1/join -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
+  -d '{"memberId":1002}'
+# 订单数据报表（按当前登录账号数据范围聚合：状态/类型/近 7 日/门店 Top5）
+curl http://localhost:8100/api/trade/stats/orders -H "Authorization: Bearer <accessToken>"
+# 营销活动效果统计（券发放/核销、发奖成功/失败、兑换次数、配额）
+curl http://localhost:8100/api/marketing/stats/activity -H "Authorization: Bearer <accessToken>"
+# 核销码核销
+curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" -d '{"verifyStoreId":101}'
+```
+
+## M2 实现说明（简化与口径）
+
+- **统一活动表**：61 个 `activity_type` 取值均归口 `mkt_activity`，无按玩法新增的配置表；`mkt_activity` + `mkt_activity_item` + `mkt_activity_sku` 承载规则与商品范围，结果表独立（`mkt_activity_join`/`mkt_coupon_instance`/`mkt_coupon_grant_log`/`mkt_coupon_transfer_log`/`mkt_reward_record`/`mkt_points_exchange`）；当前实现开放的类型：券模板 COUPON、满减/满折/特价/会员折扣/积分抵扣等计价类、积分商城 POINTS_MALL、秒杀 SECKILL、拼团 GROUP_BUY、精准营销 COUPON_DIRECTED、储值 TOPUP、订单奖励 ORDER_REWARD；其余 P1/P2 玩法创建时返回「玩法暂未开放」。
+- **下单幂等**：`Idempotency-Key` 必填，`uk_order_idem(tenant_id, idempotent_token)` 抢占位单；同 token 重放：摘要一致返回已落订单（顺带补建支付单），摘要不一致 40902，处理中 40909；超过 60s 的占位单允许删除重试。
+- **补偿**：下单失败按逆序释放库存（含赠品）→ 积分 → 锁券并删除占位单；`@Scheduled` 每 60s 关超时 CREATED 订单并释放资源；`release_done` 幂等 + 兜底扫 `CLOSED AND release_done=0`；可配置 `saas.trade.close-expired-enabled/interval-ms`。
+- **支付单号**：`payNo = "P" + orderNo.substring(1)`（订单号去掉 O），充值 `PT` 开头，退款 `R` 开头，核销码 `RC` + 10 位 Base32。`mock-notify` 金额不符 40903；重复回调幂等但会重推业务通知。
+- **支付成功联动**：pay → trade `orderPaid`（标记 PAID、券核销、库存结算）→ marketing `rewards/dispatch`（ORDER_REWARD 活动）；若未命中 ORDER_REWARD，则按会员规则 `POINT.EARN_PER_YUAN` / `GROWTH.PER_YUAN` 补基础积分/成长（bizNo 后缀 `-EARN`/`-GROWTH`，幂等）；TOPUP 回调 → marketing `topup/settle` 发放赠送金额/积分/券并累加余额。
+- **秒杀/拼团**：秒杀库存与门店日常库存独立，perLimit 按 `JOINED` 记录计数，同 bizNo 幂等；取消/超时/失败调用 `seckill/release` 回补；拼团开团/参团先锁活动快照与活动价，再预扣门店库存，`trade_group_buy_group` 条件更新 `joined+1` 并在满员时置 SUCCESS，`uk_gb_member` 防重复参团，过期由定时任务置 EXPIRED。
+- **简化口径（有意省略，TODO M3）**：
+  - 订单明细 `trade_order_item` 的 `unitPrice/promoUnitPrice/finalUnitPrice` 在 NORMAL 订单中统一记门店生效价原价，活动/会员/券/积分减免明细记在 `trade_order_promo` 与 `calc_steps_json`；`calc_steps_json` 为 VARCHAR(8000) JSON 字符串（H2 不原生支持 JSON 列）。
+  - 退款仅支持全额；券不退回（已核销保持 USED）；已发积分/成长/奖励不追回；退款单直接 SUCCESS（模拟通道）。
+  - 秒杀单/拼团单不经 8 步试算（固定活动价），券/积分不参与；拼团 `memberLimitCheck` 按该会员该活动非 CLOSED 订单数估算。
+  - 积分商城：`mkt_activity_sku` 唯一键为 `(activity_id, sku_id)`，同一秒杀活动内 `skuId` 不可重复（无 SKU 商品填 0，仅能配置 1 个）；积分商城运行中（ENABLED）仍可新增兑换品（仅 EXPIRED 拒绝），但兑换品已有兑换记录（stockLeft≠stockTotal）后不可再调整 `stockTotal`；兑换品 `perLimit` 按成功兑换累计数量校验。
+  - 跨服务事件全部同步 Feign（`TODO M3` 换 RocketMQ）；无 Redis 分布式锁/缓存，库存用 DB 条件更新 `stock >= qty` 兜底，幂等靠 DB 唯一键与条件更新。
+- **M2 联调实测（2026-12-16，直连 + 手工 X-User-* 头，服务 8104/8105/8106/8107/8108/8109）**：
+  - 试算 501×2+502×1 + 券 3001 + 50 积分：total 68.00 → 促销 -6.00 → 会员 0.90 折 -5.00 → 满减未达 → 券 -10.00 → 积分 -0.50 → payable 46.50；下单 `calcHash` 校验通过；改价后旧 hash 40904。
+  - 幂等：同 token 重放返回同单；同 token 不同 body 40902；无 token 40001；并发同券下单 40905；积分不足 40906；库存不足 40901。
+  - 支付：金额不符 40903；成功回调 changed=true、订单 PAID、券 USED、活动积分/成长奖励落 `mkt_reward_record`；重复回调幂等；已关闭支付单回调 40904。
+  - 取消/超时：取消后订单 CLOSED、`release_done=1`、库存/积分/券回补、支付单 CLOSED，重复取消幂等。
+  - 充值：100.00 回调 → `TOPUP:gift=20.00`，余额 120.00；重复回调幂等。
+  - 秒杀：超 perLimit 40901；取消回补库存；支付后按规则补基础积分/成长。
+  - 拼团：2 人成团 SUCCESS，第 3 人 40910「该团已拼满」；门店库存预扣。
+  - 核销码：生成/核销 USED，重复核销 40904（提示带核销时间），核销码不存在 40401。
+  - 评价/退款：评价 5 星；全额退款订单 REFUNDED；重复退款 40904；pay 侧超退 40001「退款金额超过可退金额」；库存与抵扣积分回补，券保持 USED。
+  - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。
+  - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
+  - 注：`saas-marketing` 的 `trial-calculate` 在 item 未带 `unitPrice` 时会经 product `price-batch` 自动补价、补分类/名称/规格。
+
+## 约定（详见 `docs/12-工程约束清单.md`）
+
+- 营销配置统一落 `mkt_activity` 一张表，`activity_type` 区分（60 玩法 + `COUPON` 券模板，共 61 个取值）；禁止为单个玩法新增配置表。
+- 跨服务只走 Feign，禁止跨库 JOIN；`tenant_id` 永不从请求体取，一律来自 `UserContext`。
+- 金额 `BigDecimal` 两位小数（出参统一序列化为字符串如 `"28.00"`）；时间 `LocalDateTime`（`yyyy-MM-dd HH:mm:ss`，`Asia/Shanghai`）；统一返回 `R<T>`。
+- 内部接口路径 `/internal/**`，网关不转发；后续补内部令牌校验。
+- 会员规则 7 个 key：`MEMBER.DISCOUNT` `POINT.EARN_PER_YUAN` `POINT.MAX_DEDUCT_RATE` `POINT.DEDUCT_PER_POINT` `POINT.EXPIRE_DAYS` `GROWTH.PER_YUAN` `SIGN_IN.POINTS`；`DEFAULT < TENANT < BRAND < STORE` 稀疏覆盖。

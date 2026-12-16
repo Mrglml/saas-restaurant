@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: saas-marketing
+  namespace: saas
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: saas-marketing

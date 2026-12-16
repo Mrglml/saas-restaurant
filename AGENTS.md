@@ -1,0 +1,85 @@
+# AGENTS.md — 食刻云（restaurant-saas）迭代维护协议（精简版）
+
+> 完整协议见 `docs/18-迭代维护协议.md`；项目决策记忆见 `AGENT_CONTEXT.md`；运行说明与实测见 `README.md`。
+> 本文件面向后续接手本仓库的 AI 编码代理与开发者：**先读本文件与 `AGENT_CONTEXT.md`，再开工。**
+
+## 1. 开工必读（按顺序）
+
+1. `AGENT_CONTEXT.md`（定位、技术栈、已确认决策、What's Built / Next）
+2. `README.md`（进度、启动方式、**M2 简化口径**、联调实测）
+3. `docs/12-工程约束清单.md`（红线与 TODO）
+4. 本次任务相关文档：业务 → `docs/03`/`05`；表/接口/错误码 → `docs/08`；页面 → `docs/13`/`14`；接口 → `docs/15`；部署 → `docs/17`；测试口径 → `docs/16`；交付文档索引 `docs/00~18`
+5. `.workbuddy/memory/` 最新日志（最近改动与踩坑）
+6. 状态核对：8100~8109 监听、5173 运行、`curl http://localhost:8108/actuator/health`（网关不暴露 `/actuator/**`）
+
+**真源优先级**：代码（`controller/service/entity/Flyway`、`tokens.css`、`frontend/admin/src/api/*.ts`） > `docs/08` > `docs/03/05` > `docs/13~17` > `docs/09/10/12` > `docs/01/00` > `docs/v1`（仅归档参考）。不一致时改文档。
+
+## 2. 红线（不可违反）
+
+- 营销配置**统一落 `mkt_activity`**（`activity_type` 61 值 = 60 玩法 + `COUPON`）；禁止为单个玩法新增配置表；结果表不合并。
+- 跨服务**只走 Feign**（契约在 `saas-api`），禁止跨库 JOIN；同步深度 ≤2；内部接口 `/internal/**` 网关不转发。
+- `tenantId` 只来自 `UserContext`（网关校验 JWT、剥离伪造 `X-User-*` 并注入受信头 → `UserContextFilter` 重建）；查询必须按 `tenantId` + 数据范围（ALL/BRAND/STORE/member）收敛。
+- 金额 `BigDecimal` 两位小数字符串、时间 `LocalDateTime` `yyyy-MM-dd HH:mm:ss`、统一返回 `R<T>{code,msg,data,traceId}`、分页 `PageResult{total,list}`。
+- 8 步计价顺序不可改：`ITEM_PRICE → QTY → COMBO → MEMBER → FULL → COUPON → POINTS → 支付后发奖`；试算 `calcHash` 不一致 40904。
+- 下单必须 `Idempotency-Key`，沿用「占位单 → 试算 → 锁券 → 扣积分 → 预扣库存 → 落单 → 建支付单 → 失败逆序补偿」。
+- 错误码用 `ErrorCode` 枚举（0/40001/40101/40102/40301/40401/40901~40911/42901/50000/50301），不新造。
+- 前端：token 存 `sessionStorage`（禁 `localStorage`/URL）；请求统一走 `src/api/request.ts`；颜色引用 `src/styles/tokens.css`（`tokens.css` 是文档 13 真源）；不引新 UI 框架/图表库（趋势图纯 SVG）。
+- 技术栈已锁：JDK 8 + Boot 2.7.18 + SC 2021.0.9 + SCA 2021.0.5.0 + MyBatis-Plus 3.4.1 + Flyway 8.5.13；Vue 3.4/Vite 5.2/TS 5.4/Element Plus 2.7/Pinia 2.1/Axios 1.6/Router 4.3。
+- **不编造指标**：未压测不写 QPS 结论；未实跑 Docker/K8s 写「静态校验」；失败如实报告。
+- 每轮收尾：编译/构建 → 重启受影响服务 → 实测 → 更新 README/AGENT_CONTEXT/相关 docs/`docs/18` 快照/`.workbuddy/memory/YYYY-MM-DD.md` → 交付总结。
+
+## 3. 常用命令
+
+```bash
+# 编译/打包（依赖 common/api/framework 时带 -am）
+mvn -q -DskipTests package
+mvn -q -pl saas-trade -am -DskipTests package
+
+# 启动（先停对应端口旧进程；后台日志 /tmp/saas-logs/<svc>.log；顺序：system/org/infra/member/product/marketing/trade/pay/auth → gateway）
+java -jar saas-trade/target/saas-trade-2.0.0-SNAPSHOT.jar
+
+# 前端
+cd frontend/admin && npm run build && npm run dev     # 5173，/api 代理 8100
+
+# 部署清单静态校验
+python -c "import yaml,os; d=yaml.safe_load(open('deploy/k8s/kustomization.yaml')); assert all(os.path.exists('deploy/k8s/'+r) for r in d['resources'])"
+# K8s 部署（需真实集群）
+kubectl apply -k deploy/k8s
+```
+
+联调：经网关 `http://localhost:8100` 用 **Python `urllib` 脚本**（本机 `curl` 易触发审批超时）；演示账号 `weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`（`boss` 属 `xiaochen`），口令 `123456`。
+
+## 4. 已知坑（速查）
+
+- Jackson 显式 `null` → `NullNode`：`JsonNode` 判空须 `node != null && !node.isNull()`。
+- MyBatis-Plus 3.4.1 `selectCount` 返回 `Integer`。
+- H2 种子显式主键后要 `ALTER TABLE ... ALTER COLUMN id RESTART WITH n`。
+- Windows 运行中 jar 被锁 → 先停端口进程（`netstat -ano | grep ":810x "` → `taskkill //F //PID <pid>`）再打包；`mvn -pl` 需 `-am`。
+- 重启服务 = 该服务 H2 回到种子（演示态预期）；全量重启清空演示订单。
+- 秒杀 `mkt_activity_sku` 唯一 `(activity_id, sku_id)`（无 SKU 商品填 0 仅 1 行）；积分商城运行中可上新兑换品但已有兑换记录后禁改 `stockTotal`；启用中活动仅可改 `name/description/endTime`。
+- 前端 `setStoreStock(storeId, productId, stock, skuId?)`：`productId` 是 **query** 参数，body 只有 `{stock}`。
+- `kustomization.yaml` 不加 `commonLabels`（避免改 selector）。
+- 旧轮次重复后台启动任务失败（端口冲突 exit 1）不是故障：以端口监听 + 日志 + 接口实测为准，勿重复启动。
+
+## 5. 文档地图（改什么更新什么）
+
+| 改动 | 更新 |
+|---|---|
+| 任意实质改动 | `.workbuddy/memory/YYYY-MM-DD.md`（追加）、`AGENT_CONTEXT.md`（What's Built/Next） |
+| 新服务/页面/端口/开关 | `README.md`、`AGENT_CONTEXT.md`、`docs/14` |
+| 接口/错误码 | `docs/15`（+`docs/08 §6`）、`src/api` 与 `types.ts` |
+| 业务口径/简化 | `README.md`「简化与口径」、`docs/03`/`08`、代码 `TODO M3` 注释 |
+| DDL | `docs/08 §2` + 新 `V<n>__*.sql` |
+| 视觉/令牌/页面 | `docs/13`/`docs/14`、`tokens.css` |
+| 部署/探针 | `docs/17`、`README.md`、`deploy/**` |
+| 测试结论 | `docs/16`、`README.md` 实测摘要 |
+| 流程/红线/坑 | `docs/18`、本文件、`docs/12` |
+
+## 6. 当前待办（截至 2026-12-16）
+
+1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
+2. 自动化测试与 CI（JUnit + Testcontainers；`CalculateService`、`TradeStatsService`、下单补偿集成测试）。
+3. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
+4. 前端：券包/标签管理/操作与登录日志页（需先补日志写入来源）、浏览器逐页验收（`docs/14 §5`）。
+5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化。
+6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

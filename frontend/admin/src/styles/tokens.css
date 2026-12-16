@@ -1,0 +1,87 @@
+/**
+ * 食刻云 · 商家运营后台 视觉令牌（Design Tokens）
+ * 真源：docs/13-视觉设计系统.md §2。
+ * 约定：主题色/间距/圆角/字号/阴影一律引用本文件变量；新增页面不得在 scoped style 中硬编码品牌色，
+ *       图表与状态色统一使用 --chart-* 调色板（白底可读性 ≥ 3:1）。
+ */
+:root {
+  /* ===== 品牌主色（覆盖 Element Plus 主题变量，确保组件库与自研区域同色） ===== */
+  --el-color-primary: #c2452d;
+  --el-color-primary-light-3: #d06a56;
+  --el-color-primary-light-5: #dd9182;
+  --el-color-primary-light-7: #ebb8ad;
+  --el-color-primary-light-8: #f2cdc5;
+  --el-color-primary-light-9: #f9ece9;
+  --el-color-primary-dark-2: #9b3724;
+
+  /* ===== 语义色（与 Element Plus 默认语义一致，单独命名便于自研组件使用） ===== */
+  --app-success: #67c23a;
+  --app-warning: #e6a23c;
+  --app-danger: #f56c6c;
+  --app-danger-text: #d03050;
+  --app-info: #909399;
+  --app-info-bg: #f7f8fa;
+
+  /* ===== 背景 / 文字 / 边框 ===== */
+  --app-bg: #f5f6f8;
+  --app-surface: #ffffff;
+  --app-surface-gradient: linear-gradient(120deg, #ffffff 0%, #fdf3ef 100%);
+  --app-sidebar-bg: #1d2129;
+  --app-sidebar-active: #2b313c;
+  --app-sidebar-text: #c9cdd4;
+  --app-sidebar-group: #6b7280;
+  --app-text: #1f2329;
+  --app-text-secondary: #646a73;
+  --app-text-muted: #9aa0aa;
+  --app-border: #e5e7eb;
+  --app-border-warm: #f3ddd4;
+
+  /* ===== 圆角 ===== */
+  --app-radius-sm: 6px;
+  --app-radius-md: 10px;
+  --app-radius-lg: 12px;
+  --app-radius-pill: 999px;
+
+  /* ===== 间距（4px 基准） ===== */
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 14px;
+  --app-space-5: 20px;
+  --app-space-6: 24px;
+
+  /* ===== 阴影 ===== */
+  --app-shadow-card: 0 1px 2px rgba(20, 24, 31, 0.04);
+  --app-shadow-hover: 0 8px 20px rgba(20, 24, 31, 0.08);
+
+  /* ===== 布局尺寸 ===== */
+  --app-sidebar-width: 216px;
+  --app-header-height: 56px;
+  --app-page-padding: 16px 20px 24px;
+
+  /* ===== 字体 ===== */
+  --app-font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --app-font-mono: Consolas, Menlo, Monaco, monospace;
+  --app-font-size-xs: 11px;
+  --app-font-size-sm: 12px;
+  --app-font-size-base: 13px;
+  --app-font-size-md: 14px;
+  --app-font-size-lg: 15px;
+  --app-font-size-xl: 17px;
+  --app-font-size-display: 24px;
+
+  /* ===== 数据可视化调色板（白底） ===== */
+  --chart-grid: #e5e7eb;
+  --chart-axis-text: #9aa0aa;
+  --chart-bar: #e9a594;
+  --chart-line: #3b82f6;
+  --chart-status-created: #e6a23c;
+  --chart-status-paid: #67c23a;
+  --chart-status-completed: #3b82f6;
+  --chart-status-refunding: #e6a23c;
+  --chart-status-refunded: #f56c6c;
+  --chart-status-closed: #909399;
+
+  /* ===== 过渡 ===== */
+  --app-transition-fast: 0.15s ease;
+}

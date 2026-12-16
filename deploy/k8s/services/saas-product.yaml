@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: saas-product
+  namespace: saas
+  labels:
+    app: saas-product
+spec:
+  type: ClusterIP
+  selector:
+    app: saas-product
+  ports:
+    - name: http
+      port: 8106
+      targetPort: http

@@ -1,0 +1,527 @@
+package com.restaurant.saas.member.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.restaurant.saas.api.mq.MemberEventMessage;
+import com.restaurant.saas.api.org.OrgStoreDTO;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.common.result.PageResult;
+import com.restaurant.saas.common.util.MaskUtil;
+import com.restaurant.saas.member.dto.InternalDtos;
+import com.restaurant.saas.member.dto.MemberDtos;
+import com.restaurant.saas.member.entity.MemBalanceLog;
+import com.restaurant.saas.member.entity.MemMember;
+import com.restaurant.saas.member.entity.MemMemberLevel;
+import com.restaurant.saas.member.entity.MemMemberStats;
+import com.restaurant.saas.member.entity.MemMemberTag;
+import com.restaurant.saas.member.entity.MemPointLog;
+import com.restaurant.saas.member.entity.MemTag;
+import com.restaurant.saas.member.mapper.MemBalanceLogMapper;
+import com.restaurant.saas.member.mapper.MemMemberLevelMapper;
+import com.restaurant.saas.member.mapper.MemMemberMapper;
+import com.restaurant.saas.member.mapper.MemMemberStatsMapper;
+import com.restaurant.saas.member.mapper.MemMemberTagMapper;
+import com.restaurant.saas.member.mapper.MemPointLogMapper;
+import com.restaurant.saas.member.mapper.MemTagMapper;
+import org.springframework.beans.BeanUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/** 会员账户：开卡、查询、改资料、手工调积分、流水，以及给其他服务用的积分/成长/储值内部操作。 */
+@Service
+public class MemberService {
+
+    private static final Pattern PHONE = Pattern.compile("^1[3-9]\\d{9}$");
+
+    private final MemMemberMapper memberMapper;
+    private final MemMemberStatsMapper statsMapper;
+    private final MemMemberLevelMapper levelMapper;
+    private final MemPointLogMapper pointLogMapper;
+    private final MemBalanceLogMapper balanceLogMapper;
+    private final MemMemberTagMapper memberTagMapper;
+    private final MemTagMapper tagMapper;
+    private final OrgLookupService orgLookup;
+    private final MemberEventPublisher eventPublisher;
+
+    public MemberService(MemMemberMapper memberMapper, MemMemberStatsMapper statsMapper,
+                         MemMemberLevelMapper levelMapper, MemPointLogMapper pointLogMapper,
+                         MemBalanceLogMapper balanceLogMapper, MemMemberTagMapper memberTagMapper,
+                         MemTagMapper tagMapper, OrgLookupService orgLookup,
+                         MemberEventPublisher eventPublisher) {
+        this.memberMapper = memberMapper;
+        this.statsMapper = statsMapper;
+        this.levelMapper = levelMapper;
+        this.pointLogMapper = pointLogMapper;
+        this.balanceLogMapper = balanceLogMapper;
+        this.memberTagMapper = memberTagMapper;
+        this.tagMapper = tagMapper;
+        this.orgLookup = orgLookup;
+        this.eventPublisher = eventPublisher;
+    }
+
+    // ===================== 后台接口 =====================
+
+    public PageResult<MemberDtos.MemberVO> page(UserContext ctx, long pageNum, long pageSize,
+                                                String keyword, Integer tierNo, Integer status) {
+        long size = Math.min(Math.max(pageSize, 1), 100);
+        LambdaQueryWrapper<MemMember> qw = new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, ctx.getTenantId())
+                .orderByDesc(MemMember::getId);
+        if (StringUtils.hasText(keyword)) {
+            qw.and(w -> w.like(MemMember::getPhone, keyword)
+                    .or().like(MemMember::getName, keyword)
+                    .or().like(MemMember::getNickname, keyword));
+        }
+        if (tierNo != null) qw.eq(MemMember::getTierNo, tierNo);
+        if (status != null) qw.eq(MemMember::getStatus, status);
+        if ("BRAND".equals(ctx.getDataScope()) && ctx.getBrandId() != null) {
+            qw.eq(MemMember::getBrandId, ctx.getBrandId());
+        }
+        Page<MemMember> page = memberMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
+        List<MemberDtos.MemberVO> list = new ArrayList<>();
+        for (MemMember m : page.getRecords()) list.add(toVO(m));
+        return PageResult.of(page.getTotal(), list);
+    }
+
+    public MemberDtos.MemberDetailVO detail(UserContext ctx, Long id) {
+        return toDetail(requireMember(ctx.getTenantId(), id));
+    }
+
+    @Transactional
+    public MemberDtos.MemberDetailVO update(UserContext ctx, Long id, MemberDtos.UpdateMemberReq req) {
+        if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        MemMember m = requireMember(ctx.getTenantId(), id);
+        if (req.getName() != null) m.setName(req.getName().trim());
+        if (req.getNickname() != null) m.setNickname(req.getNickname().trim());
+        if (req.getGender() != null) {
+            if (req.getGender() < 0 || req.getGender() > 2) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "gender 仅支持 0/1/2");
+            }
+            m.setGender(req.getGender());
+        }
+        if (req.getStatus() != null) {
+            if (req.getStatus() != 0 && req.getStatus() != 1) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "status 仅支持 0/1");
+            }
+            m.setStatus(req.getStatus());
+        }
+        m.setUpdatedAt(LocalDateTime.now());
+        memberMapper.updateById(m);
+        return toDetail(m);
+    }
+
+    @Transactional
+    public MemberDtos.PointsAdjustVO adjustPoints(UserContext ctx, Long id, MemberDtos.AdjustPointsReq req) {
+        if (req == null || req.getDelta() == null || req.getDelta() == 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "delta 不能为空且不能为 0");
+        }
+        requireMember(ctx.getTenantId(), id);
+        String bizNo = "ADJ-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
+        String remark = req.getRemark() == null ? "" : req.getRemark();
+        InternalDtos.PointsResultVO result = changePoints(ctx.getTenantId(), id, req.getDelta(),
+                "ADMIN_ADJUST", bizNo, remark);
+        return new MemberDtos.PointsAdjustVO(id, result.getPoints(), req.getDelta());
+    }
+
+    public PageResult<MemPointLog> pointLogs(UserContext ctx, Long memberId, long pageNum, long pageSize) {
+        requireMember(ctx.getTenantId(), memberId);
+        long size = Math.min(Math.max(pageSize, 1), 100);
+        Page<MemPointLog> page = pointLogMapper.selectPage(new Page<>(Math.max(pageNum, 1), size),
+                new LambdaQueryWrapper<MemPointLog>()
+                        .eq(MemPointLog::getTenantId, ctx.getTenantId())
+                        .eq(MemPointLog::getMemberId, memberId)
+                        .orderByDesc(MemPointLog::getId));
+        return PageResult.of(page.getTotal(), page.getRecords());
+    }
+
+    public PageResult<MemBalanceLog> balanceLogs(UserContext ctx, Long memberId, long pageNum, long pageSize) {
+        requireMember(ctx.getTenantId(), memberId);
+        long size = Math.min(Math.max(pageSize, 1), 100);
+        Page<MemBalanceLog> page = balanceLogMapper.selectPage(new Page<>(Math.max(pageNum, 1), size),
+                new LambdaQueryWrapper<MemBalanceLog>()
+                        .eq(MemBalanceLog::getTenantId, ctx.getTenantId())
+                        .eq(MemBalanceLog::getMemberId, memberId)
+                        .orderByDesc(MemBalanceLog::getId));
+        return PageResult.of(page.getTotal(), page.getRecords());
+    }
+
+    @Transactional
+    public MemberDtos.MemberDetailVO create(UserContext ctx, MemberDtos.CreateMemberReq req) {
+        if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
+        return toDetail(doCreate(ctx.getTenantId(), req, false, ctx));
+    }
+
+    // ===================== 内部接口 =====================
+
+    /** 运营/营销开卡：同一手机号已存在时直接返回已有会员（幂等）。 */
+    @Transactional
+    public MemberDtos.MemberBriefVO register(InternalDtos.InternalRegisterReq req) {
+        if (req == null || req.getTenantId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 不能为空");
+        }
+        MemberDtos.CreateMemberReq createReq = new MemberDtos.CreateMemberReq();
+        createReq.setPhone(req.getPhone());
+        createReq.setName(req.getName());
+        createReq.setNickname(req.getNickname());
+        createReq.setRegisterStoreId(req.getRegisterStoreId());
+        MemMember m = doCreate(req.getTenantId(), createReq, true, null);
+        return toBrief(m);
+    }
+
+    public InternalDtos.PointsCheckVO pointsCheck(InternalDtos.PointsCheckReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId 不能为空");
+        }
+        MemMember m = requireMember(req.getTenantId(), req.getMemberId());
+        int need = req.getPoints() == null ? 0 : req.getPoints();
+        return new InternalDtos.PointsCheckVO(m.getId(), m.getPoints(), m.getPoints() >= need);
+    }
+
+    @Transactional
+    public InternalDtos.PointsResultVO pointsDeduct(InternalDtos.InternalPointsReq req) {
+        int points = requirePositivePoints(req);
+        return changePoints(req.getTenantId(), req.getMemberId(), -points, "ORDER_DEDUCT",
+                req.getBizNo(), req.getRemark());
+    }
+
+    @Transactional
+    public InternalDtos.PointsResultVO pointsRelease(InternalDtos.InternalPointsReq req) {
+        int points = requirePositivePoints(req);
+        return changePoints(req.getTenantId(), req.getMemberId(), points, "ORDER_DEDUCT_RELEASE",
+                req.getBizNo(), req.getRemark());
+    }
+
+    @Transactional
+    public InternalDtos.PointsResultVO pointsAdd(InternalDtos.InternalPointsReq req) {
+        int points = requirePositivePoints(req);
+        return changePoints(req.getTenantId(), req.getMemberId(), points, "ACTIVITY_REWARD",
+                req.getBizNo(), req.getRemark());
+    }
+
+    @Transactional
+    public InternalDtos.PointsResultVO pointsRefund(InternalDtos.InternalPointsReq req) {
+        int points = requirePositivePoints(req);
+        return changePoints(req.getTenantId(), req.getMemberId(), points, "ORDER_REFUND",
+                req.getBizNo(), req.getRemark());
+    }
+
+    /** 通用积分变动：bizType/delta 由调用方指定（如积分商城 EXCHANGE），bizNo 幂等。 */
+    @Transactional
+    public InternalDtos.PointsResultVO pointsChange(InternalDtos.PointsChangeReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null
+                || req.getDelta() == null || req.getDelta() == 0
+                || !StringUtils.hasText(req.getBizNo()) || !StringUtils.hasText(req.getBizType())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/delta(非0)/bizType/bizNo 不能为空");
+        }
+        return changePoints(req.getTenantId(), req.getMemberId(), req.getDelta(),
+                req.getBizType(), req.getBizNo(), req.getRemark());
+    }
+
+    /** 租户下有效会员 ID（发券 all / 精准营销兜底用），按 id 升序。 */
+    public List<Long> allMemberIds(Long tenantId, int limit) {
+        if (tenantId == null) throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 不能为空");
+        int lim = Math.min(Math.max(limit, 1), 5000);
+        List<MemMember> rows = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
+                .select(MemMember::getId)
+                .eq(MemMember::getTenantId, tenantId)
+                .eq(MemMember::getStatus, 1)
+                .orderByAsc(MemMember::getId)
+                .last("LIMIT " + lim));
+        List<Long> ids = new ArrayList<>();
+        for (MemMember m : rows) ids.add(m.getId());
+        return ids;
+    }
+
+    public MemberDtos.MemberBriefVO brief(Long tenantId, Long memberId) {
+        return toBrief(requireMember(tenantId, memberId));
+    }
+
+    public List<MemberDtos.MemberBriefVO> briefBatch(Long tenantId, List<Long> ids) {
+        List<MemberDtos.MemberBriefVO> out = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) return out;
+        List<MemMember> members = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenantId)
+                .in(MemMember::getId, ids));
+        for (MemMember m : members) out.add(toBrief(m));
+        return out;
+    }
+
+    /** 成长值增加并按等级门槛重算 tier_no，升级发 MEMBER_EVENT(LEVEL_UP)；不自动降级。 */
+    @Transactional
+    public InternalDtos.GrowthResultVO growthAdd(InternalDtos.GrowthReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null || !StringUtils.hasText(req.getBizNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/bizNo 不能为空");
+        }
+        int growth = req.getGrowth() == null ? 0 : req.getGrowth();
+        if (growth < 0) throw new BizException(ErrorCode.BAD_REQUEST, "growth 不能为负");
+        MemMember before = requireMember(req.getTenantId(), req.getMemberId());
+        InternalDtos.GrowthResultVO vo = new InternalDtos.GrowthResultVO();
+        vo.setMemberId(before.getId());
+        vo.setGrowth(before.getGrowth());
+        vo.setTierNo(before.getTierNo());
+        vo.setLevelUp(false);
+        if (growth == 0) return vo;
+
+        // 幂等：同一 bizNo+GROWTH_ADD 只加一次
+        MemPointLog existingLog = findPointLog(req.getTenantId(), req.getBizNo(), "GROWTH_ADD");
+        if (existingLog != null) return vo;
+
+        int rows = memberMapper.addGrowth(req.getTenantId(), req.getMemberId(), growth);
+        if (rows == 0) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        MemMember after = requireMember(req.getTenantId(), req.getMemberId());
+
+        int oldTier = after.getTierNo() == null ? 1 : after.getTierNo();
+        int newTier = oldTier;
+        List<MemMemberLevel> levels = levelMapper.selectList(new LambdaQueryWrapper<MemMemberLevel>()
+                .eq(MemMemberLevel::getTenantId, req.getTenantId())
+                .eq(MemMemberLevel::getStatus, 1)
+                .orderByAsc(MemMemberLevel::getLevelNo));
+        for (MemMemberLevel lv : levels) {
+            if (after.getGrowth() >= lv.getGrowthThreshold() && lv.getLevelNo() > newTier) {
+                newTier = lv.getLevelNo();
+            }
+        }
+        boolean levelUp = newTier > oldTier;
+        if (levelUp) memberMapper.updateTier(req.getTenantId(), req.getMemberId(), newTier);
+
+        MemPointLog log = new MemPointLog();
+        log.setTenantId(req.getTenantId());
+        log.setMemberId(req.getMemberId());
+        log.setBizType("GROWTH_ADD");
+        log.setBizNo(req.getBizNo());
+        log.setPointsDelta(0);
+        log.setGrowthDelta(growth);
+        log.setPointsAfter(after.getPoints());
+        log.setGrowthAfter(after.getGrowth());
+        log.setRemark("成长值增加");
+        log.setCreatedAt(LocalDateTime.now());
+        pointLogMapper.insert(log);
+
+        vo.setGrowth(after.getGrowth());
+        vo.setTierNo(newTier);
+        vo.setLevelUp(levelUp);
+        if (levelUp) {
+            MemberEventMessage event = new MemberEventMessage();
+            event.setTenantId(req.getTenantId());
+            event.setMemberId(req.getMemberId());
+            event.setEventType("LEVEL_UP");
+            event.setLevelNo(newTier);
+            event.setStoreId(after.getRegisterStoreId());
+            event.setTs(System.currentTimeMillis());
+            eventPublisher.publish(event);
+        }
+        return vo;
+    }
+
+    /** 储值入账/赠送：幂等键 (tenant_id, biz_no, biz_type)。 */
+    @Transactional
+    public InternalDtos.BalanceResultVO balanceAdd(InternalDtos.BalanceReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null
+                || req.getAmount() == null || req.getAmount().compareTo(BigDecimal.ZERO) <= 0
+                || !StringUtils.hasText(req.getBizNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/amount(>0)/bizNo 不能为空");
+        }
+        String bizType = StringUtils.hasText(req.getBizType()) ? req.getBizType() : "TOPUP";
+        MemMember before = requireMember(req.getTenantId(), req.getMemberId());
+        List<MemBalanceLog> existing = balanceLogMapper.selectList(new LambdaQueryWrapper<MemBalanceLog>()
+                .eq(MemBalanceLog::getTenantId, req.getTenantId())
+                .eq(MemBalanceLog::getBizNo, req.getBizNo())
+                .eq(MemBalanceLog::getBizType, bizType));
+        if (!existing.isEmpty()) {
+            InternalDtos.BalanceResultVO vo = new InternalDtos.BalanceResultVO();
+            vo.setMemberId(before.getId());
+            vo.setBalance(before.getBalance());
+            return vo;
+        }
+        int rows = memberMapper.addBalance(req.getTenantId(), req.getMemberId(), req.getAmount());
+        if (rows == 0) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        MemMember after = requireMember(req.getTenantId(), req.getMemberId());
+
+        MemBalanceLog log = new MemBalanceLog();
+        log.setTenantId(req.getTenantId());
+        log.setMemberId(req.getMemberId());
+        log.setBizType(bizType);
+        log.setBizNo(req.getBizNo());
+        log.setBalanceDelta(req.getAmount());
+        log.setBalanceAfter(after.getBalance());
+        log.setRemark(req.getRemark() == null ? "" : req.getRemark());
+        log.setCreatedAt(LocalDateTime.now());
+        balanceLogMapper.insert(log);
+
+        InternalDtos.BalanceResultVO vo = new InternalDtos.BalanceResultVO();
+        vo.setMemberId(after.getId());
+        vo.setBalance(after.getBalance());
+        return vo;
+    }
+
+    /**
+     * 积分变动统一入口：先查幂等流水，再条件更新账户，最后写流水。
+     * 并发下同一 bizNo 由唯一键兜底（后到者事务回滚，调用方按幂等重查）。
+     */
+    @Transactional
+    public InternalDtos.PointsResultVO changePoints(Long tenantId, Long memberId, int signedDelta,
+                                                    String bizType, String bizNo, String remark) {
+        if (tenantId == null || memberId == null || !StringUtils.hasText(bizNo)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/bizNo 不能为空");
+        }
+        MemPointLog existing = findPointLog(tenantId, bizNo, bizType);
+        if (existing != null) {
+            return new InternalDtos.PointsResultVO(memberId, existing.getPointsAfter(), bizNo);
+        }
+        int rows = memberMapper.addPoints(tenantId, memberId, signedDelta);
+        if (rows == 0) {
+            MemMember m = memberMapper.selectById(memberId);
+            if (m == null || !tenantId.equals(m.getTenantId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+            }
+            throw new BizException(ErrorCode.POINTS_NOT_ENOUGH, "积分不足");
+        }
+        MemMember after = requireMember(tenantId, memberId);
+        MemPointLog log = new MemPointLog();
+        log.setTenantId(tenantId);
+        log.setMemberId(memberId);
+        log.setBizType(bizType);
+        log.setBizNo(bizNo);
+        log.setPointsDelta(signedDelta);
+        log.setGrowthDelta(0);
+        log.setPointsAfter(after.getPoints());
+        log.setGrowthAfter(after.getGrowth());
+        log.setRemark(remark == null ? "" : remark);
+        log.setCreatedAt(LocalDateTime.now());
+        pointLogMapper.insert(log);
+        return new InternalDtos.PointsResultVO(memberId, after.getPoints(), bizNo);
+    }
+
+    // ===================== 内部工具 =====================
+
+    private MemMember doCreate(Long tenantId, MemberDtos.CreateMemberReq req, boolean idempotent, UserContext ctx) {
+        if (req == null || !StringUtils.hasText(req.getPhone()) || !PHONE.matcher(req.getPhone().trim()).matches()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
+        }
+        String phone = req.getPhone().trim();
+        List<MemMember> exists = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, phone));
+        if (!exists.isEmpty()) {
+            if (idempotent) return exists.get(0);
+            throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
+        }
+        Long registerStoreId = req.getRegisterStoreId() == null ? 0L : req.getRegisterStoreId();
+        Long brandId = 0L;
+        if (registerStoreId > 0) {
+            OrgStoreDTO store = orgLookup.findStore(registerStoreId);
+            if (store != null) {
+                if (!tenantId.equals(store.getTenantId())) {
+                    throw new BizException(ErrorCode.NOT_FOUND, "门店不存在");
+                }
+                brandId = store.getBrandId() == null ? 0L : store.getBrandId();
+            }
+        }
+        LocalDateTime now = LocalDateTime.now();
+        MemMember m = new MemMember();
+        m.setTenantId(tenantId);
+        m.setBrandId(brandId);
+        m.setPhone(phone);
+        m.setPhoneMask(MaskUtil.maskPhone(phone));
+        m.setName(req.getName() == null ? "" : req.getName().trim());
+        m.setNickname(req.getNickname() == null ? "" : req.getNickname().trim());
+        m.setGender(req.getGender() == null ? 0 : req.getGender());
+        m.setTierNo(1);
+        m.setGrowth(0);
+        m.setPoints(0);
+        m.setBalance(BigDecimal.ZERO);
+        m.setRegisterStoreId(registerStoreId);
+        m.setInviteCode(generateInviteCode(tenantId));
+        m.setInviterId(0L);
+        m.setStatus(1);
+        m.setCreatedAt(now);
+        m.setUpdatedAt(now);
+        memberMapper.insert(m);
+
+        MemberEventMessage event = new MemberEventMessage();
+        event.setTenantId(tenantId);
+        event.setMemberId(m.getId());
+        event.setEventType("REGISTER");
+        event.setLevelNo(1);
+        event.setStoreId(registerStoreId);
+        event.setTs(System.currentTimeMillis());
+        eventPublisher.publish(event);
+        return m;
+    }
+
+    private String generateInviteCode(Long tenantId) {
+        for (int i = 0; i < 5; i++) {
+            String code = "M" + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+            Integer count = memberMapper.selectCount(new LambdaQueryWrapper<MemMember>()
+                    .eq(MemMember::getTenantId, tenantId).eq(MemMember::getInviteCode, code));
+            if (count == null || count == 0) return code;
+        }
+        return "M" + System.currentTimeMillis() % 1000000;
+    }
+
+    private int requirePositivePoints(InternalDtos.InternalPointsReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null
+                || req.getPoints() == null || req.getPoints() <= 0 || !StringUtils.hasText(req.getBizNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/points(>0)/bizNo 不能为空");
+        }
+        return req.getPoints();
+    }
+
+    private MemPointLog findPointLog(Long tenantId, String bizNo, String bizType) {
+        List<MemPointLog> rows = pointLogMapper.selectList(new LambdaQueryWrapper<MemPointLog>()
+                .eq(MemPointLog::getTenantId, tenantId)
+                .eq(MemPointLog::getBizNo, bizNo)
+                .eq(MemPointLog::getBizType, bizType));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private MemMember requireMember(Long tenantId, Long id) {
+        if (tenantId == null || id == null) throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId 不能为空");
+        MemMember m = memberMapper.selectById(id);
+        if (m == null || !tenantId.equals(m.getTenantId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        }
+        return m;
+    }
+
+    private MemberDtos.MemberVO toVO(MemMember m) {
+        MemberDtos.MemberVO vo = new MemberDtos.MemberVO();
+        BeanUtils.copyProperties(m, vo);
+        return vo;
+    }
+
+    private MemberDtos.MemberBriefVO toBrief(MemMember m) {
+        MemberDtos.MemberBriefVO vo = new MemberDtos.MemberBriefVO();
+        BeanUtils.copyProperties(m, vo);
+        return vo;
+    }
+
+    private MemberDtos.MemberDetailVO toDetail(MemMember m) {
+        MemberDtos.MemberDetailVO vo = new MemberDtos.MemberDetailVO();
+        BeanUtils.copyProperties(m, vo);
+        List<MemMemberStats> stats = statsMapper.selectList(new LambdaQueryWrapper<MemMemberStats>()
+                .eq(MemMemberStats::getTenantId, m.getTenantId())
+                .eq(MemMemberStats::getMemberId, m.getId()));
+        if (!stats.isEmpty()) vo.setStats(stats.get(0));
+        List<MemMemberTag> links = memberTagMapper.selectList(new LambdaQueryWrapper<MemMemberTag>()
+                .eq(MemMemberTag::getTenantId, m.getTenantId())
+                .eq(MemMemberTag::getMemberId, m.getId()));
+        List<MemTag> tags = new ArrayList<>();
+        for (MemMemberTag link : links) {
+            MemTag tag = tagMapper.selectById(link.getTagId());
+            if (tag != null && m.getTenantId().equals(tag.getTenantId())) tags.add(tag);
+        }
+        vo.setTags(tags);
+        // TODO(M2)：聚合 couponCount（marketing Feign）与最近订单（trade Feign）
+        return vo;
+    }
+}

@@ -1,0 +1,39 @@
+server:
+  port: 8101
+
+spring:
+  application:
+    name: saas-auth
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+
+saas:
+  system:
+    url: ${SAAS_SYSTEM_URL:http://localhost:8102}
+  jwt:
+    secret: ${JWT_SECRET:saas-dev-only-jwt-secret-change-me-0123456789}
+    access-expire-minutes: 30
+
+logging:
+  level:
+    root: INFO
+    com.restaurant.saas: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

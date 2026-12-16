@@ -1,0 +1,64 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { fetchMe, login as apiLogin } from '@/api/auth'
+import {
+  clearSession,
+  getProfile,
+  getToken,
+  setProfile,
+  setToken,
+  type UserProfile
+} from '@/utils/auth'
+
+export const useAuthStore = defineStore('auth', () => {
+  const token = ref(getToken())
+  const profile = ref<UserProfile | null>(getProfile())
+  const isLoggedIn = computed(() => !!token.value)
+
+  async function login(form: { tenantCode: string; username: string; password: string }) {
+    const r = await apiLogin(form)
+    token.value = r.accessToken
+    setToken(r.accessToken)
+    const p: UserProfile = {
+      userId: r.userId,
+      tenantId: r.tenantId,
+      username: r.username,
+      displayName: r.displayName,
+      roleCodes: r.roleCodes || [],
+      dataScope: r.dataScope,
+      brandId: r.brandId,
+      storeIds: r.storeIds || []
+    }
+    profile.value = p
+    setProfile(p)
+    return r
+  }
+
+  async function refreshMe() {
+    try {
+      const me = await fetchMe()
+      const p: UserProfile = {
+        userId: me.userId,
+        tenantId: me.tenantId,
+        username: me.username,
+        displayName: me.displayName,
+        roleCodes: me.roleCodes || [],
+        dataScope: me.dataScope,
+        brandId: me.brandId,
+        storeIds: me.storeIds || []
+      }
+      profile.value = p
+      setProfile(p)
+    } catch {
+      // 401 由 request 拦截器统一处理
+    }
+  }
+
+  function logout() {
+    token.value = ''
+    profile.value = null
+    clearSession()
+  }
+
+  return { token, profile, isLoggedIn, login, refreshMe, logout }
+})
