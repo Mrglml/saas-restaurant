@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（163 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（177 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计等）；剩余模块的自动化测试（商品/组织/系统基础模块、会员事件业务入口等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计等）；剩余模块的自动化测试（商品/组织/系统基础模块、精准营销执行等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -174,7 +174,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 - **补偿**：下单失败按逆序释放库存（含赠品）→ 积分 → 锁券并删除占位单；`@Scheduled` 每 60s 关超时 CREATED 订单并释放资源；`release_done` 幂等 + 兜底扫 `CLOSED AND release_done=0`；可配置 `saas.trade.close-expired-enabled/interval-ms`。
 - **支付单号**：`payNo = "P" + orderNo.substring(1)`（订单号去掉 O），充值 `PT` 开头，退款 `R` 开头，核销码 `RC` + 10 位 Base32。`mock-notify` 金额不符 40903；重复回调幂等但会重推业务通知。
 - **支付成功联动**：pay → trade `orderPaid`（标记 PAID、券核销、库存结算）→ marketing `rewards/dispatch`（ORDER_REWARD 活动）；若未命中 ORDER_REWARD，则按会员规则 `POINT.EARN_PER_YUAN` / `GROWTH.PER_YUAN` 补基础积分/成长（bizNo 后缀 `-EARN`/`-GROWTH`，幂等）；TOPUP 回调 → marketing `topup/settle` 发放赠送金额/积分/券并累加余额。
-- **事件型发奖（会员事件中继）**：`saas-member` 在会员事件（`REGISTER` / `SIGN_IN` / `OPEN_CARD` / `JOIN_MEMBER` / `INVITE_REGISTER`）发生时，经 `MemberEventRelayPublisher` 在**事务提交后**同步调用 marketing `/internal/marketing/rewards/dispatch`（`bizKey` 幂等：注册 `REG-{memberId}`、签到 `SIGNIN-{memberId}-{yyyyMMdd}`；营销失败仅告警不阻塞会员主流程；`LEVEL_UP` 仅记录日志）；`TODO M3` 换 RocketMQ `MEMBER_EVENT` 异步消费。
+- **事件型发奖（会员事件中继）**：`saas-member` 在会员事件（`REGISTER` / `SIGN_IN` / `OPEN_CARD` / `JOIN_MEMBER` / `INVITE_REGISTER`）发生时，经 `MemberEventRelayPublisher` 在**事务提交后**同步调用 marketing `/internal/marketing/rewards/dispatch`（`bizKey` 幂等：注册 `REG-{memberId}`、开卡 `CARD-{memberId}`、入会 `JOIN-{memberId}`、邀请 `INVITE-{被邀会员id}`、签到 `SIGNIN-{memberId}-{yyyyMMdd}`；营销失败仅告警不阻塞会员主流程；`LEVEL_UP` 仅记录日志）；`TODO M3` 换 RocketMQ `MEMBER_EVENT` 异步消费。业务入口：`POST /api/member/members`（默认 `REGISTER`，可用 `scene` 指定 `OPEN_CARD`/`JOIN_MEMBER`，已存在手机号 40001）、`POST /api/member/members/open-card`（开卡入口，已存在会员幂等返回并重发同一 bizKey）、`POST /api/member/members/join`（入会入口，可带 `inviterCode` 绑定 `mem_member.inviter_id` + 写 `mem_invite` 并派发 `INVITE_REGISTER`，已存在会员幂等返回、已绑定邀请人不改绑不重发）；内部 `/internal/member/members/register` 支持 `eventType`（默认 REGISTER）；营销种子新增活动 11「开卡有礼」(`OPEN_CARD_GIFT`) 与 12「入会礼」(`JOIN_MEMBER_GIFT`)。
 - **秒杀/拼团**：秒杀库存与门店日常库存独立，perLimit 按 `JOINED` 记录计数，同 bizNo 幂等；取消/超时/失败调用 `seckill/release` 回补；拼团开团/参团先锁活动快照与活动价，再预扣门店库存，`trade_group_buy_group` 条件更新 `joined+1` 并在满员时置 SUCCESS，`uk_gb_member` 防重复参团，过期由定时任务置 EXPIRED。
 - **简化口径（有意省略，TODO M3）**：
   - 订单明细 `trade_order_item` 的 `unitPrice/promoUnitPrice/finalUnitPrice` 在 NORMAL 订单中统一记门店生效价原价，活动/会员/券/积分减免明细记在 `trade_order_promo` 与 `calc_steps_json`；`calc_steps_json` 为 VARCHAR(8000) JSON 字符串（H2 不原生支持 JSON 列）。
@@ -194,6 +194,10 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
   - 评价/退款：评价 5 星；全额退款订单 REFUNDED；重复退款 40904；pay 侧超退 40001「退款金额超过可退金额」；库存与抵扣积分回补，券保持 USED。
   - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。
   - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
+- **开卡/入会事件入口实测（2026-12-17）**：
+  - 开卡入口 `POST /api/member/members/open-card`（新手机号 + 门店 101）→ 建会员并触发活动 11「开卡有礼」：发券 1 张（满50减10券）+ 30 积分，奖励记录 `bizType=OPEN_CARD, bizKey=CARD-{memberId}, SUCCESS`；同手机号重复开卡返回同一会员，记录仍 1 条、积分不重复；营销中继日志 `dispatch event=OPEN_CARD applied=1/0`。
+  - 入会入口 `POST /api/member/members/join`（带 `inviterCode=WD1001`）→ 会员 `inviterId=1001`，`mem_invite` 写入邀请关系，触发活动 12「入会礼」：20 积分 + 10 成长值，奖励记录 `bizKey=JOIN-{memberId}`；同时中继 `INVITE_REGISTER` 给邀请人（`bizKey=INVITE-{inviteeId}`, applied=0 因无邀请活动）；重复入会换邀请码不改绑、不重发邀请事件、入会礼仍 1 次；非法邀请码 40001「邀请码无效」、自己邀请码 40001「不能使用自己的邀请码」。
+  - 默认创建 `POST /api/member/members` 仍触发活动 6「注册新人有礼」（券 1 张 + 50 积分，`bizKey=REG-{memberId}`）；指定 `scene=OPEN_CARD` 仅触发开卡礼；前端会员页新增「开卡」「入会」按钮与表单（场景说明/邀请码/门店 ID），详情展示邀请人 ID。
 - **事件型发奖实测（2026-12-17）**：
   - 新建会员（`registerStoreId=101`）→ 事务提交后自动命中活动 6「注册新人有礼」：发「新客无门槛5元券」1 张 + 50 积分，`mkt_reward_record` 记录 `bizType=REGISTER, bizKey=REG-{memberId}, SUCCESS`；重复手机号 40001「手机号已注册」不重复发奖。
   - 新建并启用 `SIGN_IN` 活动（`oncePerMember=false`，奖励 POINT 10）→ 会员签到：基础签到积分 5 + 事件奖励 10，累计积分 50→65；同日重复签到幂等，发奖记录 `SIGNIN-{memberId}-{yyyyMMdd}` 仅 1 条。
@@ -204,7 +208,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（163 例，全部通过，无外部中间件依赖）**：
+- **测试用例（177 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -216,6 +220,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `PayServiceTest` | `saas-pay` | 16 | 真实 H2 + Flyway + Mock trade/marketing Feign：建支付单自动 PT 单号与同 payNo 幂等/校验；渠道回调成功（INIT→SUCCESS + 通知 orderPaid + 回调日志）、重复回调幂等重推、金额不符 40903、失败回调及重复（FAILED_IDEMPOTENT）、已成功/已关闭再回调 40904、充值回调结算回填赠金/积分/余额/券；业务通知异常归一（40904 原样 / 50301）与回调重放自愈；关单（INIT→CLOSED/幂等/已支付原样/缺租户 40001）；退款默认全额、分次累计、超退 40001、未支付 40904、退款单落库 SUCCESS；查询数据范围（ALL/BRAND/STORE/会员越权 40301、跨租户 40401） |
 | `MemberRuleServiceTest` | `saas-member` | 10 | 真实 H2 + Flyway + Mock 组织 Feign：DEFAULT < TENANT < BRAND < STORE 生效合并与无配置租户走 DEFAULT；Caffeine 缓存命中/写路径与 `invalidateTenant` 失效；upsert 版本递增 + 每次审计；门店覆盖 OVERRIDE 与 deleteRule RESET 回落；参数校验与多 item 事务原子性（部分非法整批回滚）；读/写访问控制（门店仅本店、品牌仅本品牌、TENANT 仅连锁管理员）；强制下发 TENANT/BRAND/STORE 清理下层覆盖（含 org 不可用 50301）；审计分页租户隔离与分页边界 |
 | `TagAutoServiceTest` | `saas-member` | 8 | 真实 H2 + Flyway（不 Mock）：新建 AUTO 标签立即打标与重复执行幂等（边界值命中）；规则收紧移除失效 AUTO 绑定、放宽重新补绑；手工 MANUAL 绑定不被移除/不重复插入；and/or/not 组合规则；停用/改 MANUAL 只清 AUTO 绑定（重新启用自动补回）；AUTO 规则校验（空/坏 JSON/非对象/缺 op/未知字段/非法操作符/tag 非法操作符/in 非数组 → 40001）；租户刷新跳过存量空规则标签、非法规则计 failed 不阻断其它标签；多租户隔离与全量任务 |
+| `MemberEventEntryTest` | `saas-member` | 14 | 真实 H2 + Flyway + Mock 组织/营销 Feign：开卡入口新手机号建会员并派发 `OPEN_CARD`（`CARD-{id}`，含品牌归属）；已存在会员开卡幂等返回并重发同一 bizKey（营销去重）、等级取当前等级；营销中继 dispatch 抛异常不影响开卡落库；入会入口带邀请码（去空格）绑定 `inviter_id` + 写 `mem_invite`，派发 `JOIN_MEMBER`（`JOIN-{id}`）与 `INVITE_REGISTER`（发给邀请人、`INVITE-{inviteeId}`、取邀请人等级）；不带邀请码仅发 `JOIN_MEMBER`；非法邀请码 40001 无副作用、自己邀请码 40001、已注册会员补入会仅绑定/仅发一次邀请奖励且重复入会不改绑；默认创建 `REGISTER`（`REG-{id}`）重复手机号 40001；`scene=open_card` 仅发开卡事件、`scene=JOIN_MEMBER` 绑定邀请人；未知 scene 40001、跨租户门店 40401；内部 register 支持 eventType 且重复手机号幂等；bizKey 规则 |
 | `GroupBuyServiceTest` | `saas-trade` | 12 | 真实 H2 + Flyway + Mock 全部 Feign：开团落库（团 OPEN/joined=1 + 订单 GROUP_BUY + 明细 + 活动优惠 + 团长记录 + 建支付单）；活动类型/未启用/未开始/商品不在范围/超限购/快照不存在/营销异常校验；每人限购按非 CLOSED 订单累计与关闭释放；库存不足 40901 无副作用；建支付单失败回补库存不落库；无门店与活动 STORE 范围补全门店；参团名额条件更新（第 3 人置 SUCCESS）、重复参团 40904、满员/过期/FAILED 40910、过期团置 EXPIRED；参团库存/支付失败补偿（成员与 joined 不变）；团详情查询降级与跨租户 40401；过期任务只处理超时 OPEN 团 |
 | `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
 | `AuthServiceTest` | `saas-auth` | 8 | Mockito 隔离 Feign：登录成功返回令牌与租户/角色/门店上下文并写登录日志（success=1、ip/ua 透传）；密码错误 / 账号不存在（租户码解析 tenantId、userId=0）/ 账号服务异常（租户解析失败归 0）写失败日志 reason=账号或密码错误；账号停用写 reason=账号已停用；审计写入失败与 touch 登录时间失败不影响登录；租户码/用户名裁剪 |
@@ -228,7 +233,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 - **运行方式**：
   - 全量：`mvn test`（约 85s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
   - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test` / `mvn -pl saas-auth -am test` / `mvn -pl saas-gateway -am test` / `mvn -pl saas-infra -am test`。
-  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test` / `saas_marketing_coupon_test` / `saas_marketing_reward_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
+  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test` / `saas_marketing_coupon_test` / `saas_marketing_reward_test` / `saas_member_event_entry_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
 
 ## 约定（详见 `docs/12-工程约束清单.md`）

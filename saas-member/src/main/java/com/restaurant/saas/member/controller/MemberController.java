@@ -47,6 +47,18 @@ public class MemberController {
         return R.ok(memberService.create(UserContextHolder.require(), req));
     }
 
+    /** 开卡入口：发布 OPEN_CARD 事件（开卡礼）；同手机号已存在会员幂等返回。 */
+    @PostMapping("/open-card")
+    public R<MemberDtos.MemberDetailVO> openCard(@RequestBody MemberDtos.CreateMemberReq req) {
+        return R.ok(memberService.openCard(UserContextHolder.require(), req));
+    }
+
+    /** 入会入口：发布 JOIN_MEMBER 事件（入会礼）；可带 inviterCode 绑定邀请人并触发 INVITE_REGISTER，已存在会员幂等返回。 */
+    @PostMapping("/join")
+    public R<MemberDtos.MemberDetailVO> join(@RequestBody MemberDtos.CreateMemberReq req) {
+        return R.ok(memberService.join(UserContextHolder.require(), req));
+    }
+
     @GetMapping("/{id}")
     public R<MemberDtos.MemberDetailVO> detail(@PathVariable("id") Long id) {
         return R.ok(memberService.detail(UserContextHolder.require(), id));

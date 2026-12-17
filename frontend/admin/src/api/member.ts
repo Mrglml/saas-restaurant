@@ -22,6 +22,25 @@ export function getMember(id: number) {
   return get<MemberVO>(`/member/members/${id}`)
 }
 
+export interface MemberEntryReq {
+  phone: string
+  name?: string
+  nickname?: string
+  gender?: number
+  registerStoreId?: number
+  inviterCode?: string
+}
+
+/** 开卡入口：发布 OPEN_CARD 事件（开卡礼），同手机号已存在会员幂等返回 */
+export function openCard(data: MemberEntryReq) {
+  return post<MemberVO>('/member/members/open-card', data)
+}
+
+/** 入会入口：发布 JOIN_MEMBER 事件（入会礼），可带 inviterCode 绑定邀请人 */
+export function joinMember(data: MemberEntryReq) {
+  return post<MemberVO>('/member/members/join', data)
+}
+
 export function adjustPoints(id: number, data: { delta: number; remark?: string }) {
   return post<{ memberId: number; points: number; delta: number }>(
     `/member/members/${id}/points/adjust`,

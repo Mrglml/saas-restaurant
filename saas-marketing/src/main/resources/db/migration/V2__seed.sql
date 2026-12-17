@@ -10,7 +10,9 @@ INSERT INTO mkt_activity (id, tenant_id, name, activity_type, scope_type, scope_
  (7,1,'支付有礼送积分','ORDER_REWARD','TENANT',1,'{"triggerEvent":"PAY_SUCCESS","pointsPerYuan":1,"growthPerYuan":1}','2026-12-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED'),
  (8,1,'精准营销·沉睡唤醒发券','COUPON_DIRECTED','TENANT',1,'{"segmentId":1,"couponActivityId":1,"qty":1,"channel":"SITE","skipGranted":true,"scheduleTime":"2026-12-20 10:00:00"}','2026-12-15 00:00:00','2026-12-31 23:59:59',0,0,'DRAFT'),
  (9,1,'充100送20（固定档）','TOPUP_FIXED_GIFT','TENANT',1,'{"tiers":[{"payAmount":100.00,"giftAmount":20.00,"giftPoints":0,"giftCoupons":[]},{"payAmount":500.00,"giftAmount":120.00,"giftPoints":0,"giftCoupons":[{"activityId":2,"qty":1}]}]}','2026-01-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED'),
- (10,1,'积分商城','POINTS_MALL','TENANT',1,'{}','2026-01-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED');
+ (10,1,'积分商城','POINTS_MALL','TENANT',1,'{}','2026-01-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED'),
+ (11,1,'开卡有礼','OPEN_CARD_GIFT','TENANT',1,'{"triggerEvent":"OPEN_CARD","oncePerMember":true,"rewards":[{"type":"COUPON","activityId":1,"qty":1},{"type":"POINT","points":30}]}','2026-01-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED'),
+ (12,1,'入会礼','JOIN_MEMBER_GIFT','TENANT',1,'{"triggerEvent":"JOIN_MEMBER","oncePerMember":true,"rewards":[{"type":"POINT","points":20},{"type":"GROWTH","growth":10}]}','2026-01-01 00:00:00','2027-12-31 23:59:59',0,0,'ENABLED');
 
 INSERT INTO mkt_activity_item (tenant_id, activity_id, item_type, item_id, activity_price) VALUES (1,5,'PRODUCT',501,25.00);
 INSERT INTO mkt_activity_item (tenant_id, activity_id, item_type, item_id, ref_type, points_price, stock_total, stock_left, per_limit) VALUES (1,10,'POINTS_ITEM',1,'COUPON',500,100,100,1);

@@ -15,6 +15,8 @@ public class InternalDtos {
         private String name;
         private String nickname;
         private Long registerStoreId;
+        /** 事件场景：REGISTER（默认）/ OPEN_CARD / JOIN_MEMBER。 */
+        private String eventType;
     }
 
     /** 积分扣减/释放/新增/退回共用；points 始终为正数。 */

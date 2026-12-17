@@ -19,6 +19,10 @@ public class MemberDtos {
         private String nickname;
         private Integer gender;
         private Long registerStoreId;
+        /** 事件场景：REGISTER（默认，注册）/ OPEN_CARD（开卡）/ JOIN_MEMBER（扫码入会）。 */
+        private String scene;
+        /** 入会邀请码（仅 JOIN_MEMBER 生效；绑定邀请人并触发 INVITE_REGISTER）。 */
+        private String inviterCode;
     }
 
     @Data
@@ -48,6 +52,7 @@ public class MemberDtos {
         private BigDecimal balance;
         private Long registerStoreId;
         private String inviteCode;
+        private Long inviterId;
         private Integer status;
         private LocalDateTime createdAt;
     }
