@@ -69,6 +69,30 @@ export function pageRuleAudit(params: { pageNum?: number; pageSize?: number }) {
   return get<PageResult<Record<string, unknown>>>('/member/member-rules/audit', params)
 }
 
+// ===== 标签 =====
+export function listTags() {
+  return get<import('@/types').MemTagVO[]>('/member/tags')
+}
+
+export function createTag(data: { name: string; ruleType?: string; ruleJson?: string; status?: number }) {
+  return post<import('@/types').MemTagVO>('/member/tags', data)
+}
+
+export function updateTag(
+  id: number,
+  data: { name?: string; ruleType?: string; ruleJson?: string; status?: number }
+) {
+  return put<import('@/types').MemTagVO>(`/member/tags/${id}`, data)
+}
+
+export function deleteTag(id: number) {
+  return del<boolean>(`/member/tags/${id}`)
+}
+
+export function bindMemberTags(memberId: number, tagIds: number[]) {
+  return post<number[]>(`/member/members/${memberId}/tags`, { tagIds })
+}
+
 // ===== 分群 =====
 export function listSegments() {
   return get<SegmentVO[]>('/member/segments')

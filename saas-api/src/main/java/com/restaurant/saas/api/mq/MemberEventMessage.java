@@ -10,6 +10,8 @@ public class MemberEventMessage implements Serializable {
     private Integer levelNo;
     private Long storeId;
     private Long ts;
+    /** 幂等业务键（同一事件对同一会员只发一次奖，如 REG-1003 / SIGN-1003-20261217）。 */
+    private String bizKey;
 
     public Long getTenantId() { return tenantId; }
     public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
@@ -23,4 +25,6 @@ public class MemberEventMessage implements Serializable {
     public void setStoreId(Long storeId) { this.storeId = storeId; }
     public Long getTs() { return ts; }
     public void setTs(Long ts) { this.ts = ts; }
+    public String getBizKey() { return bizKey; }
+    public void setBizKey(String bizKey) { this.bizKey = bizKey; }
 }

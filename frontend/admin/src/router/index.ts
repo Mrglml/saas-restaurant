@@ -38,10 +38,16 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '会员管理' }
       },
       {
+        path: 'member/tags',
+        name: 'member-tags',
+        component: () => import('@/views/member/TagsView.vue'),
+        meta: { title: '会员标签' }
+      },
+      {
         path: 'member/segments',
         name: 'segments',
         component: () => import('@/views/member/SegmentsView.vue'),
-        meta: { title: '标签与分群' }
+        meta: { title: '会员分群' }
       },
       {
         path: 'product/products',
@@ -78,6 +84,12 @@ const routes: RouteRecordRaw[] = [
         name: 'coupons',
         component: () => import('@/views/marketing/CouponsView.vue'),
         meta: { title: '优惠券' }
+      },
+      {
+        path: 'marketing/coupon-packs',
+        name: 'coupon-packs',
+        component: () => import('@/views/marketing/CouponPacksView.vue'),
+        meta: { title: '券包管理' }
       },
       {
         path: 'marketing/campaigns',

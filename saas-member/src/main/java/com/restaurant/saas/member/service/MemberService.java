@@ -454,6 +454,7 @@ public class MemberService {
         event.setLevelNo(1);
         event.setStoreId(registerStoreId);
         event.setTs(System.currentTimeMillis());
+        event.setBizKey("REG-" + m.getId());
         eventPublisher.publish(event);
         return m;
     }

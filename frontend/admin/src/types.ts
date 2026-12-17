@@ -499,3 +499,21 @@ export interface OperLogVO {
   ip?: string
   createdAt?: string
 }
+
+// ===== 券包发放 / 会员标签 =====
+export interface GrantRespVO {
+  instanceId?: number
+  code?: string
+  skipped?: boolean
+  reason?: string
+}
+
+export interface MemTagVO {
+  id: number
+  tenantId?: number
+  name: string
+  ruleType: string
+  ruleJson?: string
+  status: number
+  createdAt?: string
+}

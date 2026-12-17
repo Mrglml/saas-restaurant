@@ -34,9 +34,13 @@
             <el-icon><User /></el-icon>
             <span>会员管理</span>
           </el-menu-item>
+          <el-menu-item index="/member/tags">
+            <el-icon><PriceTag /></el-icon>
+            <span>会员标签</span>
+          </el-menu-item>
           <el-menu-item index="/member/segments">
             <el-icon><UserFilled /></el-icon>
-            <span>标签与分群</span>
+            <span>会员分群</span>
           </el-menu-item>
         </el-menu-item-group>
 
@@ -63,6 +67,10 @@
           <el-menu-item index="/marketing/coupons">
             <el-icon><Ticket /></el-icon>
             <span>优惠券</span>
+          </el-menu-item>
+          <el-menu-item index="/marketing/coupon-packs">
+            <el-icon><Box /></el-icon>
+            <span>券包管理</span>
           </el-menu-item>
           <el-menu-item index="/marketing/campaigns">
             <el-icon><Aim /></el-icon>
@@ -153,6 +161,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
   Aim,
+  Box,
   CircleCheck,
   Coin,
   DataBoard,
@@ -162,6 +171,7 @@ import {
   List,
   OfficeBuilding,
   Present,
+  PriceTag,
   Promotion,
   Setting,
   Shop,
