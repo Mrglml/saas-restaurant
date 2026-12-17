@@ -113,7 +113,9 @@
 | GET | `/api/member/member-rules/audit` | 规则变更审计分页 | `pageNum/pageSize` |
 | GET | `/api/member/levels` / POST `/api/member/levels` / PUT `/api/member/levels/{id}` | 会员等级列表/新增/更新 | 等级名称、成长门槛、权益折扣、生日礼 |
 | GET | `/api/member/members` | 会员分页 | `pageNum/pageSize/keyword/tierNo/status` |
-| POST | `/api/member/members` | 开卡 | 会员资料 |
+| POST | `/api/member/members` | 注册/新建（默认 `REGISTER` 事件；`scene=OPEN_CARD`/`JOIN_MEMBER` 指定场景，已存在手机号 40001） | `{phone, name?, nickname?, gender?, registerStoreId?, scene?, inviterCode?}` |
+| POST | `/api/member/members/open-card` | 开卡入口（`OPEN_CARD` 事件，触发开卡礼；已存在会员幂等返回并重发同一 bizKey） | 同 POST（`scene` 固定 OPEN_CARD） |
+| POST | `/api/member/members/join` | 入会入口（`JOIN_MEMBER` 事件，触发出会礼；`inviterCode` 绑定邀请人并触发 `INVITE_REGISTER`；已存在会员幂等返回） | 同 POST（`scene` 固定 JOIN_MEMBER） |
 | GET | `/api/member/members/{id}` | 会员详情（含统计/标签） | — |
 | PUT | `/api/member/members/{id}` | 修改会员资料 | — |
 | POST | `/api/member/members/{id}/points/adjust` | 手工调积分（可正可负） | `{delta, remark}`；响应 `{memberId, points, delta}`；不足 40906 |
@@ -224,7 +226,7 @@
 | org | GET | `/internal/org/stores/{id}` | member/product/trade：校验门店存在与归属 |
 | org | GET | `/internal/org/stores?ids=&brandId=` | 批量门店查询 |
 | member | GET | `/internal/member/rules/effective` | marketing/trade 试算取生效会员规则 |
-| member | POST | `/internal/member/members/register` | trade：会员自动注册（如需要） |
+| member | POST | `/internal/member/members/register` | trade：会员自动注册（如需要）；`eventType` 可选 `REGISTER`/`OPEN_CARD`/`JOIN_MEMBER`（默认 REGISTER），重复手机号幂等返回并重发同一 bizKey |
 | member | GET | `/internal/member/members/{id}`、`/members/batch` | 批量取会员摘要 |
 | member | POST | `/internal/member/points/check`、`/points/deduct`、`/points/release`、`/points/add`、`/points/refund`、`/points/change` | trade/marketing/pay：积分校验、扣减、回补、返还（幂等 bizNo） |
 | member | GET | `/internal/member/members/ids` | marketing 精准营销：全员发券取会员 ID |

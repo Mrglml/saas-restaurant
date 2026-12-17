@@ -12,6 +12,7 @@ import com.restaurant.saas.common.util.MaskUtil;
 import com.restaurant.saas.member.dto.InternalDtos;
 import com.restaurant.saas.member.dto.MemberDtos;
 import com.restaurant.saas.member.entity.MemBalanceLog;
+import com.restaurant.saas.member.entity.MemInvite;
 import com.restaurant.saas.member.entity.MemMember;
 import com.restaurant.saas.member.entity.MemMemberLevel;
 import com.restaurant.saas.member.entity.MemMemberStats;
@@ -19,6 +20,7 @@ import com.restaurant.saas.member.entity.MemMemberTag;
 import com.restaurant.saas.member.entity.MemPointLog;
 import com.restaurant.saas.member.entity.MemTag;
 import com.restaurant.saas.member.mapper.MemBalanceLogMapper;
+import com.restaurant.saas.member.mapper.MemInviteMapper;
 import com.restaurant.saas.member.mapper.MemMemberLevelMapper;
 import com.restaurant.saas.member.mapper.MemMemberMapper;
 import com.restaurant.saas.member.mapper.MemMemberStatsMapper;
@@ -50,13 +52,14 @@ public class MemberService {
     private final MemBalanceLogMapper balanceLogMapper;
     private final MemMemberTagMapper memberTagMapper;
     private final MemTagMapper tagMapper;
+    private final MemInviteMapper inviteMapper;
     private final OrgLookupService orgLookup;
     private final MemberEventPublisher eventPublisher;
 
     public MemberService(MemMemberMapper memberMapper, MemMemberStatsMapper statsMapper,
                          MemMemberLevelMapper levelMapper, MemPointLogMapper pointLogMapper,
                          MemBalanceLogMapper balanceLogMapper, MemMemberTagMapper memberTagMapper,
-                         MemTagMapper tagMapper, OrgLookupService orgLookup,
+                         MemTagMapper tagMapper, MemInviteMapper inviteMapper, OrgLookupService orgLookup,
                          MemberEventPublisher eventPublisher) {
         this.memberMapper = memberMapper;
         this.statsMapper = statsMapper;
@@ -65,6 +68,7 @@ public class MemberService {
         this.balanceLogMapper = balanceLogMapper;
         this.memberTagMapper = memberTagMapper;
         this.tagMapper = tagMapper;
+        this.inviteMapper = inviteMapper;
         this.orgLookup = orgLookup;
         this.eventPublisher = eventPublisher;
     }
@@ -155,10 +159,26 @@ public class MemberService {
         return PageResult.of(page.getTotal(), page.getRecords());
     }
 
+    /** 注册/新建会员（默认 REGISTER 事件；可用 req.scene 指定 OPEN_CARD / JOIN_MEMBER，手机号已存在报 40001）。 */
     @Transactional
     public MemberDtos.MemberDetailVO create(UserContext ctx, MemberDtos.CreateMemberReq req) {
         if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
-        return toDetail(doCreate(ctx.getTenantId(), req, false, ctx));
+        String scene = normalizeScene(req == null ? null : req.getScene());
+        return toDetail(doCreate(ctx.getTenantId(), req, false, scene));
+    }
+
+    /** 开卡入口（OPEN_CARD 事件）：新手机号创建会员，已存在会员幂等返回并重发同一 bizKey（营销按 bizKey/每人一次去重）。 */
+    @Transactional
+    public MemberDtos.MemberDetailVO openCard(UserContext ctx, MemberDtos.CreateMemberReq req) {
+        if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
+        return toDetail(doCreate(ctx.getTenantId(), req, true, "OPEN_CARD"));
+    }
+
+    /** 入会入口（JOIN_MEMBER 事件）：新手机号创建会员，已存在会员幂等返回；可带 inviterCode 绑定邀请人并触发 INVITE_REGISTER。 */
+    @Transactional
+    public MemberDtos.MemberDetailVO join(UserContext ctx, MemberDtos.CreateMemberReq req) {
+        if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
+        return toDetail(doCreate(ctx.getTenantId(), req, true, "JOIN_MEMBER"));
     }
 
     // ===================== 内部接口 =====================
@@ -169,12 +189,13 @@ public class MemberService {
         if (req == null || req.getTenantId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 不能为空");
         }
+        String scene = normalizeScene(req.getEventType());
         MemberDtos.CreateMemberReq createReq = new MemberDtos.CreateMemberReq();
         createReq.setPhone(req.getPhone());
         createReq.setName(req.getName());
         createReq.setNickname(req.getNickname());
         createReq.setRegisterStoreId(req.getRegisterStoreId());
-        MemMember m = doCreate(req.getTenantId(), createReq, true, null);
+        MemMember m = doCreate(req.getTenantId(), createReq, true, scene);
         return toBrief(m);
     }
 
@@ -404,7 +425,7 @@ public class MemberService {
 
     // ===================== 内部工具 =====================
 
-    private MemMember doCreate(Long tenantId, MemberDtos.CreateMemberReq req, boolean idempotent, UserContext ctx) {
+    private MemMember doCreate(Long tenantId, MemberDtos.CreateMemberReq req, boolean idempotent, String scene) {
         if (req == null || !StringUtils.hasText(req.getPhone()) || !PHONE.matcher(req.getPhone().trim()).matches()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
         }
@@ -412,8 +433,14 @@ public class MemberService {
         List<MemMember> exists = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
                 .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, phone));
         if (!exists.isEmpty()) {
-            if (idempotent) return exists.get(0);
-            throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
+            if (!idempotent) throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
+            MemMember existing = exists.get(0);
+            if ("JOIN_MEMBER".equals(scene)) {
+                MemMember inviter = bindExistingInvite(tenantId, existing, req.getInviterCode());
+                if (inviter != null) publishInviteEvent(inviter, existing);
+            }
+            publishMemberEvent(existing, scene);
+            return existing;
         }
         Long registerStoreId = req.getRegisterStoreId() == null ? 0L : req.getRegisterStoreId();
         Long brandId = 0L;
@@ -425,6 +452,11 @@ public class MemberService {
                 }
                 brandId = store.getBrandId() == null ? 0L : store.getBrandId();
             }
+        }
+        // 入会入口可带邀请码：新会员落库前先解析邀请人（无效码 40001，不落库）
+        MemMember inviter = null;
+        if ("JOIN_MEMBER".equals(scene) && StringUtils.hasText(req.getInviterCode())) {
+            inviter = resolveInviter(tenantId, null, null, req.getInviterCode());
         }
         LocalDateTime now = LocalDateTime.now();
         MemMember m = new MemMember();
@@ -441,22 +473,106 @@ public class MemberService {
         m.setBalance(BigDecimal.ZERO);
         m.setRegisterStoreId(registerStoreId);
         m.setInviteCode(generateInviteCode(tenantId));
-        m.setInviterId(0L);
+        m.setInviterId(inviter == null ? 0L : inviter.getId());
         m.setStatus(1);
         m.setCreatedAt(now);
         m.setUpdatedAt(now);
         memberMapper.insert(m);
 
-        MemberEventMessage event = new MemberEventMessage();
-        event.setTenantId(tenantId);
-        event.setMemberId(m.getId());
-        event.setEventType("REGISTER");
-        event.setLevelNo(1);
-        event.setStoreId(registerStoreId);
-        event.setTs(System.currentTimeMillis());
-        event.setBizKey("REG-" + m.getId());
-        eventPublisher.publish(event);
+        if (inviter != null) {
+            insertInvite(tenantId, inviter.getId(), m.getId(), now);
+            publishInviteEvent(inviter, m);
+        }
+        publishMemberEvent(m, scene);
         return m;
+    }
+
+    private static String normalizeScene(String scene) {
+        if (!StringUtils.hasText(scene)) return "REGISTER";
+        String s = scene.trim().toUpperCase();
+        if (!"REGISTER".equals(s) && !"OPEN_CARD".equals(s) && !"JOIN_MEMBER".equals(s)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "scene 仅支持 REGISTER/OPEN_CARD/JOIN_MEMBER");
+        }
+        return s;
+    }
+
+    private MemMember resolveInviter(Long tenantId, Long selfId, String selfInviteCode, String inviterCode) {
+        if (!StringUtils.hasText(inviterCode)) return null;
+        String code = inviterCode.trim();
+        if (StringUtils.hasText(selfInviteCode) && selfInviteCode.equals(code)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "不能使用自己的邀请码");
+        }
+        List<MemMember> rows = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenantId)
+                .eq(MemMember::getInviteCode, code)
+                .last("LIMIT 1"));
+        if (rows.isEmpty()) throw new BizException(ErrorCode.BAD_REQUEST, "邀请码无效");
+        MemMember inviter = rows.get(0);
+        if (selfId != null && selfId.equals(inviter.getId())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "不能使用自己的邀请码");
+        }
+        return inviter;
+    }
+
+    /** 已存在会员入会补绑邀请人：已绑定过邀请人或邀请关系已存在时幂等跳过（返回 null，不重发 INVITE_REGISTER）。 */
+    private MemMember bindExistingInvite(Long tenantId, MemMember member, String inviterCode) {
+        if (!StringUtils.hasText(inviterCode)) return null;
+        MemMember inviter = resolveInviter(tenantId, member.getId(), member.getInviteCode(), inviterCode);
+        if (inviter == null) return null;
+        if (member.getInviterId() != null && member.getInviterId() > 0) return null;
+        Integer cnt = inviteMapper.selectCount(new LambdaQueryWrapper<MemInvite>()
+                .eq(MemInvite::getTenantId, tenantId)
+                .eq(MemInvite::getInviteeMemberId, member.getId()));
+        if (cnt != null && cnt > 0) return null;
+        member.setInviterId(inviter.getId());
+        member.setUpdatedAt(LocalDateTime.now());
+        memberMapper.updateById(member);
+        insertInvite(tenantId, inviter.getId(), member.getId(), LocalDateTime.now());
+        return inviter;
+    }
+
+    private void insertInvite(Long tenantId, Long inviterId, Long inviteeId, LocalDateTime now) {
+        MemInvite inv = new MemInvite();
+        inv.setTenantId(tenantId);
+        inv.setInviterMemberId(inviterId);
+        inv.setInviteeMemberId(inviteeId);
+        inv.setStatus("REGISTERED");
+        inv.setCreatedAt(now);
+        inviteMapper.insert(inv);
+    }
+
+    /** 会员事件 bizKey 规则：REGISTER=REG-{id}、OPEN_CARD=CARD-{id}、JOIN_MEMBER=JOIN-{id}。 */
+    static String memberBizKey(String scene, Long memberId) {
+        switch (scene) {
+            case "OPEN_CARD": return "CARD-" + memberId;
+            case "JOIN_MEMBER": return "JOIN-" + memberId;
+            default: return "REG-" + memberId;
+        }
+    }
+
+    private void publishMemberEvent(MemMember m, String scene) {
+        MemberEventMessage event = new MemberEventMessage();
+        event.setTenantId(m.getTenantId());
+        event.setMemberId(m.getId());
+        event.setEventType(scene);
+        event.setLevelNo(m.getTierNo() == null ? 1 : m.getTierNo());
+        event.setStoreId(m.getRegisterStoreId());
+        event.setTs(System.currentTimeMillis());
+        event.setBizKey(memberBizKey(scene, m.getId()));
+        eventPublisher.publish(event);
+    }
+
+    /** 邀请人奖励事件：奖励发给邀请人，bizKey=INVITE-{被邀会员 id}（同一被邀人只触发一次）。 */
+    private void publishInviteEvent(MemMember inviter, MemMember invitee) {
+        MemberEventMessage event = new MemberEventMessage();
+        event.setTenantId(invitee.getTenantId());
+        event.setMemberId(inviter.getId());
+        event.setEventType("INVITE_REGISTER");
+        event.setLevelNo(inviter.getTierNo() == null ? 1 : inviter.getTierNo());
+        event.setStoreId(invitee.getRegisterStoreId());
+        event.setTs(System.currentTimeMillis());
+        event.setBizKey("INVITE-" + invitee.getId());
+        eventPublisher.publish(event);
     }
 
     private String generateInviteCode(Long tenantId) {

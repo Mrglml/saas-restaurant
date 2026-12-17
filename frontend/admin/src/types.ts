@@ -60,6 +60,7 @@ export interface MemberVO {
   balance: string
   registerStoreId?: number
   inviteCode?: string
+  inviterId?: number
   status: number
   createdAt?: string
   stats?: Record<string, unknown> | null

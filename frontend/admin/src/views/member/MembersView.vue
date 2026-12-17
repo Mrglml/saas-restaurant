@@ -12,6 +12,8 @@
         </el-select>
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
+        <el-button type="success" @click="openEntry('OPEN_CARD')">开卡</el-button>
+        <el-button type="warning" plain @click="openEntry('JOIN_MEMBER')">入会</el-button>
         <div class="spacer"></div>
         <span class="muted">共 {{ total }} 位会员</span>
       </div>
@@ -80,6 +82,7 @@
             <el-descriptions-item label="余额">¥{{ detail.balance }}</el-descriptions-item>
             <el-descriptions-item label="注册门店">{{ detail.registerStoreId ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="邀请码">{{ detail.inviteCode || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="邀请人 ID">{{ detail.inviterId || '-' }}</el-descriptions-item>
             <el-descriptions-item label="标签" :span="2">
               <el-tag v-for="t in detail.tags || []" :key="t.id" size="small" style="margin-right: 6px">
                 {{ t.name }}
@@ -136,13 +139,57 @@
         <el-button type="primary" :loading="adjusting" @click="submitAdjust">确定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="entryVisible"
+      :title="entryMode === 'OPEN_CARD' ? '会员开卡（开卡礼）' : '扫码入会（入会礼）'"
+      width="460px"
+    >
+      <el-form label-width="90px">
+        <el-form-item label="业务场景">
+          <el-tag :type="entryMode === 'OPEN_CARD' ? 'success' : 'warning'" size="small">
+            {{ entryMode === 'OPEN_CARD' ? 'OPEN_CARD · 开卡' : 'JOIN_MEMBER · 入会' }}
+          </el-tag>
+          <span class="muted" style="margin-left: 8px">
+            {{ entryMode === 'OPEN_CARD' ? '触发开卡礼活动' : '触发入会礼，可填邀请码绑定邀请人' }}
+          </span>
+        </el-form-item>
+        <el-form-item label="手机号" required>
+          <el-input v-model="entryForm.phone" maxlength="11" placeholder="11 位手机号" />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="entryForm.name" maxlength="30" placeholder="可选" />
+        </el-form-item>
+        <el-form-item label="昵称">
+          <el-input v-model="entryForm.nickname" maxlength="30" placeholder="可选" />
+        </el-form-item>
+        <el-form-item label="性别">
+          <el-select v-model="entryForm.gender" style="width: 120px">
+            <el-option label="未知" :value="0" />
+            <el-option label="男" :value="1" />
+            <el-option label="女" :value="2" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="门店 ID">
+          <el-input-number v-model="entryForm.registerStoreId" :min="0" :step="1" controls-position="right" />
+          <span class="muted" style="margin-left: 8px">可选，用于活动范围匹配</span>
+        </el-form-item>
+        <el-form-item v-if="entryMode === 'JOIN_MEMBER'" label="邀请码">
+          <el-input v-model="entryForm.inviterCode" maxlength="16" placeholder="可选，如 WD1001" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="entryVisible = false">取消</el-button>
+        <el-button type="primary" :loading="entering" @click="submitEntry">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { adjustPoints, getMember, pageMembers, pagePointLogs } from '@/api/member'
+import { adjustPoints, getMember, joinMember, openCard, pageMembers, pagePointLogs } from '@/api/member'
 import { errMsg } from '@/api/request'
 import type { MemberVO } from '@/types'
 
@@ -254,6 +301,65 @@ async function submitAdjust() {
     ElMessage.error(errMsg(e))
   } finally {
     adjusting.value = false
+  }
+}
+
+const entryVisible = ref(false)
+const entering = ref(false)
+const entryMode = ref<'OPEN_CARD' | 'JOIN_MEMBER'>('OPEN_CARD')
+const entryForm = reactive<{
+  phone: string
+  name: string
+  nickname: string
+  gender: number
+  registerStoreId?: number
+  inviterCode: string
+}>({
+  phone: '',
+  name: '',
+  nickname: '',
+  gender: 0,
+  registerStoreId: undefined,
+  inviterCode: ''
+})
+
+function openEntry(mode: 'OPEN_CARD' | 'JOIN_MEMBER') {
+  entryMode.value = mode
+  entryForm.phone = ''
+  entryForm.name = ''
+  entryForm.nickname = ''
+  entryForm.gender = 0
+  entryForm.registerStoreId = undefined
+  entryForm.inviterCode = ''
+  entryVisible.value = true
+}
+
+async function submitEntry() {
+  const phone = entryForm.phone.trim()
+  if (!/^1[3-9]\d{9}$/.test(phone)) {
+    ElMessage.warning('请输入 11 位手机号')
+    return
+  }
+  const payload = {
+    phone,
+    name: entryForm.name.trim() || undefined,
+    nickname: entryForm.nickname.trim() || undefined,
+    gender: entryForm.gender,
+    registerStoreId: entryForm.registerStoreId || undefined,
+    inviterCode: entryMode.value === 'JOIN_MEMBER' ? entryForm.inviterCode.trim() || undefined : undefined
+  }
+  entering.value = true
+  try {
+    const member = entryMode.value === 'OPEN_CARD' ? await openCard(payload) : await joinMember(payload)
+    ElMessage.success(
+      `${entryMode.value === 'OPEN_CARD' ? '开卡' : '入会'}成功：会员 #${member.id}${member.inviterId ? `，邀请人 #${member.inviterId}` : ''}`
+    )
+    entryVisible.value = false
+    load()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    entering.value = false
   }
 }
 
