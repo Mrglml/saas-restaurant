@@ -4,6 +4,7 @@ import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.result.R;
 import com.restaurant.saas.member.dto.TagDtos;
 import com.restaurant.saas.member.entity.MemTag;
+import com.restaurant.saas.member.service.TagAutoService;
 import com.restaurant.saas.member.service.TagService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,9 +22,11 @@ import java.util.List;
 public class TagController {
 
     private final TagService tagService;
+    private final TagAutoService tagAutoService;
 
-    public TagController(TagService tagService) {
+    public TagController(TagService tagService, TagAutoService tagAutoService) {
         this.tagService = tagService;
+        this.tagAutoService = tagAutoService;
     }
 
     @GetMapping
@@ -39,6 +42,12 @@ public class TagController {
     @PutMapping("/{id}")
     public R<MemTag> update(@PathVariable("id") Long id, @RequestBody TagDtos.TagReq req) {
         return R.ok(tagService.update(UserContextHolder.require(), id, req));
+    }
+
+    /** 立即执行本租户全部启用的 AUTO 标签自动打标。 */
+    @PostMapping("/auto-refresh")
+    public R<TagDtos.AutoRefreshVO> autoRefresh() {
+        return R.ok(tagAutoService.refreshTenant(UserContextHolder.require().getTenantId()));
     }
 
     @DeleteMapping("/{id}")

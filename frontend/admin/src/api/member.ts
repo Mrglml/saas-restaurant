@@ -93,6 +93,12 @@ export function bindMemberTags(memberId: number, tagIds: number[]) {
   return post<number[]>(`/member/members/${memberId}/tags`, { tagIds })
 }
 
+export function refreshAutoTags() {
+  return post<{ tags: number; matched: number; added: number; removed: number; failed: number; failedTagIds: number[] }>(
+    '/member/tags/auto-refresh'
+  )
+}
+
 // ===== 分群 =====
 export function listSegments() {
   return get<SegmentVO[]>('/member/segments')

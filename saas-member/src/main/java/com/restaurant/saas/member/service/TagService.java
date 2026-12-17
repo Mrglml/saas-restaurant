@@ -1,9 +1,11 @@
 package com.restaurant.saas.member.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.common.util.JsonUtil;
 import com.restaurant.saas.member.dto.TagDtos;
 import com.restaurant.saas.member.entity.MemMember;
 import com.restaurant.saas.member.entity.MemMemberTag;
@@ -28,11 +30,33 @@ public class TagService {
     private final MemTagMapper tagMapper;
     private final MemMemberTagMapper memberTagMapper;
     private final MemMemberMapper memberMapper;
+    private final SegmentService segmentService;
+    private final TagAutoService tagAutoService;
 
-    public TagService(MemTagMapper tagMapper, MemMemberTagMapper memberTagMapper, MemMemberMapper memberMapper) {
+    public TagService(MemTagMapper tagMapper, MemMemberTagMapper memberTagMapper, MemMemberMapper memberMapper,
+                      SegmentService segmentService, TagAutoService tagAutoService) {
         this.tagMapper = tagMapper;
         this.memberTagMapper = memberTagMapper;
         this.memberMapper = memberMapper;
+        this.segmentService = segmentService;
+        this.tagAutoService = tagAutoService;
+    }
+
+    /** 校验 AUTO 标签规则：非空合法 JSON 且符合分群条件 DSL（field/op/value 或 and/or/not）。 */
+    private void validateAutoRule(String ruleJson) {
+        if (!StringUtils.hasText(ruleJson)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "AUTO 标签的 ruleJson 不能为空");
+        }
+        JsonNode node;
+        try {
+            node = JsonUtil.fromJson(ruleJson, JsonNode.class);
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "AUTO 标签 ruleJson 不是合法 JSON");
+        }
+        if (node == null || node.isNull() || !node.isObject()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "AUTO 标签规则需为 JSON 对象");
+        }
+        segmentService.validateRule(node);
     }
 
     public List<MemTag> list(UserContext ctx) {
@@ -56,14 +80,22 @@ public class TagService {
         if (!"MANUAL".equals(ruleType) && !"AUTO".equals(ruleType)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "ruleType 仅支持 MANUAL/AUTO");
         }
+        String ruleJson = req.getRuleJson() == null ? "" : req.getRuleJson().trim();
+        if ("AUTO".equals(ruleType)) {
+            validateAutoRule(ruleJson);
+        }
         MemTag tag = new MemTag();
         tag.setTenantId(tenantId);
         tag.setName(name);
         tag.setRuleType(ruleType);
-        tag.setRuleJson(req.getRuleJson() == null ? "" : req.getRuleJson());
+        tag.setRuleJson("AUTO".equals(ruleType) ? ruleJson : "");
         tag.setStatus(req.getStatus() == null ? 1 : req.getStatus());
         tag.setCreatedAt(LocalDateTime.now());
         tagMapper.insert(tag);
+        if ("AUTO".equals(ruleType)) {
+            // 保存后立即按规则打标（失败仅告警，不阻塞标签创建）
+            tagAutoService.applyTagSafely(tag);
+        }
         return tag;
     }
 
@@ -74,6 +106,7 @@ public class TagService {
         if (tag == null || !tenantId.equals(tag.getTenantId())) {
             throw new BizException(ErrorCode.NOT_FOUND, "标签不存在");
         }
+        boolean wasAuto = "AUTO".equals(tag.getRuleType());
         if (req.getName() != null) {
             String name = req.getName().trim();
             if (name.isEmpty()) throw new BizException(ErrorCode.BAD_REQUEST, "标签名称不能为空");
@@ -88,9 +121,28 @@ public class TagService {
             }
             tag.setRuleType(req.getRuleType());
         }
-        if (req.getRuleJson() != null) tag.setRuleJson(req.getRuleJson());
+        if (req.getRuleJson() != null) tag.setRuleJson(req.getRuleJson().trim());
         if (req.getStatus() != null) tag.setStatus(req.getStatus());
+        if ("AUTO".equals(tag.getRuleType())) {
+            // 仅当调用方显式传入规则或由 MANUAL 改为 AUTO 时校验；存量空规则 AUTO 标签允许改名/停用
+            boolean ruleTouched = req.getRuleJson() != null || !wasAuto;
+            if (ruleTouched) {
+                validateAutoRule(tag.getRuleJson());
+            }
+        } else {
+            tag.setRuleJson("");
+        }
         tagMapper.updateById(tag);
+        if ("AUTO".equals(tag.getRuleType())) {
+            if (StringUtils.hasText(tag.getRuleJson())) {
+                tagAutoService.applyTagSafely(tag);
+            } else if (tag.getStatus() == null || tag.getStatus() != 1) {
+                tagAutoService.clearAutoBindings(tenantId, tag.getId());
+            }
+        } else {
+            // 改为手动标签：清理原自动打标绑定
+            tagAutoService.clearAutoBindings(tenantId, tag.getId());
+        }
         return tag;
     }
 

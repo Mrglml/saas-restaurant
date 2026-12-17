@@ -39,6 +39,13 @@ import java.util.Set;
 @Service
 public class SegmentService {
 
+    private static final Set<String> FIELDS = new HashSet<>(java.util.Arrays.asList(
+            "level", "growth", "points", "balance", "total_amount", "order_count",
+            "avg_amount", "last_order_days", "register_days", "tag", "store"));
+    private static final Set<String> OPS = new HashSet<>(java.util.Arrays.asList(
+            "=", "!=", ">=", "<=", ">", "<", "in", "not_in", "eq", "ne", "gt", "gte", "lt", "lte"));
+    private static final Set<String> TAG_OPS = new HashSet<>(java.util.Arrays.asList("in", "not_in", "=", "!=", "eq", "ne"));
+
     private final MemSegmentMapper segmentMapper;
     private final MemSegmentMemberMapper segmentMemberMapper;
     private final MemMemberMapper memberMapper;
@@ -175,6 +182,17 @@ public class SegmentService {
         return seg;
     }
 
+    /** 校验条件树（供分群与 AUTO 标签复用同一套 DSL）。 */
+    public void validateRule(JsonNode rule) {
+        checkRuleTree(rule);
+    }
+
+    /** 按条件树匹配本租户启用会员（供分群刷新与 AUTO 标签自动打标复用）。 */
+    public List<Long> matchMemberIds(Long tenantId, JsonNode rule) {
+        checkRuleTree(rule);
+        return evaluate(tenantId, rule);
+    }
+
     // ===================== DSL 校验与求值 =====================
 
     private void checkRuleTree(JsonNode node) {
@@ -193,7 +211,23 @@ public class SegmentService {
             checkRuleTree(node.get("not"));
             return;
         }
-        if (node.has("field") && node.has("op") && node.has("value")) return;
+        if (node.has("field") && node.has("op") && node.has("value")) {
+            String field = node.path("field").asText("");
+            String op = node.path("op").asText("");
+            if (!FIELDS.contains(field)) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "不支持的字段: " + field);
+            }
+            if (!OPS.contains(op)) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "不支持的操作符: " + op);
+            }
+            if ("tag".equals(field) && !TAG_OPS.contains(op)) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "tag 字段仅支持 in/not_in/=/!=");
+            }
+            if (("in".equals(op) || "not_in".equals(op)) && !node.get("value").isArray()) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "in/not_in 的 value 必须为数组");
+            }
+            return;
+        }
         throw new BizException(ErrorCode.BAD_REQUEST, "ruleJson 条件节点需包含 field/op/value");
     }
 
