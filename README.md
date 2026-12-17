@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（97 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（131 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计等）；更多模块的自动化测试（审计日志写入、核销码、营销发奖/券全链路等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计等）；剩余模块的自动化测试（营销发奖/券全链路等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -204,7 +204,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（97 例，全部通过，无外部中间件依赖）**：
+- **测试用例（131 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -218,11 +218,15 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `TagAutoServiceTest` | `saas-member` | 8 | 真实 H2 + Flyway（不 Mock）：新建 AUTO 标签立即打标与重复执行幂等（边界值命中）；规则收紧移除失效 AUTO 绑定、放宽重新补绑；手工 MANUAL 绑定不被移除/不重复插入；and/or/not 组合规则；停用/改 MANUAL 只清 AUTO 绑定（重新启用自动补回）；AUTO 规则校验（空/坏 JSON/非对象/缺 op/未知字段/非法操作符/tag 非法操作符/in 非数组 → 40001）；租户刷新跳过存量空规则标签、非法规则计 failed 不阻断其它标签；多租户隔离与全量任务 |
 | `GroupBuyServiceTest` | `saas-trade` | 12 | 真实 H2 + Flyway + Mock 全部 Feign：开团落库（团 OPEN/joined=1 + 订单 GROUP_BUY + 明细 + 活动优惠 + 团长记录 + 建支付单）；活动类型/未启用/未开始/商品不在范围/超限购/快照不存在/营销异常校验；每人限购按非 CLOSED 订单累计与关闭释放；库存不足 40901 无副作用；建支付单失败回补库存不落库；无门店与活动 STORE 范围补全门店；参团名额条件更新（第 3 人置 SUCCESS）、重复参团 40904、满员/过期/FAILED 40910、过期团置 EXPIRED；参团库存/支付失败补偿（成员与 joined 不变）；团详情查询降级与跨租户 40401；过期任务只处理超时 OPEN 团 |
 | `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
+| `AuthServiceTest` | `saas-auth` | 8 | Mockito 隔离 Feign：登录成功返回令牌与租户/角色/门店上下文并写登录日志（success=1、ip/ua 透传）；密码错误 / 账号不存在（租户码解析 tenantId、userId=0）/ 账号服务异常（租户解析失败归 0）写失败日志 reason=账号或密码错误；账号停用写 reason=账号已停用；审计写入失败与 touch 登录时间失败不影响登录；租户码/用户名裁剪 |
+| `OperLogGlobalFilterTest` | `saas-gateway` | 8 | 网关操作日志：写请求负载完整断言（租户/用户/模块/动作 `POST /trade/orders/...`/方法/URI 含 query/状态码/耗时/TraceId/XFF 首跳 IP）；缺省头归 0、traceId 透传 null（infra 落库为空串）、回环 IP 归一 127.0.0.1；未设状态码记 0；根路径回退 gateway 模块；超长 action/IP 截断；GET/HEAD/OPTIONS 与登录、支付模拟回调、actuator、internal 路径跳过；上报异常吞掉；顺序 HIGHEST_PRECEDENCE+110 |
+| `AuditLogApiTest` | `saas-infra` | 7 | 真实 H2 + Flyway + MockMvc：登录/操作日志内部写入接口字段按列宽截断（64/256/32/8/1024）、null 默认值、IPv6 回环归一 127.0.0.1；查询仅返回本租户、按 id 倒序，module 精确 / method 忽略大小写 / uri 模糊 / username 模糊 / success 筛选；无 `X-User-Id`/`X-Tenant-Id` 返回 401/40101 |
+| `RedeemCodeServiceTest` | `saas-trade` | 11 | 真实 H2 + Flyway + Mock orgLookup：生成必填校验 40001、RC 前缀 12 位码落库 UNUSED 与字段完整、同 tenant+bizType+bizNo 幂等仅一条、跨租户同 bizNo 独立生成；核销 UNUSED→USED 写核销门店/人/时间并校验门店范围、重复核销 40904 保留首次核销人与门店、不存在/跨租户 40401、过期置 EXPIRED 报 40904 不写核销人、空码 40001、门店越权 40301 保持 UNUSED、不传门店跳过范围校验且 code 去空格 |
 
 - **运行方式**：
-  - 全量：`mvn test`（约 45s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
-  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test`。
-  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
+  - 全量：`mvn test`（约 75s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
+  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test` / `mvn -pl saas-auth -am test` / `mvn -pl saas-gateway -am test` / `mvn -pl saas-infra -am test`。
+  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
 
 ## 约定（详见 `docs/12-工程约束清单.md`）
