@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（43 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（89 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -202,7 +202,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（43 例，全部通过，无外部中间件依赖）**：
+- **测试用例（89 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -211,11 +211,15 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `TradeStatsServiceTest` | `saas-trade` | 5 | 真实 H2 + Flyway + MyBatis-Plus：订单统计聚合（单量/已支付含后续退款/退款额/营销让利/客单价/状态/类型/近 7 日/门店 TOP）、ALL/BRAND/STORE/会员数据范围收敛与空范围、租户隔离 |
 | `MemberEventRelayPublisherTest` | `saas-member` | 5 | 会员事件中继：无事务立即调用 marketing `rewards/dispatch`、事务内延迟到 `afterCommit` 调用、营销异常被吞不阻塞会员主流程、`LEVEL_UP` 不派发、`bizKey` 兜底生成 |
 | `OrderServiceTest` | `saas-trade` | 7 | 真实 H2 + Mock 全部 Feign：成功下单落库（订单/明细/支付单）、幂等重放、幂等冲突 40902、库存不足逆序补偿（释放券+返积分+删占位单）、锁券后积分失败仅释放券、建支付单失败保留订单可重放补建、参数校验 |
+| `PayServiceTest` | `saas-pay` | 16 | 真实 H2 + Flyway + Mock trade/marketing Feign：建支付单自动 PT 单号与同 payNo 幂等/校验；渠道回调成功（INIT→SUCCESS + 通知 orderPaid + 回调日志）、重复回调幂等重推、金额不符 40903、失败回调及重复（FAILED_IDEMPOTENT）、已成功/已关闭再回调 40904、充值回调结算回填赠金/积分/余额/券；业务通知异常归一（40904 原样 / 50301）与回调重放自愈；关单（INIT→CLOSED/幂等/已支付原样/缺租户 40001）；退款默认全额、分次累计、超退 40001、未支付 40904、退款单落库 SUCCESS；查询数据范围（ALL/BRAND/STORE/会员越权 40301、跨租户 40401） |
+| `MemberRuleServiceTest` | `saas-member` | 10 | 真实 H2 + Flyway + Mock 组织 Feign：DEFAULT < TENANT < BRAND < STORE 生效合并与无配置租户走 DEFAULT；Caffeine 缓存命中/写路径与 `invalidateTenant` 失效；upsert 版本递增 + 每次审计；门店覆盖 OVERRIDE 与 deleteRule RESET 回落；参数校验与多 item 事务原子性（部分非法整批回滚）；读/写访问控制（门店仅本店、品牌仅本品牌、TENANT 仅连锁管理员）；强制下发 TENANT/BRAND/STORE 清理下层覆盖（含 org 不可用 50301）；审计分页租户隔离与分页边界 |
+| `GroupBuyServiceTest` | `saas-trade` | 12 | 真实 H2 + Flyway + Mock 全部 Feign：开团落库（团 OPEN/joined=1 + 订单 GROUP_BUY + 明细 + 活动优惠 + 团长记录 + 建支付单）；活动类型/未启用/未开始/商品不在范围/超限购/快照不存在/营销异常校验；每人限购按非 CLOSED 订单累计与关闭释放；库存不足 40901 无副作用；建支付单失败回补库存不落库；无门店与活动 STORE 范围补全门店；参团名额条件更新（第 3 人置 SUCCESS）、重复参团 40904、满员/过期/FAILED 40910、过期团置 EXPIRED；参团库存/支付失败补偿（成员与 joined 不变）；团详情查询降级与跨租户 40401；过期任务只处理超时 OPEN 团 |
+| `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
 
 - **运行方式**：
-  - 全量：`mvn test`（约 25s，首次启动 2 个 Spring 测试上下文；报告在各模块 `target/surefire-reports/`）。
-  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test`。
-  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
+  - 全量：`mvn test`（约 45s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
+  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test`。
+  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
 
 ## 约定（详见 `docs/12-工程约束清单.md`）
