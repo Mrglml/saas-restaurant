@@ -81,7 +81,7 @@ kubectl apply -k deploy/k8s
 
 1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-3. 自动化测试剩余覆盖：营销发奖/券全链路、会员事件业务入口（JOIN_MEMBER/OPEN_CARD）、商品/组织/系统基础模块；必要时 Testcontainers。
+3. 自动化测试剩余覆盖：商品/组织/系统基础模块、精准营销执行、会员事件业务入口（JOIN_MEMBER/OPEN_CARD 业务侧）；必要时 Testcontainers。
 4. 前端：浏览器逐页验收（`docs/14 §5`）；操作日志字段级审计。
 5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、JOIN_MEMBER/OPEN_CARD 事件业务入口、AUTO 标签定时任务多实例分布式锁。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。
