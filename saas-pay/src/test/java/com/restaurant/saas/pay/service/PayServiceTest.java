@@ -1,0 +1,536 @@
+package com.restaurant.saas.pay.service;
+
+import com.restaurant.saas.api.marketing.MarketingApiDtos;
+import com.restaurant.saas.api.marketing.MarketingFeignClient;
+import com.restaurant.saas.api.pay.PayApiDtos;
+import com.restaurant.saas.api.trade.TradeApiDtos;
+import com.restaurant.saas.api.trade.TradeFeignClient;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.pay.dto.PayDtos;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.Collections;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 支付服务集成测试：真实 H2 + Flyway 落库，远端 Feign（trade / marketing）全部 Mock。
+ * 覆盖：建支付单幂等与校验、渠道回调（金额校验 / 成功幂等 / 失败 / 状态冲突 / 充值结算 / 业务失败重放自愈）、
+ * 关单幂等、退款累计校验与状态校验、查询数据范围。
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:saas_pay_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "logging.level.root=WARN"
+})
+@MockitoSettings(strictness = Strictness.LENIENT)
+class PayServiceTest {
+
+    private static final Long TENANT = 1L;
+
+    @Autowired
+    private PayService payService;
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @MockBean
+    private TradeFeignClient tradeFeignClient;
+    @MockBean
+    private MarketingFeignClient marketingFeignClient;
+
+    @BeforeEach
+    void setUp() {
+        jdbc.update("DELETE FROM pay_notify_log");
+        jdbc.update("DELETE FROM pay_refund");
+        jdbc.update("DELETE FROM pay_payment");
+
+        TradeApiDtos.PaidResp paid = new TradeApiDtos.PaidResp();
+        paid.setChanged(true);
+        paid.setStatus("PAID");
+        when(tradeFeignClient.orderPaid(any(), any())).thenReturn(paid);
+
+        MarketingApiDtos.TopupSettleResp settle = new MarketingApiDtos.TopupSettleResp();
+        settle.setMemberId(7L);
+        settle.setAmount(new BigDecimal("100.00"));
+        settle.setGiftAmount(new BigDecimal("20.00"));
+        settle.setGiftPoints(200);
+        settle.setBalance(new BigDecimal("300.00"));
+        settle.setCouponInstanceIds(Arrays.asList(11L, 12L));
+        when(marketingFeignClient.settleTopup(any())).thenReturn(settle);
+    }
+
+    // ===================== 工具 =====================
+
+    private PayApiDtos.PaymentCreateReq createReq(String payNo, String bizType, String bizNo, String amount) {
+        PayApiDtos.PaymentCreateReq r = new PayApiDtos.PaymentCreateReq();
+        r.setTenantId(TENANT);
+        r.setPayNo(payNo);
+        r.setBizType(bizType);
+        r.setBizNo(bizNo);
+        r.setAmount(new BigDecimal(amount));
+        r.setStoreId(101L);
+        r.setMemberId(7L);
+        return r;
+    }
+
+    private String newPayment(String bizType, String bizNo, String amount) {
+        PayApiDtos.PaymentCreateReq r = createReq("PT-" + System.nanoTime(), bizType, bizNo, amount);
+        return payService.createPayment(r).getPayNo();
+    }
+
+    private static PayDtos.NotifyReq notifyReq(String payNo, String amount, Boolean success) {
+        PayDtos.NotifyReq r = new PayDtos.NotifyReq();
+        r.setPayNo(payNo);
+        r.setAmount(new BigDecimal(amount));
+        r.setSuccess(success);
+        return r;
+    }
+
+    private String payStatus(String payNo) {
+        return jdbc.queryForObject("SELECT status FROM pay_payment WHERE pay_no = ?", String.class, payNo);
+    }
+
+    private int logCount(String payNo) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pay_notify_log WHERE pay_no = ?", Integer.class, payNo);
+        return n == null ? 0 : n;
+    }
+
+    private static UserContext ctx(String scope, Long userId, Long... storeIds) {
+        UserContext c = new UserContext();
+        c.setTenantId(TENANT);
+        c.setUserId(userId);
+        c.setDataScope(scope);
+        if (storeIds != null) c.setStoreIds(Arrays.asList(storeIds));
+        return c;
+    }
+
+    // ===================== 建支付单 =====================
+
+    @Test
+    @DisplayName("建支付单：自动生成 PT 单号；同租户同 payNo 重复建单返回同一单（幂等）")
+    void createPaymentAutoNoAndIdempotent() {
+        PayApiDtos.PaymentVO first = payService.createPayment(createReq(null, null, "ORD-1", "88.50"));
+        assertThat(first.getPayNo()).startsWith("PT").hasSize(20);
+        assertThat(first.getBizType()).isEqualTo("ORDER");
+        assertThat(first.getStatus()).isEqualTo("INIT");
+        assertThat(first.getAmount()).isEqualByComparingTo("88.50");
+        assertThat(first.getChannel()).isEqualTo("MOCK");
+
+        String payNo = first.getPayNo();
+        PayApiDtos.PaymentVO replay = payService.createPayment(createReq(payNo, "ORDER", "ORD-1", "88.50"));
+        assertThat(replay.getId()).isEqualTo(first.getId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment WHERE pay_no = ?", Integer.class, payNo))
+                .isEqualTo(1);
+
+        // 同 payNo 换租户不冲突，各自独立
+        PayApiDtos.PaymentCreateReq other = createReq(payNo, "TOPUP", "ORD-1", "10.00");
+        other.setTenantId(2L);
+        PayApiDtos.PaymentVO otherVo = payService.createPayment(other);
+        assertThat(otherVo.getId()).isNotEqualTo(first.getId());
+        assertThat(otherVo.getTenantId()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("建支付单校验：缺 tenantId / 非法 bizType / 缺 bizNo / 负金额 / 超长 payNo → 40001")
+    void createPaymentValidation() {
+        PayApiDtos.PaymentCreateReq noTenant = createReq(null, "ORDER", "ORD-1", "10.00");
+        noTenant.setTenantId(null);
+        assertThat(catchThrowableOfType(() -> payService.createPayment(noTenant), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        assertThat(catchThrowableOfType(() -> payService.createPayment(createReq(null, "REFUND", "ORD-1", "10.00")),
+                BizException.class).getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        assertThat(catchThrowableOfType(() -> payService.createPayment(createReq(null, "ORDER", " ", "10.00")),
+                BizException.class).getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        assertThat(catchThrowableOfType(() -> payService.createPayment(createReq(null, "ORDER", "ORD-1", "-1")),
+                BizException.class).getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        StringBuilder longNo = new StringBuilder("PT");
+        for (int i = 0; i < 40; i++) longNo.append('1');
+        assertThat(catchThrowableOfType(() -> payService.createPayment(createReq(longNo.toString(), "ORDER", "ORD-1", "10.00")),
+                BizException.class).getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment", Integer.class)).isZero();
+    }
+
+    // ===================== 渠道回调：订单支付 =====================
+
+    @Test
+    @DisplayName("订单回调成功：INIT→SUCCESS、记录 notifyTime、通知 trade.orderPaid、写回调日志")
+    void notifyOrderSuccess() {
+        String payNo = newPayment("ORDER", "O202612170001", "180.00");
+
+        PayDtos.NotifyVO vo = payService.mockNotify(notifyReq(payNo, "180.00", true));
+
+        assertThat(vo.getStatus()).isEqualTo("SUCCESS");
+        assertThat(vo.getChanged()).isTrue();
+        assertThat(vo.getBizResult()).isEqualTo("ORDER:PAID");
+        assertThat(vo.getOrderPaidChanged()).isTrue();
+        assertThat(vo.getNotifyTime()).isNotNull();
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT notify_time FROM pay_payment WHERE pay_no = ?", java.sql.Timestamp.class, payNo))
+                .isNotNull();
+
+        ArgumentCaptor<TradeApiDtos.PaidReq> cap = ArgumentCaptor.forClass(TradeApiDtos.PaidReq.class);
+        verify(tradeFeignClient, times(1)).orderPaid(eq("O202612170001"), cap.capture());
+        assertThat(cap.getValue().getPayNo()).isEqualTo(payNo);
+        assertThat(cap.getValue().getAmount()).isEqualByComparingTo("180.00");
+        verify(marketingFeignClient, never()).settleTopup(any());
+
+        assertThat(logCount(payNo)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .isEqualTo("ORDER:PAID");
+        assertThat(jdbc.queryForObject("SELECT verified FROM pay_notify_log WHERE pay_no = ?", Integer.class, payNo))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT raw_body FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .contains(payNo);
+    }
+
+    @Test
+    @DisplayName("订单回调重复成功：幂等不重复改状态（changed=false），仍重推 trade.orderPaid 保证业务侧补偿")
+    void notifyOrderRepeatIsIdempotent() {
+        String payNo = newPayment("ORDER", "O202612170002", "50.00");
+
+        PayDtos.NotifyVO first = payService.mockNotify(notifyReq(payNo, "50.00", true));
+        PayDtos.NotifyVO second = payService.mockNotify(notifyReq(payNo, "50.00", true));
+
+        assertThat(first.getChanged()).isTrue();
+        assertThat(second.getChanged()).isFalse();
+        assertThat(second.getStatus()).isEqualTo("SUCCESS");
+        assertThat(second.getBizResult()).isEqualTo("ORDER:PAID");
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        verify(tradeFeignClient, times(2)).orderPaid(eq("O202612170002"), any());
+        assertThat(logCount(payNo)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("回调金额不一致：40903，状态保持 INIT，不通知业务，写 ERROR 日志")
+    void notifyAmountMismatch() {
+        String payNo = newPayment("ORDER", "O202612170003", "100.00");
+
+        BizException ex = catchThrowableOfType(() -> payService.mockNotify(notifyReq(payNo, "99.99", true)), BizException.class);
+
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.PAY_AMOUNT_MISMATCH.getCode());
+        assertThat(ex.getMessage()).contains("99.99").contains("100.00");
+        assertThat(payStatus(payNo)).isEqualTo("INIT");
+        verify(tradeFeignClient, never()).orderPaid(any(), any());
+        assertThat(logCount(payNo)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .startsWith("ERROR:");
+    }
+
+    @Test
+    @DisplayName("回调失败（success=false）：INIT→FAILED，重复失败 changed=false（FAILED_IDEMPOTENT），不通知业务")
+    void notifyFailureThenRepeat() {
+        String payNo = newPayment("ORDER", "O202612170004", "60.00");
+
+        PayDtos.NotifyVO first = payService.mockNotify(notifyReq(payNo, "60.00", false));
+        assertThat(first.getStatus()).isEqualTo("FAILED");
+        assertThat(first.getChanged()).isTrue();
+        assertThat(first.getBizResult()).isEqualTo("FAILED");
+        assertThat(payStatus(payNo)).isEqualTo("FAILED");
+
+        PayDtos.NotifyVO second = payService.mockNotify(notifyReq(payNo, "60.00", false));
+        assertThat(second.getStatus()).isEqualTo("FAILED");
+        assertThat(second.getChanged()).isFalse();
+        assertThat(second.getBizResult()).isEqualTo("FAILED_IDEMPOTENT");
+
+        verify(tradeFeignClient, never()).orderPaid(any(), any());
+        assertThat(logCount(payNo)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("已支付成功后再收到失败回调：40904 状态已变化，状态仍为 SUCCESS")
+    void notifyFailureAfterSuccessRejected() {
+        String payNo = newPayment("ORDER", "O202612170005", "30.00");
+        payService.mockNotify(notifyReq(payNo, "30.00", true));
+
+        BizException ex = catchThrowableOfType(() -> payService.mockNotify(notifyReq(payNo, "30.00", false)), BizException.class);
+
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        assertThat(ex.getMessage()).contains("SUCCESS");
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        verify(tradeFeignClient, times(1)).orderPaid(any(), any());
+    }
+
+    @Test
+    @DisplayName("已关闭的支付单再回调成功：40904 不可支付")
+    void notifySuccessAfterClosedRejected() {
+        String payNo = newPayment("ORDER", "O202612170006", "40.00");
+        PayApiDtos.PaymentCreateReq closeReq = createReq(payNo, "ORDER", "O202612170006", "40.00");
+        payService.closePayment(payNo, closeReq);
+
+        BizException ex = catchThrowableOfType(() -> payService.mockNotify(notifyReq(payNo, "40.00", true)), BizException.class);
+
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        assertThat(ex.getMessage()).contains("CLOSED");
+        assertThat(payStatus(payNo)).isEqualTo("CLOSED");
+    }
+
+    @Test
+    @DisplayName("充值回调成功：调 marketing.topup/settle 并回填赠送金额/积分/余额/券实例")
+    void notifyTopupSuccess() {
+        String payNo = newPayment("TOPUP", "TOPUP-1", "100.00");
+
+        PayDtos.NotifyVO vo = payService.mockNotify(notifyReq(payNo, "100.00", true));
+
+        assertThat(vo.getStatus()).isEqualTo("SUCCESS");
+        assertThat(vo.getBizType()).isEqualTo("TOPUP");
+        assertThat(vo.getChanged()).isTrue();
+        assertThat(vo.getGiftAmount()).isEqualByComparingTo("20.00");
+        assertThat(vo.getGiftPoints()).isEqualTo(200);
+        assertThat(vo.getBalance()).isEqualByComparingTo("300.00");
+        assertThat(vo.getCouponInstanceIds()).containsExactly(11L, 12L);
+        assertThat(vo.getBizResult()).isEqualTo("TOPUP:gift=20.00,points=200");
+
+        ArgumentCaptor<MarketingApiDtos.TopupSettleReq> cap = ArgumentCaptor.forClass(MarketingApiDtos.TopupSettleReq.class);
+        verify(marketingFeignClient, times(1)).settleTopup(cap.capture());
+        MarketingApiDtos.TopupSettleReq req = cap.getValue();
+        assertThat(req.getTenantId()).isEqualTo(TENANT);
+        assertThat(req.getMemberId()).isEqualTo(7L);
+        assertThat(req.getPayNo()).isEqualTo(payNo);
+        assertThat(req.getAmount()).isEqualByComparingTo("100.00");
+        assertThat(req.getStoreId()).isEqualTo(101L);
+        assertThat(req.getBrandId()).isEqualTo(0L);
+        verify(tradeFeignClient, never()).orderPaid(any(), any());
+        assertThat(logCount(payNo)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("回调业务通知失败：异常归一（40904 原样 / 未知异常 50301），写 ERROR 日志；同回调重放可自愈")
+    void notifyBizFailureRecordedAndReplayHeals() {
+        String payNo = newPayment("ORDER", "O202612170007", "70.00");
+        when(tradeFeignClient.orderPaid(any(), any()))
+                .thenThrow(new BizException(ErrorCode.STATE_CHANGED, "订单状态不可支付"))
+                .thenReturn(paidResp());
+
+        BizException ex = catchThrowableOfType(() -> payService.mockNotify(notifyReq(payNo, "70.00", true)), BizException.class);
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        assertThat(ex.getMessage()).isEqualTo("订单状态不可支付");
+        // 模拟渠道已完成扣款：支付单仍为 SUCCESS
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .isEqualTo("ERROR:订单状态不可支付");
+
+        // 渠道重放回调：不再改状态，重推业务成功
+        PayDtos.NotifyVO replay = payService.mockNotify(notifyReq(payNo, "70.00", true));
+        assertThat(replay.getStatus()).isEqualTo("SUCCESS");
+        assertThat(replay.getChanged()).isFalse();
+        assertThat(replay.getBizResult()).isEqualTo("ORDER:PAID");
+        assertThat(logCount(payNo)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("回调业务通知抛未知异常：归一为 50301 并写 ERROR 日志")
+    void notifyUnknownBizErrorNormalized() {
+        String payNo = newPayment("ORDER", "O202612170008", "20.00");
+        when(tradeFeignClient.orderPaid(any(), any())).thenThrow(new RuntimeException("connection refused"));
+
+        BizException ex = catchThrowableOfType(() -> payService.mockNotify(notifyReq(payNo, "20.00", true)), BizException.class);
+
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .startsWith("ERROR:");
+    }
+
+    private static TradeApiDtos.PaidResp paidResp() {
+        TradeApiDtos.PaidResp paid = new TradeApiDtos.PaidResp();
+        paid.setChanged(true);
+        paid.setStatus("PAID");
+        return paid;
+    }
+
+    @Test
+    @DisplayName("回调参数与支付单不存在：缺 payNo/amount → 40001；单号不存在 → 40401")
+    void notifyValidationAndNotFound() {
+        assertThat(catchThrowableOfType(() -> payService.mockNotify(null), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        PayDtos.NotifyReq noAmount = notifyReq("PT-XYZ", "1.00", true);
+        noAmount.setAmount(null);
+        assertThat(catchThrowableOfType(() -> payService.mockNotify(noAmount), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        BizException notFound = catchThrowableOfType(
+                () -> payService.mockNotify(notifyReq("PT-NOT-EXIST", "1.00", true)), BizException.class);
+        assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    // ===================== 关单 =====================
+
+    @Test
+    @DisplayName("关支付单：INIT→CLOSED；重复关单幂等；已 SUCCESS 原样返回不抛错；缺 tenantId → 40001")
+    void closePaymentStates() {
+        String payNo = newPayment("ORDER", "O202612170009", "15.00");
+        PayApiDtos.PaymentCreateReq closeReq = createReq(payNo, "ORDER", "O202612170009", "15.00");
+
+        PayApiDtos.PaymentVO closed = payService.closePayment(payNo, closeReq);
+        assertThat(closed.getStatus()).isEqualTo("CLOSED");
+        assertThat(payService.closePayment(payNo, closeReq).getStatus()).isEqualTo("CLOSED");
+
+        String paidNo = newPayment("ORDER", "O202612170010", "16.00");
+        payService.mockNotify(notifyReq(paidNo, "16.00", true));
+        PayApiDtos.PaymentVO stillPaid = payService.closePayment(paidNo, createReq(paidNo, "ORDER", "O202612170010", "16.00"));
+        assertThat(stillPaid.getStatus()).isEqualTo("SUCCESS");
+
+        PayApiDtos.PaymentCreateReq noTenant = createReq(payNo, "ORDER", "O202612170009", "15.00");
+        noTenant.setTenantId(null);
+        assertThat(catchThrowableOfType(() -> payService.closePayment(payNo, noTenant), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        BizException notFound = catchThrowableOfType(() -> payService.closePayment("PT-NONE", closeReq), BizException.class);
+        assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    // ===================== 退款 =====================
+
+    @Test
+    @DisplayName("退款：未传金额默认全额；分次部分退款累计不超支付金额；超退 40001；退款单落库 SUCCESS")
+    void refundPartialAccumulateAndOverRefundRejected() {
+        String payNo = newPayment("ORDER", "O202612170011", "100.00");
+        payService.mockNotify(notifyReq(payNo, "100.00", true));
+
+        PayApiDtos.RefundReq r1 = new PayApiDtos.RefundReq();
+        r1.setTenantId(TENANT);
+        r1.setPayNo(payNo);
+        r1.setAmount(new BigDecimal("30.00"));
+        r1.setReason("少上一道菜");
+        PayApiDtos.RefundVO first = payService.refund(r1);
+        assertThat(first.getStatus()).isEqualTo("SUCCESS");
+        assertThat(first.getRefundNo()).startsWith("R").hasSize(19);
+        assertThat(first.getAmount()).isEqualByComparingTo("30.00");
+
+        PayApiDtos.RefundReq r2 = new PayApiDtos.RefundReq();
+        r2.setTenantId(TENANT);
+        r2.setPayNo(payNo);
+        r2.setAmount(new BigDecimal("20.50"));
+        payService.refund(r2);
+
+        PayApiDtos.RefundReq over = new PayApiDtos.RefundReq();
+        over.setTenantId(TENANT);
+        over.setPayNo(payNo);
+        over.setAmount(new BigDecimal("50.00"));
+        BizException ex = catchThrowableOfType(() -> payService.refund(over), BizException.class);
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(ex.getMessage()).contains("49.50");
+
+        // 剩余 49.50 可退：不传金额默认退剩余？不，默认按支付金额全额 → 会超；显式传 49.50 成功
+        PayApiDtos.RefundReq rest = new PayApiDtos.RefundReq();
+        rest.setTenantId(TENANT);
+        rest.setPayNo(payNo);
+        rest.setAmount(new BigDecimal("49.50"));
+        assertThat(payService.refund(rest).getAmount()).isEqualByComparingTo("49.50");
+
+        // 默认金额（不传）= 支付金额 100 → 已全额退完后再退必然超
+        PayApiDtos.RefundReq fullAgain = new PayApiDtos.RefundReq();
+        fullAgain.setTenantId(TENANT);
+        fullAgain.setPayNo(payNo);
+        assertThat(catchThrowableOfType(() -> payService.refund(fullAgain), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'",
+                Integer.class, payNo)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT refunded_time FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS' LIMIT 1",
+                java.sql.Timestamp.class, payNo)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("退款默认金额=支付金额全额退；未支付单退款 40904；金额非正 40001；参数缺失 40001；单不存在 40401")
+    void refundFullAndValidation() {
+        String payNo = newPayment("ORDER", "O202612170012", "80.00");
+        // 未支付
+        PayApiDtos.RefundReq unpaid = new PayApiDtos.RefundReq();
+        unpaid.setTenantId(TENANT);
+        unpaid.setPayNo(payNo);
+        assertThat(catchThrowableOfType(() -> payService.refund(unpaid), BizException.class).getCode())
+                .isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+
+        payService.mockNotify(notifyReq(payNo, "80.00", true));
+
+        PayApiDtos.RefundReq zero = new PayApiDtos.RefundReq();
+        zero.setTenantId(TENANT);
+        zero.setPayNo(payNo);
+        zero.setAmount(BigDecimal.ZERO);
+        assertThat(catchThrowableOfType(() -> payService.refund(zero), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        PayApiDtos.RefundReq noPayNo = new PayApiDtos.RefundReq();
+        noPayNo.setTenantId(TENANT);
+        assertThat(catchThrowableOfType(() -> payService.refund(noPayNo), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        PayApiDtos.RefundReq notFound = new PayApiDtos.RefundReq();
+        notFound.setTenantId(TENANT);
+        notFound.setPayNo("PT-NONE");
+        assertThat(catchThrowableOfType(() -> payService.refund(notFound), BizException.class).getCode())
+                .isEqualTo(ErrorCode.NOT_FOUND.getCode());
+
+        PayApiDtos.RefundReq full = new PayApiDtos.RefundReq();
+        full.setTenantId(TENANT);
+        full.setPayNo(payNo);
+        PayApiDtos.RefundVO vo = payService.refund(full);
+        assertThat(vo.getAmount()).isEqualByComparingTo("80.00");
+        assertThat(jdbc.queryForObject("SELECT biz_no FROM pay_refund WHERE refund_no = ?", String.class, vo.getRefundNo()))
+                .isEqualTo("O202612170012");
+    }
+
+    // ===================== 查询与数据范围 =====================
+
+    @Test
+    @DisplayName("查询支付单：ALL 任意；STORE 仅本门店；会员仅本人；越权 40301；不存在 40401")
+    void getPaymentAccessControl() {
+        PayApiDtos.PaymentCreateReq r = createReq("PT-ACCESS-1", "ORDER", "O-ACCESS", "12.00");
+        r.setMemberId(7L);
+        r.setStoreId(101L);
+        payService.createPayment(r);
+
+        assertThat(payService.getPayment(ctx("ALL", 1L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+        assertThat(payService.getPayment(ctx("BRAND", 1L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+        assertThat(payService.getPayment(ctx("STORE", 1L, 101L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+
+        BizException storeDenied = catchThrowableOfType(
+                () -> payService.getPayment(ctx("STORE", 1L, 102L), "PT-ACCESS-1"), BizException.class);
+        assertThat(storeDenied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        BizException memberDenied = catchThrowableOfType(
+                () -> payService.getPayment(ctx("MEMBER", 8L), "PT-ACCESS-1"), BizException.class);
+        assertThat(memberDenied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // 会员本人可查
+        assertThat(payService.getPayment(ctx("MEMBER", 7L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+
+        BizException notFound = catchThrowableOfType(
+                () -> payService.getPayment(ctx("ALL", 1L), "PT-NOT-EXIST"), BizException.class);
+        assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+
+        assertThat(catchThrowableOfType(() -> payService.getPayment(ctx("ALL", 1L), " "), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        // 其他租户不可见
+        UserContext otherTenant = ctx("ALL", 1L);
+        otherTenant.setTenantId(2L);
+        assertThat(catchThrowableOfType(() -> payService.getPayment(otherTenant, "PT-ACCESS-1"), BizException.class).getCode())
+                .isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+}
