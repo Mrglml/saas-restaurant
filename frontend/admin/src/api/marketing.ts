@@ -83,6 +83,28 @@ export function grantCoupons(data: {
   return post<GrantBatchVO>('/marketing/coupons/grant', data)
 }
 
+// ===== 券包（mkt_activity type=COUPON_PACK + items COUPON） =====
+export function pageCouponPacks(params: {
+  pageNum?: number
+  pageSize?: number
+  keyword?: string
+  status?: string
+}) {
+  return get<PageResult<ActivityVO>>('/marketing/coupon-packs', params)
+}
+
+export function createCouponPack(data: Record<string, unknown>) {
+  return post<ActivityVO>('/marketing/coupon-packs', data)
+}
+
+export function updateCouponPack(id: number, data: Record<string, unknown>) {
+  return put<ActivityVO>(`/marketing/coupon-packs/${id}`, data)
+}
+
+export function grantCouponPack(id: number, data: { memberId: number; bizNo?: string }) {
+  return post<import('@/types').GrantRespVO[]>(`/marketing/coupon-packs/${id}/grant`, data)
+}
+
 // ===== 精准营销 =====
 export function pageCampaigns(params: { pageNum?: number; pageSize?: number; status?: string }) {
   return get<PageResult<ActivityVO>>('/marketing/campaigns', params)

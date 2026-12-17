@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，21 页）、`deploy/`（Compose + K8s 清单）、自动化测试（38 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（43 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端更多页面（券包管理、标签管理独立页等）；更多模块的自动化测试（支付/拼团/营销发奖等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计、标签自动打标任务页等）；更多模块的自动化测试（支付/拼团/营销发奖等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -34,7 +34,7 @@
 | 00~07 | 蓝图 / 概览 / 需求 / PRD / 功能清单 / 流程 / 商业 / 合规 | 需求与规划层（v2.0） |
 | 08~12 | 技术规格书 / 系统设计 / 工程规范与部署 / 测试验收标准 / 工程约束清单 | 施工与质量层（55 表 DDL、60 玩法枚举、错误码、架构与部署设计） |
 | 13 | 视觉设计系统 | 设计令牌（真源 `frontend/admin/src/styles/tokens.css`）、字体/布局/组件/状态映射/数据可视化/无障碍规范 |
-| 14 | 页面与交互规格 | 21 个路由页面逐页规格、通用交互约定、角色与数据范围差异、演示路径 |
+| 14 | 页面与交互规格 | 23 个路由页面逐页规格、通用交互约定、角色与数据范围差异、演示路径 |
 | 15 | API 接口文档 | 公共约定与错误码、对外 REST 清单（auth/system/infra/org/member/product/marketing/trade/pay）、内部 Feign 清单与调用链、关键流程示例、枚举速查 |
 | 16 | 测试与验收报告 | 测试方法与用例结果（A~H 共 60+ 项）、缺陷修复记录、性能/HA 现状、验收对照、遗留风险与下一步测试计划 |
 | 17 | 部署与运维手册 | 拓扑、环境要求、配置清单、本地/Compose/K8s 部署、扩缩容与回滚、故障排查、压测方法、M3 中间件替换指引、发布清单、安全基线 |
@@ -75,7 +75,7 @@ npm run dev        # http://127.0.0.1:5173
 npm run build      # 类型检查 vue-tsc + 产物构建到 dist/
 ```
 
-前端页面（21 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/segments` 标签与分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）、`/system/logs` 审计日志（登录日志：成功/失败/原因/IP/UA；操作日志：模块/动作/方法/URI/响应码/耗时/TraceId/操作人，均支持筛选分页）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
+前端页面（23 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/tags` 会员标签（标签 CRUD + 给会员打标）、`/member/segments` 会员分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/coupon-packs` 券包管理（按券模板组合券包、启停、按会员发放并汇总结果）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）、`/system/logs` 审计日志（登录日志：成功/失败/原因/IP/UA；操作日志：模块/动作/方法/URI/响应码/耗时/TraceId/操作人，均支持筛选分页）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
 - 审计日志写入：登录成功/失败由 `saas-auth` 经 `InfraFeignClient` 写入 `saas-infra`（记录租户/用户/失败原因/IP/UA，写日志失败不影响登录）；经网关的写操作（POST/PUT/DELETE/PATCH，登录与支付回调除外）由 `OperLogGlobalFilter` 在响应结束后经 WebClient 异步上报（/internal/** 网关不转发）。
 前端约定：令牌存 `sessionStorage`（按标签页隔离，不落 `localStorage`、不进 URL）；`src/api/request.ts` 统一注入 `Authorization`、解包 `R<T>`、401 自动清理会话并跳登录、业务错误统一提示；API 模块按域拆分 `src/api/{auth,org,member,product,marketing,trade,pay,system}.ts`；生产部署需 Nginx 将 `/api` 反代到 gateway 8100 并做 SPA history fallback（见 `deploy/nginx/admin.conf`）。
 - **容器编排（Docker Compose）**：`deploy/docker-compose.yml` 将 10 个后端服务 + 前端 Nginx 放入同一 bridge 网络；服务间通过环境变量 `SAAS_*_URL=http://saas-xxx:port` 覆盖 Feign/网关地址，对外只暴露网关 `8100` 与商家后台 `8080`：
@@ -174,6 +174,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 - **补偿**：下单失败按逆序释放库存（含赠品）→ 积分 → 锁券并删除占位单；`@Scheduled` 每 60s 关超时 CREATED 订单并释放资源；`release_done` 幂等 + 兜底扫 `CLOSED AND release_done=0`；可配置 `saas.trade.close-expired-enabled/interval-ms`。
 - **支付单号**：`payNo = "P" + orderNo.substring(1)`（订单号去掉 O），充值 `PT` 开头，退款 `R` 开头，核销码 `RC` + 10 位 Base32。`mock-notify` 金额不符 40903；重复回调幂等但会重推业务通知。
 - **支付成功联动**：pay → trade `orderPaid`（标记 PAID、券核销、库存结算）→ marketing `rewards/dispatch`（ORDER_REWARD 活动）；若未命中 ORDER_REWARD，则按会员规则 `POINT.EARN_PER_YUAN` / `GROWTH.PER_YUAN` 补基础积分/成长（bizNo 后缀 `-EARN`/`-GROWTH`，幂等）；TOPUP 回调 → marketing `topup/settle` 发放赠送金额/积分/券并累加余额。
+- **事件型发奖（会员事件中继）**：`saas-member` 在会员事件（`REGISTER` / `SIGN_IN` / `OPEN_CARD` / `JOIN_MEMBER` / `INVITE_REGISTER`）发生时，经 `MemberEventRelayPublisher` 在**事务提交后**同步调用 marketing `/internal/marketing/rewards/dispatch`（`bizKey` 幂等：注册 `REG-{memberId}`、签到 `SIGNIN-{memberId}-{yyyyMMdd}`；营销失败仅告警不阻塞会员主流程；`LEVEL_UP` 仅记录日志）；`TODO M3` 换 RocketMQ `MEMBER_EVENT` 异步消费。
 - **秒杀/拼团**：秒杀库存与门店日常库存独立，perLimit 按 `JOINED` 记录计数，同 bizNo 幂等；取消/超时/失败调用 `seckill/release` 回补；拼团开团/参团先锁活动快照与活动价，再预扣门店库存，`trade_group_buy_group` 条件更新 `joined+1` 并在满员时置 SUCCESS，`uk_gb_member` 防重复参团，过期由定时任务置 EXPIRED。
 - **简化口径（有意省略，TODO M3）**：
   - 订单明细 `trade_order_item` 的 `unitPrice/promoUnitPrice/finalUnitPrice` 在 NORMAL 订单中统一记门店生效价原价，活动/会员/券/积分减免明细记在 `trade_order_promo` 与 `calc_steps_json`；`calc_steps_json` 为 VARCHAR(8000) JSON 字符串（H2 不原生支持 JSON 列）。
@@ -193,17 +194,22 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
   - 评价/退款：评价 5 星；全额退款订单 REFUNDED；重复退款 40904；pay 侧超退 40001「退款金额超过可退金额」；库存与抵扣积分回补，券保持 USED。
   - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。
   - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
+- **事件型发奖实测（2026-12-17）**：
+  - 新建会员（`registerStoreId=101`）→ 事务提交后自动命中活动 6「注册新人有礼」：发「新客无门槛5元券」1 张 + 50 积分，`mkt_reward_record` 记录 `bizType=REGISTER, bizKey=REG-{memberId}, SUCCESS`；重复手机号 40001「手机号已注册」不重复发奖。
+  - 新建并启用 `SIGN_IN` 活动（`oncePerMember=false`，奖励 POINT 10）→ 会员签到：基础签到积分 5 + 事件奖励 10，累计积分 50→65；同日重复签到幂等，发奖记录 `SIGNIN-{memberId}-{yyyyMMdd}` 仅 1 条。
+  - 券包管理 / 会员标签页经网关实测：建标签→改 AUTO 规则→给会员 1001 打标（详情 tags 可见）→重复打标幂等→删标签联动解绑；建券包（DRAFT）→编辑→启用→给会员 1002 发放得券码 → 同 `bizNo` 重放 `skipped=true`「已发放（幂等跳过）」→ 超模板每人限领 40911、停用后发放 40908。
   - 注：`saas-marketing` 的 `trial-calculate` 在 item 未带 `unitPrice` 时会经 product `price-batch` 自动补价、补分类/名称/规格。
 
 ## 自动化测试与 CI
 
-- **测试用例（38 例，全部通过，无外部中间件依赖）**：
+- **测试用例（43 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
 | `CalculateServiceTest` | `saas-marketing` | 16 | 8 步试算黄金链路（特价→满量→满减/满折→会员折扣→券→积分）、最低价优先、QTY 组合价/第 N 件/赠品、满赠、满减取最大与打平取高门槛、券门槛按满减后余额校验及各类 40905、可用券推荐排序、积分双重封顶、会员服务降级（degraded / 50301）、calcHash 不一致 40904、参数校验 |
 | `ActivitySchemaValidatorTest` | `saas-marketing` | 10 | 61 类型 rule_json 校验：满减/满折/满赠、三类券模板与有效期、商品/满量/第 N 件、秒杀/拼团/充值/定向券/券包/积分商城、13 类发奖型触发事件与 rewards 项、未知类型与 P2 未开放玩法（40001）、小数位与负数校验 |
 | `TradeStatsServiceTest` | `saas-trade` | 5 | 真实 H2 + Flyway + MyBatis-Plus：订单统计聚合（单量/已支付含后续退款/退款额/营销让利/客单价/状态/类型/近 7 日/门店 TOP）、ALL/BRAND/STORE/会员数据范围收敛与空范围、租户隔离 |
+| `MemberEventRelayPublisherTest` | `saas-member` | 5 | 会员事件中继：无事务立即调用 marketing `rewards/dispatch`、事务内延迟到 `afterCommit` 调用、营销异常被吞不阻塞会员主流程、`LEVEL_UP` 不派发、`bizKey` 兜底生成 |
 | `OrderServiceTest` | `saas-trade` | 7 | 真实 H2 + Mock 全部 Feign：成功下单落库（订单/明细/支付单）、幂等重放、幂等冲突 40902、库存不足逆序补偿（释放券+返积分+删占位单）、锁券后积分失败仅释放券、建支付单失败保留订单可重放补建、参数校验 |
 
 - **运行方式**：

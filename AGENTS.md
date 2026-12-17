@@ -60,6 +60,7 @@ kubectl apply -k deploy/k8s
 - 前端 `setStoreStock(storeId, productId, stock, skuId?)`：`productId` 是 **query** 参数，body 只有 `{stock}`。
 - `kustomization.yaml` 不加 `commonLabels`（避免改 selector）。
 - 旧轮次重复后台启动任务失败（端口冲突 exit 1）不是故障：以端口监听 + 日志 + 接口实测为准，勿重复启动。
+- 会员事件发奖：`MemberEventRelayPublisher` 必须在**事务提交后**（`afterCommit`）才调 marketing `rewards/dispatch`——营销会回调会员服务加积分/成长，事务内调用会读不到未提交会员行；新增事件类型须同时加入 `DISPATCH_EVENTS` 并设置 `bizKey`（幂等）。
 
 ## 5. 文档地图（改什么更新什么）
 
@@ -75,11 +76,11 @@ kubectl apply -k deploy/k8s
 | 测试结论 | `docs/16`、`README.md` 实测摘要 |
 | 流程/红线/坑 | `docs/18`、本文件、`docs/12` |
 
-## 6. 当前待办（截至 2026-12-16）
+## 6. 当前待办（截至 2026-12-17）
 
 1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
-2. 自动化测试与 CI（JUnit + Testcontainers；`CalculateService`、`TradeStatsService`、下单补偿集成测试）。
-3. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-4. 前端：券包/标签管理/操作与登录日志页（需先补日志写入来源）、浏览器逐页验收（`docs/14 §5`）。
-5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化。
+2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
+3. 自动化测试扩面：支付回调幂等/金额校验、拼团/秒杀流程、会员规则继承、审计日志写入断言；必要时 Testcontainers。
+4. 前端：浏览器逐页验收（`docs/14 §5`）；操作日志字段级审计；AUTO 标签自动打标任务页。
+5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、JOIN_MEMBER/OPEN_CARD 事件业务入口。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

@@ -1,6 +1,7 @@
 package com.restaurant.saas.member.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.restaurant.saas.api.mq.MemberEventMessage;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
@@ -30,13 +31,16 @@ public class SignInService {
     private final MemMemberMapper memberMapper;
     private final MemberRuleService memberRuleService;
     private final MemberService memberService;
+    private final MemberEventPublisher eventPublisher;
 
     public SignInService(MemSignInMapper signInMapper, MemMemberMapper memberMapper,
-                         MemberRuleService memberRuleService, MemberService memberService) {
+                         MemberRuleService memberRuleService, MemberService memberService,
+                         MemberEventPublisher eventPublisher) {
         this.signInMapper = signInMapper;
         this.memberMapper = memberMapper;
         this.memberRuleService = memberRuleService;
         this.memberService = memberService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -86,6 +90,15 @@ public class SignInService {
             memberService.changePoints(ctx.getTenantId(), memberId, points, "SIGN_IN",
                     "SIGN-" + memberId + "-" + today.format(DAY), "每日签到");
         }
+        // 触发 SIGN_IN 事件型发奖（事务提交后中继到营销，失败不影响签到）
+        MemberEventMessage event = new MemberEventMessage();
+        event.setTenantId(ctx.getTenantId());
+        event.setMemberId(memberId);
+        event.setEventType("SIGN_IN");
+        event.setStoreId(storeId);
+        event.setTs(System.currentTimeMillis());
+        event.setBizKey("SIGNIN-" + memberId + "-" + today.format(DAY));
+        eventPublisher.publish(event);
         return toVO(row);
     }
 
