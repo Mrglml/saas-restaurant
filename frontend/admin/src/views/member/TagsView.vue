@@ -3,9 +3,10 @@
     <div class="page-card">
       <div class="toolbar">
         <el-button type="primary" @click="openCreate">新建标签</el-button>
+        <el-button type="success" :loading="refreshing" @click="doAutoRefresh">执行自动打标</el-button>
         <el-button @click="load">刷新</el-button>
         <div class="spacer"></div>
-        <span class="muted">共 {{ list.length }} 个标签；MANUAL 为运营手动打标，AUTO 为规则驱动标签（预留）</span>
+        <span class="muted">共 {{ list.length }} 个标签；MANUAL 为运营手动打标，AUTO 为规则驱动标签（保存即打标，定时任务每 5 分钟刷新）</span>
       </div>
       <el-table :data="list" v-loading="loading" border stripe>
         <el-table-column prop="id" label="ID" width="70" />
@@ -57,7 +58,7 @@
             <el-radio-button label="AUTO">自动规则</el-radio-button>
           </el-radio-group>
           <div class="form-tip">
-            MANUAL：由运营在「给会员打标」中绑定；AUTO：保存规则 JSON 供后续自动打标任务使用（当前仅存储规则，未跑定时任务）。
+            MANUAL：由运营在「给会员打标」中绑定；AUTO：保存后立即按规则 JSON 给命中会员打标（source=AUTO），定时任务每 5 分钟刷新；规则变更/停用只清理自动绑定，手工绑定保留。
           </div>
         </el-form-item>
         <el-form-item v-if="form.ruleType === 'AUTO'" label="规则 JSON">
@@ -69,7 +70,7 @@
             placeholder='{"field":"points","op":">=","value":300}'
           />
           <div class="form-tip">
-            可参考分群 DSL：{"and":[...]} / {"or":[...]}；叶子 {field, op, value}，常用字段 points、growth、level、order_count、balance。
+            与分群同一套条件 DSL：叶子 {field, op, value} 或 {"and":[...]} / {"or":[...]} / {"not":{...}}；字段 level、growth、points、balance、total_amount、order_count、avg_amount、last_order_days、register_days、tag、store；操作符 = != &gt;= &lt;= &gt; &lt; in not_in。
           </div>
         </el-form-item>
         <el-form-item label="状态">
@@ -104,12 +105,27 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { bindMemberTags, createTag, deleteTag, listTags, updateTag } from '@/api/member'
+import { bindMemberTags, createTag, deleteTag, listTags, refreshAutoTags, updateTag } from '@/api/member'
 import { errMsg } from '@/api/request'
 import type { MemTagVO } from '@/types'
 
 const list = ref<MemTagVO[]>([])
 const loading = ref(false)
+const refreshing = ref(false)
+
+async function doAutoRefresh() {
+  refreshing.value = true
+  try {
+    const r = await refreshAutoTags()
+    const failed = r.failed ? `，失败 ${r.failed} 个（标签 ${r.failedTagIds.join(', ')}）` : ''
+    ElMessage.success(`自动打标完成：处理 ${r.tags} 个标签，命中 ${r.matched} 人，新增 ${r.added}，移除 ${r.removed}${failed}`)
+    await load()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    refreshing.value = false
+  }
+}
 
 function fmtTime(s?: string) {
   return s ? s.replace('T', ' ').slice(0, 19) : '-'
@@ -173,10 +189,10 @@ async function submit() {
     }
     if (editingId.value) {
       await updateTag(editingId.value, payload)
-      ElMessage.success('标签已更新')
+      ElMessage.success(form.ruleType === 'AUTO' ? '标签已更新并自动打标' : '标签已更新')
     } else {
       await createTag(payload)
-      ElMessage.success('标签已创建')
+      ElMessage.success(form.ruleType === 'AUTO' ? '标签已创建并自动打标' : '标签已创建')
     }
     dialogVisible.value = false
     load()
