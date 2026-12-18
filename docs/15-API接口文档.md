@@ -88,10 +88,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/infra/oper-logs` | 操作日志分页（按租户，`pageNum/pageSize`） |
-| GET | `/api/infra/login-logs` | 登录日志分页（按租户，`pageNum/pageSize`） |
+| GET | `/api/infra/oper-logs` | 操作日志分页（按租户，`pageNum/pageSize`；可选 `module` 精确、`method` 忽略大小写、`uri` 模糊）；返回 `requestSummary` 为脱敏后的请求摘要 |
+| GET | `/api/infra/login-logs` | 登录日志分页（按租户，`pageNum/pageSize`；可选 `username` 模糊、`success`） |
 
-> 说明：两张日志表已建表并有查询接口，但**当前尚无写入来源**（登录/操作日志写入列为后续 TODO；见文档 12/18）。
+> 说明：写入来源——登录日志由 `saas-auth` 登录成功/失败经 `POST /internal/infra/login-logs` 写入；操作日志由网关 `OperLogGlobalFilter` 对写请求（POST/PUT/DELETE/PATCH，排除登录、mock-notify、actuator、internal）在响应结束后经 `POST /internal/infra/oper-logs` 异步上报。`requestSummary` 为字段级脱敏摘要：`METHOD uri | body: {...}`，口令/令牌/密钥/签名/验证码 → `***`、手机号保留前 3 后 4、证件/银行卡保留首 3 尾 2；超过 8KB 的请求体与二进制/流只记大小（`[过大 NB]` / `[二进制请求体 NB]`），非法 JSON/纯文本只记字节数；无请求体仅 `METHOD uri`；总长 ≤1024。
 
 ### 2.4 org（8104）
 
