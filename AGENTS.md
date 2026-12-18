@@ -80,11 +80,11 @@ kubectl apply -k deploy/k8s
 | 测试结论 | `docs/16`、`README.md` 实测摘要 |
 | 流程/红线/坑 | `docs/18`、本文件、`docs/12` |
 
-## 6. 当前待办（截至 2026-12-17）
+## 6. 当前待办（截至 2026-12-18）
 
 1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-3. 自动化测试：10 个服务模块已覆盖（237 例）；可补 Testcontainers 做 MySQL 兼容性验证与浏览器自动化验收。
-4. 前端：浏览器逐页验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。
+3. 自动化测试：10 个服务模块已覆盖（241 例，含券与积分报表）；页面级 HTTP 验收已通过（23 路由/24 模块/25 接口）；可补 Testcontainers 做 MySQL 兼容性验证与真实浏览器 UI 自动化。
+4. 前端：真实浏览器人工点击验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。
 5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、AUTO 标签定时任务多实例分布式锁。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

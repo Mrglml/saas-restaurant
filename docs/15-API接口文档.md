@@ -185,6 +185,7 @@
 | POST | `/api/marketing/reward-records/{id}/retry` | 失败记录重试 | — |
 | POST | `/api/marketing/trial-calculate` | 活动试算（item 未带 `unitPrice` 时经 product `price-batch` 自动补价/名称/规格） | 同 trade 试算结构（内部用） |
 | GET | `/api/marketing/stats/activity` | 活动效果统计（最近 100 个活动） | `activityId?`；响应 `[{activityId, name, activityType, status, couponGranted, couponUsed, rewardSuccess, rewardFailed, exchangeCount, quotaTotal, quotaUsed}]` |
+| GET | `/api/marketing/stats/coupon-points` | 券与积分报表（当前租户）：券状态分布/核销率/转赠次数、发放渠道、近 7 日发放与核销趋势、发奖积分/成长（按事件类型）、积分商城兑换 | 响应 `{coupon:{total,unused,locked,used,expired,transfers,usedRate}, couponTrend:[{date,granted,used}×7], grantTypes:[{name,count}], points:{rewardSuccessCount,rewardFailedCount,rewardPointsIssued,rewardGrowthIssued,exchangeCount,exchangePointsCost,exchangeCashCost}, pointsByBiz:[{bizType,records,points,growth}]}` |
 
 ### 2.8 trade（8108）
 

@@ -253,6 +253,127 @@
         </template>
       </el-table>
     </div>
+
+    <!-- 券与积分报表 -->
+    <div class="page-card panel" style="margin-top: 14px" v-loading="loadingReport">
+      <div class="panel-head">
+        <h4 class="card-title">券与积分报表</h4>
+        <span class="muted">券状态与核销率、发放渠道、近 7 日发放/核销趋势；发奖积分/成长与积分商城兑换（当前租户）</span>
+      </div>
+      <template v-if="report">
+        <div class="mini-grid">
+          <div class="mini-card">
+            <div class="mini-label">券发放总量</div>
+            <div class="mini-value">{{ report.coupon.total }}</div>
+            <div class="mini-foot">已核销 {{ report.coupon.used }} 张 · 核销率 {{ report.coupon.usedRate }}%</div>
+          </div>
+          <div class="mini-card">
+            <div class="mini-label">未使用 / 锁定中</div>
+            <div class="mini-value">{{ report.coupon.unused }} / {{ report.coupon.locked }}</div>
+            <div class="mini-foot">已过期 {{ report.coupon.expired }} 张 · 转赠 {{ report.coupon.transfers }} 次</div>
+          </div>
+          <div class="mini-card">
+            <div class="mini-label">发奖累计积分</div>
+            <div class="mini-value">{{ report.points.rewardPointsIssued }}</div>
+            <div class="mini-foot">成功 {{ report.points.rewardSuccessCount }} 次 · 失败 {{ report.points.rewardFailedCount }} 次</div>
+          </div>
+          <div class="mini-card">
+            <div class="mini-label">发奖累计成长值</div>
+            <div class="mini-value">{{ report.points.rewardGrowthIssued }}</div>
+            <div class="mini-foot">来自事件型发奖与订单奖励</div>
+          </div>
+          <div class="mini-card">
+            <div class="mini-label">积分商城兑换</div>
+            <div class="mini-value">{{ report.points.exchangeCount }}</div>
+            <div class="mini-foot">消耗 {{ report.points.exchangePointsCost }} 积分 · 补差 ¥{{ money(report.points.exchangeCashCost) }}</div>
+          </div>
+        </div>
+
+        <el-row :gutter="14" class="row-gap">
+          <el-col :xs="24" :md="10">
+            <h5 class="sub-title">券状态分布</h5>
+            <div class="status-list">
+              <div v-for="s in couponStatusRows" :key="s.label" class="status-row">
+                <div class="status-top">
+                  <el-tag size="small" :type="s.type" effect="light">{{ s.label }}</el-tag>
+                  <span class="status-count">{{ s.value }} 张</span>
+                  <span class="muted status-amount">{{ pct(s.value, report.coupon.total) }}</span>
+                </div>
+                <el-progress
+                  :percentage="pctNum(s.value, report.coupon.total)"
+                  :stroke-width="6"
+                  :show-text="false"
+                  :color="s.color"
+                />
+              </div>
+            </div>
+            <h5 class="sub-title" style="margin-top: 16px">发放渠道</h5>
+            <div v-if="report.grantTypes.length" class="channel-list">
+              <el-tag v-for="g in report.grantTypes" :key="g.name" size="small" effect="plain" round>
+                {{ grantLabel(g.name) }} · {{ g.count }} 张
+              </el-tag>
+            </div>
+            <span v-else class="muted">暂无发券记录</span>
+          </el-col>
+
+          <el-col :xs="24" :md="14">
+            <div class="panel-head" style="margin-bottom: 2px">
+              <h5 class="sub-title" style="margin: 0">近 7 日券发放 / 核销趋势</h5>
+              <div class="legend">
+                <span class="legend-item"><i class="dot bar"></i>发放（张）</span>
+                <span class="legend-item"><i class="dot line"></i>核销（张）</span>
+              </div>
+            </div>
+            <svg
+              v-if="report.couponTrend.length"
+              class="trend-svg coupon-svg"
+              :viewBox="`0 0 ${couponChart.W} ${couponChart.H}`"
+              role="img"
+              aria-label="近 7 日券发放与核销趋势"
+            >
+              <line
+                v-for="gy in [couponChart.padT, couponChart.baseline]"
+                :key="gy"
+                :x1="couponChart.padL"
+                :x2="couponChart.W - 10"
+                :y1="gy"
+                :y2="gy"
+                stroke="var(--chart-grid)"
+                stroke-dasharray="3 3"
+                stroke-width="1"
+              />
+              <g v-for="b in couponChart.bars" :key="b.label">
+                <rect :x="b.gx" :y="b.gy" :width="b.gw" :height="b.gh" rx="3" fill="var(--chart-bar)" />
+                <rect :x="b.ux" :y="b.uy" :width="b.uw" :height="b.uh" rx="3" fill="var(--chart-line)" />
+                <title>{{ b.label }}：发放 {{ b.granted }} 张，核销 {{ b.used }} 张</title>
+                <text :x="b.cx" :y="couponChart.H - 6" text-anchor="middle" class="axis-text">{{ b.label }}</text>
+              </g>
+            </svg>
+            <el-empty v-else description="暂无趋势数据" :image-size="60" />
+
+            <h5 class="sub-title" style="margin-top: 12px">发奖明细（按事件类型）</h5>
+            <el-table :data="report.pointsByBiz" border stripe size="small">
+              <el-table-column label="事件类型" width="170">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="plain">{{ bizLabel(row.bizType) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="records" label="成功记录" width="90" align="right" />
+              <el-table-column label="发放积分" width="100" align="right">
+                <template #default="{ row }">{{ row.points }}</template>
+              </el-table-column>
+              <el-table-column label="发放成长值" width="110" align="right">
+                <template #default="{ row }">{{ row.growth }}</template>
+              </el-table-column>
+              <template #empty>
+                <span class="muted">暂无发奖记录</span>
+              </template>
+            </el-table>
+          </el-col>
+        </el-row>
+      </template>
+      <el-empty v-else description="暂无券与积分数据" :image-size="70" />
+    </div>
   </div>
 </template>
 
@@ -261,9 +382,9 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { getOrderStats } from '@/api/trade'
-import { listActivityStats } from '@/api/marketing'
+import { getCouponPointsReport, listActivityStats } from '@/api/marketing'
 import { listStores } from '@/api/org'
-import type { ActivityStatsVO, OrderStatsVO } from '@/types'
+import type { ActivityStatsVO, CouponPointsReportVO, OrderStatsVO } from '@/types'
 
 type TagType = 'success' | 'warning' | 'danger' | 'info' | 'primary' | undefined
 
@@ -292,8 +413,10 @@ const ACT_STATUS: Record<string, { label: string; type: TagType }> = {
 const auth = useAuthStore()
 const loading = ref(false)
 const loadingAct = ref(false)
+const loadingReport = ref(false)
 const stats = ref<OrderStatsVO | null>(null)
 const actStats = ref<ActivityStatsVO[]>([])
+const report = ref<CouponPointsReportVO | null>(null)
 const storeNames = ref<Record<number, string>>({})
 const updatedAt = ref('')
 
@@ -319,6 +442,85 @@ const typeRows = computed(() => {
 
 const totalCouponUsed = computed(() => actStats.value.reduce((s, a) => s + a.couponUsed, 0))
 const totalRewardSuccess = computed(() => actStats.value.reduce((s, a) => s + a.rewardSuccess, 0))
+
+type TagColor = 'success' | 'warning' | 'danger' | 'info' | 'primary' | undefined
+
+const couponStatusRows = computed(() => {
+  const c = report.value?.coupon
+  if (!c) return []
+  const rows: Array<{ label: string; value: number; type: TagColor; color: string }> = [
+    { label: '已核销', value: c.used, type: 'success', color: 'var(--chart-status-paid)' },
+    { label: '未使用', value: c.unused, type: 'primary', color: 'var(--chart-line)' },
+    { label: '锁定中', value: c.locked, type: 'warning', color: 'var(--chart-status-created)' },
+    { label: '已过期', value: c.expired, type: 'info', color: 'var(--chart-status-closed)' }
+  ]
+  return rows
+})
+
+const couponChart = computed(() => {
+  const W = 640
+  const H = 180
+  const padL = 24
+  const padR = 10
+  const padT = 16
+  const padB = 24
+  const innerW = W - padL - padR
+  const innerH = H - padT - padB
+  const d = report.value?.couponTrend || []
+  const max = Math.max(1, ...d.map((x) => Math.max(x.granted, x.used)))
+  const slot = innerW / Math.max(1, d.length)
+  const baseline = padT + innerH
+  const bars = d.map((x, i) => {
+    const cx = padL + slot * i + slot / 2
+    const gh = (x.granted / max) * innerH
+    const uh = (x.used / max) * innerH
+    return {
+      label: x.date,
+      granted: x.granted,
+      used: x.used,
+      cx,
+      gx: cx - 15,
+      gy: baseline - gh,
+      gw: 12,
+      gh,
+      ux: cx + 3,
+      uy: baseline - uh,
+      uw: 12,
+      uh
+    }
+  })
+  return { W, H, padL, padT, innerH, baseline, bars }
+})
+
+const GRANT_LABEL: Record<string, string> = {
+  MANUAL: '后台发放',
+  CAMPAIGN: '精准营销',
+  REWARD: '事件发奖',
+  PACK: '券包发放',
+  EXCHANGE: '积分兑换',
+  SECKILL: '秒杀',
+  GROUP_BUY: '拼团'
+}
+function grantLabel(code: string) {
+  return GRANT_LABEL[code] || code
+}
+
+const BIZ_LABEL: Record<string, string> = {
+  REGISTER: '注册',
+  SIGN_IN: '签到',
+  OPEN_CARD: '开卡',
+  JOIN_MEMBER: '入会',
+  INVITE_REGISTER: '邀请注册',
+  ORDER_REWARD: '订单奖励',
+  ORDER_FULL_AMOUNT_REWARD: '满额奖励',
+  ORDER_FULL_TIMES_REWARD: '满次奖励',
+  PAY_SUCCESS: '支付成功',
+  TOPUP: '充值',
+  UNKNOWN: '未知'
+}
+function bizLabel(code: string) {
+  return BIZ_LABEL[code] || code
+}
 
 const chart = computed(() => {
   const W = 640
@@ -391,8 +593,9 @@ function nowText() {
 async function loadAll() {
   loading.value = true
   loadingAct.value = true
+  loadingReport.value = true
   try {
-    const [s, a] = await Promise.allSettled([getOrderStats(), listActivityStats()])
+    const [s, a, r] = await Promise.allSettled([getOrderStats(), listActivityStats(), getCouponPointsReport()])
     if (s.status === 'fulfilled') {
       stats.value = s.value
     } else {
@@ -403,10 +606,16 @@ async function loadAll() {
     } else {
       ElMessage.error('活动效果加载失败：' + (a.reason?.message || '未知错误'))
     }
+    if (r.status === 'fulfilled') {
+      report.value = r.value
+    } else {
+      ElMessage.error('券与积分报表加载失败：' + (r.reason?.message || '未知错误'))
+    }
     updatedAt.value = nowText()
   } finally {
     loading.value = false
     loadingAct.value = false
+    loadingReport.value = false
   }
 }
 
@@ -579,5 +788,57 @@ onMounted(() => {
 .text-danger {
   color: var(--app-danger-text);
   font-weight: 600;
+}
+.mini-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+@media (max-width: 1280px) {
+  .mini-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.mini-card {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-warm);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.mini-label {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+.mini-value {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 4px 0 2px;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
+}
+.mini-foot {
+  font-size: 11px;
+  color: var(--app-text-muted);
+  line-height: 1.5;
+}
+.sub-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+.channel-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.coupon-svg {
+  max-height: 190px;
 }
 </style>

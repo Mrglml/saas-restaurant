@@ -115,4 +115,10 @@ public class TrialController {
     public R<List<OtherDtos.ActivityStatsVO>> stats(@RequestParam(required = false) Long activityId) {
         return R.ok(statsService.stats(UserContextHolder.require(), activityId));
     }
+
+    /** 券与积分报表（券状态/发放渠道/近 7 日趋势 + 发奖积分与积分兑换）。 */
+    @GetMapping("/stats/coupon-points")
+    public R<OtherDtos.CouponPointsReportVO> couponPointsReport() {
+        return R.ok(statsService.couponPointsReport(UserContextHolder.require()));
+    }
 }
