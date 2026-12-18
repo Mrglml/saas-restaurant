@@ -26,6 +26,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '数据报表' }
       },
       {
+        path: 'ai/order',
+        name: 'ai-order',
+        component: () => import('@/views/ai/OrderAssistantView.vue'),
+        meta: { title: 'AI 智能客服' }
+      },
+      {
+        path: 'ai/campaign',
+        name: 'ai-campaign',
+        component: () => import('@/views/ai/CampaignAssistantView.vue'),
+        meta: { title: 'AI 营销助手' }
+      },
+      {
         path: 'member/rules',
         name: 'member-rules',
         component: () => import('@/views/member/MemberRulesView.vue'),

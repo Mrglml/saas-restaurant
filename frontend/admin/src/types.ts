@@ -565,3 +565,69 @@ export interface MemTagVO {
   status: number
   createdAt?: string
 }
+
+// ===== AI 助手（智能客服 / 营销活动智能创建） =====
+export interface AiChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface AiRecommendationVO {
+  productId: number
+  name: string
+  spec?: string
+  unit?: string
+  categoryName?: string
+  unitPrice: string | number
+  qty: number
+  subtotal: string | number
+  joinMemberDiscount?: boolean
+  reason?: string
+}
+
+export interface OrderAssistantVO {
+  reply: string
+  source: string
+  sourceLabel: string
+  storeId: number
+  storeName: string
+  recommendations: AiRecommendationVO[]
+  totalAmount: string | number
+  suggestions: string[]
+}
+
+export interface ActivityDraftVO {
+  valid: boolean
+  source?: string
+  sourceLabel?: string
+  reply?: string
+  error?: string
+  activityType?: string
+  activityTypeName?: string
+  name?: string
+  description?: string
+  scopeType?: string
+  ruleJson?: Record<string, unknown> | null
+  startTime?: string
+  endTime?: string
+  warnings?: string[]
+  suggestions?: string[]
+}
+
+export interface ActivityConfirmReq {
+  activityType: string
+  name: string
+  description?: string
+  scopeType?: string
+  ruleJson: Record<string, unknown>
+  startTime: string
+  endTime: string
+  enable?: boolean
+}
+
+export interface ActivityCreateResultVO {
+  activity: ActivityVO
+  enabled: boolean
+  enableError?: string
+  reply?: string
+}

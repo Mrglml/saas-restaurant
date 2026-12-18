@@ -25,6 +25,17 @@
           <span>数据报表</span>
         </el-menu-item>
 
+        <el-menu-item-group title="AI 助手">
+          <el-menu-item index="/ai/order">
+            <el-icon><ChatDotRound /></el-icon>
+            <span>AI 智能客服</span>
+          </el-menu-item>
+          <el-menu-item index="/ai/campaign">
+            <el-icon><MagicStick /></el-icon>
+            <span>AI 营销助手</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
         <el-menu-item-group title="会员运营">
           <el-menu-item index="/member/rules">
             <el-icon><Setting /></el-icon>
@@ -162,6 +173,7 @@ import { ElMessageBox } from 'element-plus'
 import {
   Aim,
   Box,
+  ChatDotRound,
   CircleCheck,
   Coin,
   DataBoard,
@@ -169,6 +181,7 @@ import {
   FolderOpened,
   Goods,
   List,
+  MagicStick,
   OfficeBuilding,
   Present,
   PriceTag,

@@ -387,3 +387,13 @@ Authorization: Bearer <token>
 - 当前为演示版 v2.0.0-SNAPSHOT，无版本前缀（`/api/...`）；破坏性变更需同步更新 `frontend/admin/src/api/*.ts`、`docs/08` 与本文档。
 - 新增接口遵循：路径 `/api/<域复数>/<资源>`（kebab-case）、统一返回 `R<T>`、分页 `PageResult`、金额字符串、时间 `yyyy-MM-dd HH:mm:ss`；内部接口放 `/internal/<服务>/...` 不得经网关暴露。
 - 外部压测/联调请使用测试租户 `weiduoduo` / `xiaochen` 与演示账号（`chain_admin` 等，口令 `123456`）；`POST /api/pay/mock-notify` 在 M2 为演示用无需鉴权（生产必须验签，见文档 17 安全基线）。
+
+### AI 助手接口（2026-12-18）
+
+| 方法 | 路径 | 说明 | 请求 | 响应 |
+|---|---|---|---|---|
+| POST | `/api/product/ai/order-assistant` | AI 智能客服 · 推荐点餐（需登录网关头；按门店在售菜单与生效价） | `{storeId, message, history?:[{role:"user"\|"assistant", content}]}`（message ≤300 字） | `{reply, source("LLM"\|"RULE"\|"RULE_FALLBACK"), sourceLabel, storeId, storeName, recommendations:[{productId,name,spec,unit,categoryName,unitPrice,qty,subtotal,joinMemberDiscount,reason}], totalAmount, suggestions[]}` |
+| POST | `/api/marketing/ai/activity/draft` | 营销活动智能助手：自然语言/语音文本 → 活动草案（不落库） | `{text}`（≤300 字） | `{valid, source, sourceLabel, reply, error?, activityType, activityTypeName, name, description, scopeType, ruleJson, startTime, endTime, warnings[], suggestions[]}` |
+| POST | `/api/marketing/ai/activity/create` | 营销活动智能助手：确认创建（`enable=true` 创建后立即启用） | `{activityType, name, description, scopeType, ruleJson, startTime, endTime, enable}` | `{activity: ActivityVO, enabled, enableError?, reply}` |
+
+> 说明：AI 相关接口在 `AI_ENABLED=false` 或未配置 `AI_API_KEY` 时自动使用内置规则引擎（离线可演示），响应 `source` 标注来源；配置后走 OpenAI 兼容 `/chat/completions`，失败自动降级 `RULE_FALLBACK`。未识别/校验失败返回 HTTP 200 且 `valid=false`（由前端展示原因与建议示例）；缺少必填参数返回 40001；未登录 40101。

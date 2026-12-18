@@ -36,6 +36,13 @@ mybatis-plus:
 saas:
   org:
     url: ${SAAS_ORG_URL:http://localhost:8104}
+  # AI 大模型（OpenAI 兼容协议）；未开启/未配 Key 时自动走内置规则推荐
+  ai:
+    enabled: ${AI_ENABLED:false}
+    base-url: ${AI_BASE_URL:https://api.deepseek.com/v1}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:deepseek-chat}
+    timeout-ms: ${AI_TIMEOUT_MS:20000}
 
 logging:
   level:
