@@ -1,0 +1,502 @@
+package com.restaurant.saas.product.service;
+
+import com.restaurant.saas.api.org.OrgFeignClient;
+import com.restaurant.saas.api.org.OrgStoreDTO;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.product.dto.InternalDtos;
+import com.restaurant.saas.product.dto.ProductDtos;
+import com.restaurant.saas.product.entity.ProdProduct;
+import feign.FeignException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * 门店商品服务集成测试（真实 H2 + Flyway，Mock OrgFeignClient）：
+ * 门店商品列表与缓存失效、改价（override 开关）、上下架、门店自建商品、库存查询/设置、
+ * 库存预扣（全成功或全回滚）/回补/核销，以及组织服务查询与数据范围的异常归一。
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:saas_product_store_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "logging.level.root=WARN"
+})
+@MockitoSettings(strictness = Strictness.LENIENT)
+class StoreProductServiceTest {
+
+    @Autowired
+    private StoreProductService storeProductService;
+    @Autowired
+    private ProductService productService;
+    @Autowired
+    private OrgStoreLookupService orgLookup;
+    @Autowired
+    private ProductCache productCache;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @MockBean
+    private OrgFeignClient orgFeignClient;
+
+    @BeforeEach
+    void resetFixtures() {
+        jdbc.update("DELETE FROM prod_sku");
+        jdbc.update("DELETE FROM prod_product_store");
+        jdbc.update("DELETE FROM prod_product");
+        jdbc.update("DELETE FROM prod_category");
+        jdbc.update("ALTER TABLE prod_category ALTER COLUMN id RESTART WITH 100");
+        jdbc.update("ALTER TABLE prod_product ALTER COLUMN id RESTART WITH 1000");
+        jdbc.update("ALTER TABLE prod_sku ALTER COLUMN id RESTART WITH 1000");
+        jdbc.update("ALTER TABLE prod_product_store ALTER COLUMN id RESTART WITH 1000");
+        jdbc.update("INSERT INTO prod_category (id, tenant_id, parent_id, name, sort, status) VALUES "
+                + "(1,1,0,'招牌面食',1,1),(2,1,0,'饮品',2,1)");
+        jdbc.update("INSERT INTO prod_product (id, tenant_id, source, store_id, category_id, name, spec, unit, suggest_price, join_member_discount, status) VALUES "
+                + "(501,1,'CHAIN',0,1,'招牌牛肉面','大份','份',32.00,1,1),"
+                + "(502,1,'CHAIN',0,2,'古法酸梅汤','400ml','杯',12.00,0,1),"
+                + "(503,1,'STORE',101,2,'本店限定酸梅汤','400ml','杯',10.00,0,1)");
+        jdbc.update("INSERT INTO prod_product_store (tenant_id, store_id, product_id, sale_price, price_override, status, stock) VALUES "
+                + "(1,101,501,28.00,1,1,100),"
+                + "(1,102,501,32.00,0,1,80),"
+                + "(1,101,502,12.00,0,1,200),"
+                + "(1,102,502,12.00,0,1,200),"
+                + "(1,101,503,10.00,0,1,50)");
+        productCache.evictTenant(1L);
+        productCache.evictTenant(2L);
+        mockStore(101, 1, 1);
+        mockStore(102, 1, 1);
+    }
+
+    // ===================== 工具 =====================
+
+    private UserContext ctx(String scope, Long brandId, List<Long> storeIds) {
+        UserContext c = new UserContext();
+        c.setTenantId(1L);
+        c.setUserId(9001L);
+        c.setDataScope(scope);
+        c.setBrandId(brandId);
+        c.setStoreIds(storeIds);
+        return c;
+    }
+
+    private UserContext all() {
+        return ctx("ALL", 0L, null);
+    }
+
+    private static OrgStoreDTO storeDto(long id, long tenantId, long brandId) {
+        OrgStoreDTO dto = new OrgStoreDTO();
+        dto.setId(id);
+        dto.setTenantId(tenantId);
+        dto.setBrandId(brandId);
+        dto.setCode("C" + id);
+        dto.setName("门店" + id);
+        dto.setStatus(1);
+        return dto;
+    }
+
+    private void mockStore(long id, long tenantId, long brandId) {
+        doReturn(storeDto(id, tenantId, brandId)).when(orgFeignClient).getStore(id);
+    }
+
+    private InternalDtos.ItemReq item(Long productId, Integer qty) {
+        InternalDtos.ItemReq r = new InternalDtos.ItemReq();
+        r.setProductId(productId);
+        r.setQty(qty);
+        return r;
+    }
+
+    private InternalDtos.StockOpReq stockOp(Long tenantId, Long storeId, InternalDtos.ItemReq... items) {
+        InternalDtos.StockOpReq r = new InternalDtos.StockOpReq();
+        r.setTenantId(tenantId);
+        r.setStoreId(storeId);
+        r.setItems(new ArrayList<>(Arrays.asList(items)));
+        return r;
+    }
+
+    private int stockOf(long storeId, long productId) {
+        Integer s = jdbc.queryForObject("SELECT stock FROM prod_product_store WHERE store_id = ? AND product_id = ?",
+                Integer.class, storeId, productId);
+        return s == null ? -1 : s;
+    }
+
+    private ProductDtos.StoreProductVO find(List<ProductDtos.StoreProductVO> list, long productId) {
+        for (ProductDtos.StoreProductVO vo : list) if (vo.getProductId().equals(productId)) return vo;
+        throw new IllegalStateException("not found " + productId);
+    }
+
+    // ===================== 列表 / 改价 / 上下架 / 自建 =====================
+
+    @Test
+    @DisplayName("门店商品列表：覆盖价/建议价来源与字段、关键字/分类/状态筛选、上下架后缓存失效、数据范围校验")
+    void listFiltersAndCacheInvalidation() {
+        List<ProductDtos.StoreProductVO> list = storeProductService.list(all(), 101L, null, null, null);
+        assertThat(list).extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(503L, 502L, 501L);
+
+        ProductDtos.StoreProductVO p501 = find(list, 501L);
+        assertThat(p501.getProductName()).isEqualTo("招牌牛肉面");
+        assertThat(p501.getSource()).isEqualTo("CHAIN");
+        assertThat(p501.getSalePrice()).isEqualByComparingTo("28.00");
+        assertThat(p501.getPriceOverride()).isTrue();
+        assertThat(p501.getEffectivePrice()).isEqualByComparingTo("28.00");
+        assertThat(p501.getPriceSource()).isEqualTo("OVERRIDE");
+        assertThat(p501.getStock()).isEqualTo(100);
+        assertThat(p501.getJoinMemberDiscount()).isTrue();
+        assertThat(p501.getStoreStatus()).isEqualTo(1);
+        assertThat(p501.getProductStatus()).isEqualTo(1);
+        assertThat(p501.getCategoryId()).isEqualTo(1L);
+
+        ProductDtos.StoreProductVO p502 = find(list, 502L);
+        assertThat(p502.getPriceOverride()).isFalse();
+        assertThat(p502.getEffectivePrice()).isEqualByComparingTo("12.00");
+        assertThat(p502.getPriceSource()).isEqualTo("SUGGEST");
+        assertThat(p502.getJoinMemberDiscount()).isFalse();
+        ProductDtos.StoreProductVO p503 = find(list, 503L);
+        assertThat(p503.getSource()).isEqualTo("STORE");
+        assertThat(p503.getEffectivePrice()).isEqualByComparingTo("10.00");
+        assertThat(p503.getStock()).isEqualTo(50);
+
+        assertThat(storeProductService.list(all(), 101L, "牛肉", null, null))
+                .extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(501L);
+        assertThat(storeProductService.list(all(), 101L, "酸梅", null, null))
+                .extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(503L, 502L);
+        assertThat(storeProductService.list(all(), 101L, null, 2L, null))
+                .extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(503L, 502L);
+        assertThat(storeProductService.list(all(), 101L, null, null, 0)).isEmpty();
+
+        // 上下架后缓存失效：501 在 101 下架 → 列表与状态筛选立即反映
+        ProductDtos.StatusReq off = new ProductDtos.StatusReq();
+        off.setStatus(0);
+        storeProductService.updateStatus(all(), 101L, 501L, off);
+        List<ProductDtos.StoreProductVO> after = storeProductService.list(all(), 101L, null, null, null);
+        assertThat(find(after, 501L).getStoreStatus()).isZero();
+        assertThat(storeProductService.list(all(), 101L, null, null, 0))
+                .extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(501L);
+        assertThat(storeProductService.list(all(), 101L, null, null, 1))
+                .extracting(ProductDtos.StoreProductVO::getProductId).containsExactly(503L, 502L);
+
+        // 数据范围
+        BizException eScope = catchThrowableOfType(
+                () -> storeProductService.list(ctx("STORE", 0L, Collections.singletonList(102L)), 101L, null, null, null), BizException.class);
+        assertThat(eScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eScope.getMessage()).isEqualTo("超出数据范围");
+        doReturn(null).when(orgFeignClient).getStore(999L);
+        BizException eMissing = catchThrowableOfType(() -> storeProductService.list(all(), 999L, null, null, null), BizException.class);
+        assertThat(eMissing.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(eMissing.getMessage()).isEqualTo("门店不存在: 999");
+    }
+
+    @Test
+    @DisplayName("门店改价：override=true 覆盖生效价，false/null 保留售价但不参与计算；参数/未铺货/越权校验")
+    void updatePriceOverrideAndValidation() {
+        ProductDtos.PriceReq req = new ProductDtos.PriceReq();
+        req.setSalePrice(new BigDecimal("9.9"));
+        req.setOverride(true);
+        ProductDtos.StoreProductVO on = storeProductService.updatePrice(all(), 101L, 502L, req);
+        assertThat(on.getSalePrice()).isEqualByComparingTo("9.90");
+        assertThat(on.getPriceOverride()).isTrue();
+        assertThat(on.getEffectivePrice()).isEqualByComparingTo("9.90");
+        assertThat(on.getPriceSource()).isEqualTo("OVERRIDE");
+
+        ProductDtos.PriceReq offReq = new ProductDtos.PriceReq();
+        offReq.setSalePrice(new BigDecimal("11.50"));
+        offReq.setOverride(false);
+        ProductDtos.StoreProductVO off = storeProductService.updatePrice(all(), 101L, 502L, offReq);
+        assertThat(off.getSalePrice()).isEqualByComparingTo("11.50");
+        assertThat(off.getPriceOverride()).isFalse();
+        assertThat(off.getEffectivePrice()).isEqualByComparingTo("12.00");
+        assertThat(off.getPriceSource()).isEqualTo("SUGGEST");
+
+        BizException eNullReq = catchThrowableOfType(() -> storeProductService.updatePrice(all(), 101L, 502L, null), BizException.class);
+        assertThat(eNullReq.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(eNullReq.getMessage()).isEqualTo("salePrice 不能为空且不能为负");
+        ProductDtos.PriceReq nullPrice = new ProductDtos.PriceReq();
+        BizException eNullPrice = catchThrowableOfType(() -> storeProductService.updatePrice(all(), 101L, 502L, nullPrice), BizException.class);
+        assertThat(eNullPrice.getMessage()).isEqualTo("salePrice 不能为空且不能为负");
+        ProductDtos.PriceReq neg = new ProductDtos.PriceReq();
+        neg.setSalePrice(new BigDecimal("-0.01"));
+        BizException eNeg = catchThrowableOfType(() -> storeProductService.updatePrice(all(), 101L, 502L, neg), BizException.class);
+        assertThat(eNeg.getMessage()).isEqualTo("salePrice 不能为空且不能为负");
+        ProductDtos.PriceReq scale = new ProductDtos.PriceReq();
+        scale.setSalePrice(new BigDecimal("9.999"));
+        BizException eScale = catchThrowableOfType(() -> storeProductService.updatePrice(all(), 101L, 502L, scale), BizException.class);
+        assertThat(eScale.getMessage()).isEqualTo("salePrice 最多两位小数");
+
+        // 未铺货：新建商品未下发到 101
+        ProductDtos.ProductReq pr = new ProductDtos.ProductReq();
+        pr.setName("未铺货新品");
+        pr.setSuggestPrice(new BigDecimal("8.00"));
+        ProdProduct created = productService.create(all(), pr).getProduct();
+        BizException eNotListed = catchThrowableOfType(() -> storeProductService.updatePrice(all(), 101L, created.getId(), req), BizException.class);
+        assertThat(eNotListed.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(eNotListed.getMessage()).isEqualTo("门店未铺货该商品");
+
+        // 品牌管理员跨品牌改价
+        BizException eBrand = catchThrowableOfType(
+                () -> storeProductService.updatePrice(ctx("BRAND", 2L, null), 101L, 502L, req), BizException.class);
+        assertThat(eBrand.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+    }
+
+    @Test
+    @DisplayName("门店上下架与自建商品：状态 0/1 校验、未铺货 404、自建落库 STORE（自动铺货、默认价、SKU）、校验失败回滚")
+    void updateStatusAndCreateSelf() {
+        BizException eInvalid = catchThrowableOfType(() -> storeProductService.updateStatus(all(), 101L, 501L, null), BizException.class);
+        assertThat(eInvalid.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(eInvalid.getMessage()).isEqualTo("status 仅支持 0/1");
+        ProductDtos.StatusReq bad = new ProductDtos.StatusReq();
+        bad.setStatus(2);
+        BizException eInvalid2 = catchThrowableOfType(() -> storeProductService.updateStatus(all(), 101L, 501L, bad), BizException.class);
+        assertThat(eInvalid2.getMessage()).isEqualTo("status 仅支持 0/1");
+
+        ProductDtos.StatusReq off = new ProductDtos.StatusReq();
+        off.setStatus(0);
+        ProductDtos.StoreProductVO vo = storeProductService.updateStatus(all(), 101L, 501L, off);
+        assertThat(vo.getStoreStatus()).isZero();
+
+        BizException eNotListed = catchThrowableOfType(() -> storeProductService.updateStatus(all(), 102L, 503L, off), BizException.class);
+        assertThat(eNotListed.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(eNotListed.getMessage()).isEqualTo("门店未铺货该商品");
+        BizException eScope = catchThrowableOfType(
+                () -> storeProductService.updateStatus(ctx("STORE", 0L, Collections.singletonList(102L)), 101L, 501L, off), BizException.class);
+        assertThat(eScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // 自建商品
+        ProductDtos.ProductReq selfReq = new ProductDtos.ProductReq();
+        selfReq.setName(" 门店限定奶茶 ");
+        selfReq.setSuggestPrice(new BigDecimal("15.5"));
+        selfReq.setCategoryId(2L);
+        ProductDtos.SkuReq s1 = new ProductDtos.SkuReq();
+        s1.setName("大杯");
+        s1.setPrice(new BigDecimal("18"));
+        s1.setSort(1);
+        ProductDtos.SkuReq s2 = new ProductDtos.SkuReq();
+        s2.setName("中杯");
+        s2.setPrice(new BigDecimal("15"));
+        s2.setSort(0);
+        selfReq.setSkus(Arrays.asList(s1, s2));
+        ProductDtos.StoreProductVO self = storeProductService.createSelf(all(), 101L, selfReq);
+        assertThat(self.getProductName()).isEqualTo("门店限定奶茶");
+        assertThat(self.getSource()).isEqualTo("STORE");
+        assertThat(self.getSalePrice()).isEqualByComparingTo("15.50");
+        assertThat(self.getPriceOverride()).isFalse();
+        // 自建商品带 SKU，未覆盖时生效价取最低 SKU 价（中杯 15.00），而非建议价 15.50
+        assertThat(self.getEffectivePrice()).isEqualByComparingTo("15.00");
+        assertThat(self.getPriceSource()).isEqualTo("SKU");
+        assertThat(self.getStoreStatus()).isEqualTo(1);
+        assertThat(self.getStock()).isZero();
+        assertThat(self.getJoinMemberDiscount()).isTrue();
+        Long newPid = self.getProductId();
+        assertThat(jdbc.queryForObject("SELECT store_id FROM prod_product WHERE id = ?", Long.class, newPid)).isEqualTo(101L);
+        assertThat(jdbc.queryForObject("SELECT source FROM prod_product WHERE id = ?", String.class, newPid)).isEqualTo("STORE");
+        List<ProductDtos.StoreProductVO> list = storeProductService.list(all(), 101L, null, null, null);
+        assertThat(list.get(0).getProductId()).isEqualTo(newPid);
+        assertThat(productService.detail(all(), newPid).getSkus()).extracting(s -> s.getName()).containsExactly("中杯", "大杯");
+
+        BizException eSelfScope = catchThrowableOfType(
+                () -> storeProductService.createSelf(ctx("STORE", 0L, Collections.singletonList(102L)), 101L, selfReq), BizException.class);
+        assertThat(eSelfScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        int productCount = jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class);
+        ProductDtos.ProductReq badReq = new ProductDtos.ProductReq();
+        badReq.setName(" ");
+        badReq.setSuggestPrice(new BigDecimal("9.9"));
+        BizException eBad = catchThrowableOfType(() -> storeProductService.createSelf(all(), 101L, badReq), BizException.class);
+        assertThat(eBad.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class)).isEqualTo(productCount);
+    }
+
+    // ===================== 库存 =====================
+
+    @Test
+    @DisplayName("库存查询/设置：默认 SKU 0、负数/空值校验、未铺货 404；设置后立即可查")
+    void stockGetAndSet() {
+        ProductDtos.StockVO vo = storeProductService.getStock(all(), 101L, 501L, null);
+        assertThat(vo.getStoreId()).isEqualTo(101L);
+        assertThat(vo.getProductId()).isEqualTo(501L);
+        assertThat(vo.getSkuId()).isZero();
+        assertThat(vo.getStock()).isEqualTo(100);
+        assertThat(storeProductService.getStock(all(), 101L, 501L, 55L).getSkuId()).isEqualTo(55L);
+
+        ProductDtos.StockReq req = new ProductDtos.StockReq();
+        req.setStock(30);
+        ProductDtos.StockVO set = storeProductService.setStock(all(), 101L, 501L, null, req);
+        assertThat(set.getStock()).isEqualTo(30);
+        assertThat(storeProductService.getStock(all(), 101L, 501L, null).getStock()).isEqualTo(30);
+
+        BizException eNull = catchThrowableOfType(() -> storeProductService.setStock(all(), 101L, 501L, null, null), BizException.class);
+        assertThat(eNull.getMessage()).isEqualTo("stock 不能为空且不能为负");
+        ProductDtos.StockReq neg = new ProductDtos.StockReq();
+        neg.setStock(-1);
+        BizException eNeg = catchThrowableOfType(() -> storeProductService.setStock(all(), 101L, 501L, null, neg), BizException.class);
+        assertThat(eNeg.getMessage()).isEqualTo("stock 不能为空且不能为负");
+        ProductDtos.StockReq nullStock = new ProductDtos.StockReq();
+        BizException eNullStock = catchThrowableOfType(() -> storeProductService.setStock(all(), 101L, 501L, null, nullStock), BizException.class);
+        assertThat(eNullStock.getMessage()).isEqualTo("stock 不能为空且不能为负");
+
+        BizException eNotListed = catchThrowableOfType(() -> storeProductService.setStock(all(), 102L, 503L, null, req), BizException.class);
+        assertThat(eNotListed.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        BizException eGetMissing = catchThrowableOfType(() -> storeProductService.getStock(all(), 101L, 88888L, null), BizException.class);
+        assertThat(eGetMissing.getMessage()).isEqualTo("门店未铺货该商品");
+        BizException eScope = catchThrowableOfType(
+                () -> storeProductService.setStock(ctx("STORE", 0L, Collections.singletonList(102L)), 101L, 501L, null, req), BizException.class);
+        assertThat(eScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+    }
+
+    @Test
+    @DisplayName("库存预扣：全成功扣减；任一不足整体回滚并返回失败项；未铺货/参数非法；库存视图缓存同步失效")
+    void reserveAllOrNothing() {
+        InternalDtos.StockOpVO ok = storeProductService.reserve(stockOp(1L, 101L, item(501L, 5), item(502L, 3)));
+        assertThat(ok.getSuccess()).isTrue();
+        assertThat(ok.getFailed()).isEmpty();
+        assertThat(stockOf(101, 501)).isEqualTo(95);
+        assertThat(stockOf(101, 502)).isEqualTo(197);
+        // 缓存已失效，列表读到最新库存
+        List<ProductDtos.StoreProductVO> list = storeProductService.list(all(), 101L, null, null, null);
+        assertThat(find(list, 501L).getStock()).isEqualTo(95);
+        assertThat(find(list, 502L).getStock()).isEqualTo(197);
+
+        // 502 库存 197 不足 999 → 失败，且 501 已扣的 1 件回滚
+        InternalDtos.StockOpVO fail = storeProductService.reserve(stockOp(1L, 101L, item(501L, 1), item(502L, 999)));
+        assertThat(fail.getSuccess()).isFalse();
+        assertThat(fail.getFailed()).hasSize(1);
+        assertThat(fail.getFailed().get(0).getId()).isEqualTo(502L);
+        assertThat(fail.getFailed().get(0).getReason()).isEqualTo("库存不足或未铺货");
+        assertThat(stockOf(101, 501)).isEqualTo(95);
+        assertThat(stockOf(101, 502)).isEqualTo(197);
+
+        InternalDtos.StockOpVO notListed = storeProductService.reserve(stockOp(1L, 101L, item(88888L, 1)));
+        assertThat(notListed.getSuccess()).isFalse();
+        assertThat(notListed.getFailed().get(0).getId()).isEqualTo(88888L);
+
+        BizException eNull = catchThrowableOfType(() -> storeProductService.reserve(null), BizException.class);
+        assertThat(eNull.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(eNull.getMessage()).isEqualTo("tenantId/storeId/items 不能为空");
+        BizException eNoTenant = catchThrowableOfType(() -> storeProductService.reserve(stockOp(null, 101L, item(501L, 1))), BizException.class);
+        assertThat(eNoTenant.getMessage()).isEqualTo("tenantId/storeId/items 不能为空");
+        BizException eNoStore = catchThrowableOfType(() -> storeProductService.reserve(stockOp(1L, null, item(501L, 1))), BizException.class);
+        assertThat(eNoStore.getMessage()).isEqualTo("tenantId/storeId/items 不能为空");
+        InternalDtos.StockOpReq empty = stockOp(1L, 101L);
+        BizException eEmpty = catchThrowableOfType(() -> storeProductService.reserve(empty), BizException.class);
+        assertThat(eEmpty.getMessage()).isEqualTo("tenantId/storeId/items 不能为空");
+        for (InternalDtos.ItemReq bad : Arrays.asList(item(501L, 0), item(501L, 1000), item(null, 1), item(501L, null))) {
+            BizException e = catchThrowableOfType(() -> storeProductService.reserve(stockOp(1L, 101L, bad)), BizException.class);
+            assertThat(e.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+            assertThat(e.getMessage()).isEqualTo("items 中 productId/qty 非法");
+        }
+        // 跨租户门店：tenant 2 扣不到 tenant 1 的行
+        InternalDtos.StockOpVO cross = storeProductService.reserve(stockOp(2L, 101L, item(501L, 1)));
+        assertThat(cross.getSuccess()).isFalse();
+        assertThat(stockOf(101, 501)).isEqualTo(95);
+    }
+
+    @Test
+    @DisplayName("库存回补与核销：回补累加并逐项返回未铺货失败；核销不动库存但校验参数")
+    void releaseAndSettle() {
+        InternalDtos.StockOpVO partial = storeProductService.release(stockOp(1L, 101L, item(501L, 2), item(999L, 1)));
+        assertThat(partial.getSuccess()).isFalse();
+        assertThat(partial.getFailed()).hasSize(1);
+        assertThat(partial.getFailed().get(0).getId()).isEqualTo(999L);
+        assertThat(partial.getFailed().get(0).getReason()).isEqualTo("门店未铺货");
+        assertThat(stockOf(101, 501)).isEqualTo(102);
+
+        InternalDtos.StockOpVO released = storeProductService.release(stockOp(1L, 101L, item(501L, 3), item(502L, 1)));
+        assertThat(released.getSuccess()).isTrue();
+        assertThat(released.getFailed()).isEmpty();
+        assertThat(stockOf(101, 501)).isEqualTo(105);
+        assertThat(stockOf(101, 502)).isEqualTo(201);
+
+        BizException eReleaseNull = catchThrowableOfType(() -> storeProductService.release(null), BizException.class);
+        assertThat(eReleaseNull.getMessage()).isEqualTo("tenantId/storeId/items 不能为空");
+
+        InternalDtos.StockOpVO settled = storeProductService.settle(stockOp(1L, 101L, item(501L, 5)));
+        assertThat(settled.getSuccess()).isTrue();
+        assertThat(settled.getFailed()).isEmpty();
+        assertThat(stockOf(101, 501)).isEqualTo(105);
+        BizException eSettleBad = catchThrowableOfType(() -> storeProductService.settle(stockOp(1L, 101L, item(501L, -1))), BizException.class);
+        assertThat(eSettleBad.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(eSettleBad.getMessage()).isEqualTo("items 中 productId/qty 非法");
+    }
+
+    // ===================== 组织服务查询 =====================
+
+    @Test
+    @DisplayName("组织服务查询：租户不符/缺失/Feign 404 → 40401；Feign 5xx/未知异常 → 50301；数据范围 ALL/BRAND/STORE 校验；批量按租户过滤")
+    void orgLookupBehavior() {
+        OrgStoreDTO ok = orgLookup.requireStore(1L, 101L);
+        assertThat(ok.getId()).isEqualTo(101L);
+
+        doReturn(storeDto(201, 2, 11)).when(orgFeignClient).getStore(201L);
+        BizException eCross = catchThrowableOfType(() -> orgLookup.requireStore(1L, 201L), BizException.class);
+        assertThat(eCross.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(eCross.getMessage()).isEqualTo("门店不存在: 201");
+
+        doReturn(null).when(orgFeignClient).getStore(777L);
+        BizException eNull = catchThrowableOfType(() -> orgLookup.requireStore(1L, 777L), BizException.class);
+        assertThat(eNull.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+
+        FeignException fe404 = mock(FeignException.class);
+        when(fe404.status()).thenReturn(404);
+        doThrow(fe404).when(orgFeignClient).getStore(404L);
+        BizException eFeign404 = catchThrowableOfType(() -> orgLookup.requireStore(1L, 404L), BizException.class);
+        assertThat(eFeign404.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(eFeign404.getMessage()).isEqualTo("门店不存在: 404");
+
+        FeignException fe500 = mock(FeignException.class);
+        when(fe500.status()).thenReturn(500);
+        doThrow(fe500).when(orgFeignClient).getStore(500L);
+        BizException eFeign500 = catchThrowableOfType(() -> orgLookup.requireStore(1L, 500L), BizException.class);
+        assertThat(eFeign500.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+        assertThat(eFeign500.getMessage()).isEqualTo("组织服务不可用");
+
+        doThrow(new RuntimeException("boom")).when(orgFeignClient).getStore(501L);
+        BizException eUnknown = catchThrowableOfType(() -> orgLookup.requireStore(1L, 501L), BizException.class);
+        assertThat(eUnknown.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+
+        // checkStoreAccess
+        orgLookup.checkStoreAccess(all(), 101L);
+        orgLookup.checkStoreAccess(ctx("BRAND", 1L, null), 101L);
+        BizException eBrand = catchThrowableOfType(() -> orgLookup.checkStoreAccess(ctx("BRAND", 2L, null), 101L), BizException.class);
+        assertThat(eBrand.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrand.getMessage()).isEqualTo("超出数据范围");
+        orgLookup.checkStoreAccess(ctx("STORE", 0L, Collections.singletonList(101L)), 101L);
+        BizException eStore = catchThrowableOfType(
+                () -> orgLookup.checkStoreAccess(ctx("STORE", 0L, Collections.singletonList(102L)), 101L), BizException.class);
+        assertThat(eStore.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        BizException eAllMissing = catchThrowableOfType(() -> orgLookup.checkStoreAccess(all(), 777L), BizException.class);
+        assertThat(eAllMissing.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+
+        // listStoresByIds：按租户过滤，异常 50301
+        List<OrgStoreDTO> raw = new ArrayList<>();
+        raw.add(storeDto(101, 1, 1));
+        raw.add(storeDto(201, 2, 11));
+        raw.add(storeDto(102, 1, 1));
+        doReturn(raw).when(orgFeignClient).listStores(anyList(), isNull());
+        List<OrgStoreDTO> filtered = orgLookup.listStoresByIds(1L, Arrays.asList(101L, 201L, 102L));
+        assertThat(filtered).extracting(OrgStoreDTO::getId).containsExactly(101L, 102L);
+        doReturn(null).when(orgFeignClient).listStores(anyList(), isNull());
+        assertThat(orgLookup.listStoresByIds(1L, Collections.singletonList(101L))).isEmpty();
+        doThrow(new RuntimeException("org down")).when(orgFeignClient).listStores(anyList(), eq(null));
+        BizException eListDown = catchThrowableOfType(() -> orgLookup.listStoresByIds(1L, Collections.singletonList(101L)), BizException.class);
+        assertThat(eListDown.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+        assertThat(eListDown.getMessage()).isEqualTo("组织服务不可用");
+    }
+}
