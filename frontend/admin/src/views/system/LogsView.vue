@@ -77,9 +77,17 @@
             <el-button type="primary" @click="loadOperLogs(1)">查询</el-button>
             <el-button @click="resetOperQuery">重置</el-button>
             <div class="spacer"></div>
-            <span class="muted">经网关的写操作（POST / PUT / DELETE / PATCH）自动记录</span>
+            <span class="muted">经网关的写操作（POST / PUT / DELETE / PATCH）自动记录；请求体做脱敏摘要（口令/令牌/签名 → ***，手机号保留前 3 后 4）</span>
           </div>
           <el-table :data="operLogs" v-loading="loadingOper" border stripe>
+            <el-table-column type="expand" width="40">
+              <template #default="{ row }">
+                <div class="oper-summary">
+                  <div class="muted">请求摘要（已脱敏，展开查看完整内容）</div>
+                  <pre>{{ row.requestSummary || '-' }}</pre>
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column prop="module" label="模块" width="100" />
             <el-table-column prop="action" label="动作" min-width="200" show-overflow-tooltip />
@@ -89,6 +97,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="uri" label="URI" min-width="220" show-overflow-tooltip />
+            <el-table-column prop="requestSummary" label="请求摘要（脱敏）" min-width="240" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.requestSummary || '-' }}</template>
+            </el-table-column>
             <el-table-column label="响应码" width="90">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.responseCode < 400 ? 'success' : 'danger'">
@@ -217,3 +228,17 @@ onMounted(() => {
   loadOperLogs()
 })
 </script>
+
+<style scoped>
+.oper-summary {
+  padding: 8px 16px;
+  font-size: 12px;
+}
+.oper-summary pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.6;
+}
+</style>

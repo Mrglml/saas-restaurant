@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（177 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（189 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -12,7 +12,7 @@
 | `saas-common` | - | 统一响应 `R`/`PageResult`、错误码、`BizException`、`UserContext`、`JwtUtil`、`ActivityTypeEnum`（61 = 60 玩法 + COUPON） |
 | `saas-api` | - | MQ 消息体 + `SystemAuthFeignClient`、`OrgFeignClient`、`MemberFeignClient`、`ProductFeignClient`、`MarketingFeignClient`、`TradeFeignClient`、`PayFeignClient` 及 DTO |
 | `saas-framework` | - | Web 自动配置：全局异常、`X-Trace-Id` 过滤器、`UserContext` 过滤器、Jackson 时间格式 + 金额两位小数字符串 |
-| `saas-gateway` | 8100 | 路由 + JWT 鉴权：校验 token、剥离伪造身份头、注入 `X-User-*`；白名单 `/api/auth/login`；`/internal/**` 不转发；写操作经 `OperLogGlobalFilter` 异步上报操作日志到 infra；`/api/marketing/**`→8107、`/api/trade/**`→8108、`/api/pay/**`→8109 |
+| `saas-gateway` | 8100 | 路由 + JWT 鉴权：校验 token、剥离伪造身份头、注入 `X-User-*`；白名单 `/api/auth/login`；`/internal/**` 不转发；写操作经 `OperLogGlobalFilter` 异步上报操作日志到 infra（请求体生成脱敏摘要写入 `request_summary`：口令/令牌/密钥/签名/验证码 → `***`、手机号保留前 3 后 4、证件/银行卡保留首 3 尾 2，>8KB 与二进制只记大小，摘要 ≤1024）；`/api/marketing/**`→8107、`/api/trade/**`→8108、`/api/pay/**`→8109 |
 | `saas-auth` | 8101 | `POST /api/auth/login`（成功/失败均写登录日志到 infra）、`GET /api/auth/me`；Feign 调 system 聚合账号 → BCrypt 校验 → 签发 JWT |
 | `saas-system` | 8102 | 租户/账号/角色/菜单/参数；`/api/system/users`、`/roles`、`/menus`、`/configs/{key}`；内部接口 `/internal/system/users/auth` |
 | `saas-infra` | 8103 | 操作日志/登录日志分页查询（用户名/结果、模块/方法/URI 筛选）；内部接口 `/internal/infra/login-logs`、`/internal/infra/oper-logs` 供 auth / 网关写入 |
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（如操作日志字段级审计等）；剩余模块的自动化测试（商品/组织/系统基础模块、精准营销执行等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；剩余模块的自动化测试（商品/组织/系统基础模块、精准营销执行等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -75,8 +75,8 @@ npm run dev        # http://127.0.0.1:5173
 npm run build      # 类型检查 vue-tsc + 产物构建到 dist/
 ```
 
-前端页面（23 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/tags` 会员标签（标签 CRUD + 给会员打标 + AUTO 规则自动打标与「执行自动打标」）、`/member/segments` 会员分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/coupon-packs` 券包管理（按券模板组合券包、启停、按会员发放并汇总结果）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）、`/system/logs` 审计日志（登录日志：成功/失败/原因/IP/UA；操作日志：模块/动作/方法/URI/响应码/耗时/TraceId/操作人，均支持筛选分页）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
-- 审计日志写入：登录成功/失败由 `saas-auth` 经 `InfraFeignClient` 写入 `saas-infra`（记录租户/用户/失败原因/IP/UA，写日志失败不影响登录）；经网关的写操作（POST/PUT/DELETE/PATCH，登录与支付回调除外）由 `OperLogGlobalFilter` 在响应结束后经 WebClient 异步上报（/internal/** 网关不转发）。
+前端页面（23 个路由）：`/login` 登录、`/dashboard` 概览看板、`/report` 数据报表（订单统计卡、近 7 日订单/支付趋势、状态与类型分布、门店支付 Top5、营销活动效果：券发放/核销率、发奖成功/失败、兑换次数）、`/member/rules` 会员规则、`/member/members` 会员管理、`/member/tags` 会员标签（标签 CRUD + 给会员打标 + AUTO 规则自动打标与「执行自动打标」）、`/member/segments` 会员分群、`/product/products` 连锁商品（SKU/铺货下发）、`/product/categories` 商品分类、`/product/store-products` 门店商品、`/marketing/activities` 营销活动、`/marketing/coupons` 优惠券（模板/实例/发券）、`/marketing/coupon-packs` 券包管理（按券模板组合券包、启停、按会员发放并汇总结果）、`/marketing/campaigns` 精准营销、`/marketing/seckill-group` 秒杀与拼团（草稿→启用/停用、SKU/团购商品明细）、`/marketing/points-mall` 积分商城（兑换品维护 + 模拟会员兑换生成核销码/券）、`/marketing/rewards` 奖励与充值（充值规则 + 发奖记录/重试）、`/trade/orders` 订单管理、`/trade/topup` 充值与模拟支付（创建 TOPUP 支付单 → 模拟回调成功/失败 → 查看赠送与余额）、`/trade/redeem` 核销台、`/org/stores` 门店与品牌、`/system` 系统管理（用户/角色/菜单/参数）、`/system/logs` 审计日志（登录日志：成功/失败/原因/IP/UA；操作日志：模块/动作/方法/URI/请求摘要（脱敏，可展开查看）/响应码/耗时/TraceId/操作人，均支持筛选分页）。演示账号同后端种子（`weiduoduo` / `chain_admin`、`brand_admin`、`store_mgr_101`、`store_mgr_102`，口令 `123456`）。
+- 审计日志写入：登录成功/失败由 `saas-auth` 经 `InfraFeignClient` 写入 `saas-infra`（记录租户/用户/失败原因/IP/UA，写日志失败不影响登录）；经网关的写操作（POST/PUT/DELETE/PATCH，登录与支付回调除外）由 `OperLogGlobalFilter` 在响应结束后经 WebClient 异步上报（/internal/** 网关不转发），并读取请求体生成**脱敏摘要**写入 `request_summary`（`METHOD uri | body: {...}`，口令/令牌/密钥/签名/验证码整体打码、手机号保留前 3 后 4、证件/银行卡保留首 3 尾 2；非法 JSON/纯文本/二进制/超过 8KB 不落原文只记字节数；原请求体经装饰器原样回放给下游，不影响业务）。
 前端约定：令牌存 `sessionStorage`（按标签页隔离，不落 `localStorage`、不进 URL）；`src/api/request.ts` 统一注入 `Authorization`、解包 `R<T>`、401 自动清理会话并跳登录、业务错误统一提示；API 模块按域拆分 `src/api/{auth,org,member,product,marketing,trade,pay,system}.ts`；生产部署需 Nginx 将 `/api` 反代到 gateway 8100 并做 SPA history fallback（见 `deploy/nginx/admin.conf`）。
 - **容器编排（Docker Compose）**：`deploy/docker-compose.yml` 将 10 个后端服务 + 前端 Nginx 放入同一 bridge 网络；服务间通过环境变量 `SAAS_*_URL=http://saas-xxx:port` 覆盖 Feign/网关地址，对外只暴露网关 `8100` 与商家后台 `8080`：
 
@@ -208,7 +208,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（177 例，全部通过，无外部中间件依赖）**：
+- **测试用例（189 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -225,13 +225,14 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
 | `AuthServiceTest` | `saas-auth` | 8 | Mockito 隔离 Feign：登录成功返回令牌与租户/角色/门店上下文并写登录日志（success=1、ip/ua 透传）；密码错误 / 账号不存在（租户码解析 tenantId、userId=0）/ 账号服务异常（租户解析失败归 0）写失败日志 reason=账号或密码错误；账号停用写 reason=账号已停用；审计写入失败与 touch 登录时间失败不影响登录；租户码/用户名裁剪 |
 | `OperLogGlobalFilterTest` | `saas-gateway` | 8 | 网关操作日志：写请求负载完整断言（租户/用户/模块/动作 `POST /trade/orders/...`/方法/URI 含 query/状态码/耗时/TraceId/XFF 首跳 IP）；缺省头归 0、traceId 透传 null（infra 落库为空串）、回环 IP 归一 127.0.0.1；未设状态码记 0；根路径回退 gateway 模块；超长 action/IP 截断；GET/HEAD/OPTIONS 与登录、支付模拟回调、actuator、internal 路径跳过；上报异常吞掉；顺序 HIGHEST_PRECEDENCE+110 |
+| `OperLogBodyAuditTest` | `saas-gateway` | 12 | 网关操作日志字段级审计（请求体脱敏摘要）：JSON 递归脱敏（password/oldPwd/accessToken/refreshToken/secret/sign/verifyCode → `***`，手机号 `138****8000`，18 位证件 `330******34`，非标准银行卡 `***`）；超长字符串（>100）与数组（>10 项）截断并标注；null/布尔/数字/普通字符串保留；非法 JSON 与纯文本不泄露原文只记字节数；表单 `application/x-www-form-urlencoded` 按字段脱敏；图片等二进制与 content-length > 8KB 不读原文只记大小；无 content-length 超 8KB 按实际字节兜底；摘要截断 1024 且下游请求体原样回放；DELETE/空体保持 `METHOD uri` 原格式；脱敏回退规则（非 11 位号码、末位 X 证件号、过短/空值） |
 | `AuditLogApiTest` | `saas-infra` | 7 | 真实 H2 + Flyway + MockMvc：登录/操作日志内部写入接口字段按列宽截断（64/256/32/8/1024）、null 默认值、IPv6 回环归一 127.0.0.1；查询仅返回本租户、按 id 倒序，module 精确 / method 忽略大小写 / uri 模糊 / username 模糊 / success 筛选；无 `X-User-Id`/`X-Tenant-Id` 返回 401/40101 |
 | `RedeemCodeServiceTest` | `saas-trade` | 11 | 真实 H2 + Flyway + Mock orgLookup：生成必填校验 40001、RC 前缀 12 位码落库 UNUSED 与字段完整、同 tenant+bizType+bizNo 幂等仅一条、跨租户同 bizNo 独立生成；核销 UNUSED→USED 写核销门店/人/时间并校验门店范围、重复核销 40904 保留首次核销人与门店、不存在/跨租户 40401、过期置 EXPIRED 报 40904 不写核销人、空码 40001、门店越权 40301 保持 UNUSED、不传门店跳过范围校验且 code 去空格 |
 | `CouponServiceTest` | `saas-marketing` | 18 | 真实 H2 + Flyway + Mock 会员 Feign：券模板创建/规则校验 40001/启停/非 COUPON 编辑 40401/跨租户；发券成功（CP 23 位码、UNUSED 全字段、发券日志、配额 +1）；同 bizNo 幂等 skipped 原码；未启用/未到时间窗 40908、配额耗尽 40905、每人限领 40911；FIXED/PERCENT 有效期与折扣口径；批量发券成功/跳过/失败汇总、all 走会员服务与异常 50301；grantQty 追加 `#1/#2` 且重放跳过；券包按条 qty 发放与重放全跳过、未启用/非券包拒绝；锁券→释放→核销状态机（同单幂等、跨会员/占单/未锁核销/已核销释放 40905+40904、ttl 不越券有效期）；必填 40001/券不存在与跨租户 40401/已过期 40905；转赠仅一次并写日志、不可转自己/锁定券/接收人不存在；过期任务（UNUSED 过期、锁定超时回退 UNUSED/EXPIRED）；可用性（TENANT/STORE 范围、状态、时间窗）与 FIXED/PERCENT 抵扣封顶；实例分页租户隔离与会员/活动/状态筛选、memberUnusedCoupons |
 | `RewardServiceTest` | `saas-marketing` | 14 | 真实 H2 + Flyway + Mock 会员/组织 Feign：dispatch 必填 40001、memberId 空/0 未处理；REGISTER 按 rewards 顺序发券(qty)/积分/成长并写 SUCCESS 记录与 bizNo 序号、券发放日志 `-A{id}-1#n`；同 bizKey 重放幂等；默认 oncePerMember 每人一次（新 bizKey 跳过、其他会员可发）、关闭后不同 bizKey 可重复；ORDER_REWARD 按实付向下取整发积分/成长、重放 orderRewardApplied=true 不重发；FULL_AMOUNT 门槛与空金额、FULL_TIMES 累计次数；部分失败保留已发券落 FAILED、retry 补发且券幂等跳过；SUCCESS 重试不重发、跨租户/不存在 40401；数据范围（门店反查品牌命中 TENANT+BRAND、组织异常降级仅 TENANT、跨租户活动不触发）；DRAFT/过期活动不派发；OPEN_CARD/JOIN_MEMBER 事件映射；奖励记录分页租户隔离/会员/活动/状态筛选 |
 
 - **运行方式**：
-  - 全量：`mvn test`（约 85s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
+  - 全量：`mvn test`（约 95s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
   - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test` / `mvn -pl saas-auth -am test` / `mvn -pl saas-gateway -am test` / `mvn -pl saas-infra -am test`。
   - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test` / `saas_marketing_coupon_test` / `saas_marketing_reward_test` / `saas_member_event_entry_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
