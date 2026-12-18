@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，25 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（288 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，25 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（289 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -214,6 +214,9 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
   - AI 客服 Agent（2026-12-19）：经网关 `POST /api/product/ai/order-agent`（`AGENT_RULE`）：「两个人吃，预算100以内推荐一下」→ 2 步（规划 thought + `recommend_combo`）合计 ¥94.00（3 项）；「帮我试算 2份招牌牛肉面 1杯酸梅汤 多少钱」→ 2 步 `calc_order_price` 合计 ¥66.00（56+10）；「门店地址在哪里？」→ `get_store_info`（地址/编号 HZ-XH/在售 14 款）；请求体带 `memberId=1001`「查一下会员的积分和余额」→ `get_member_info` 经真实会员服务返回等级 2/积分 300/成长值 800；「会员1001有哪些可用的券？」→ `list_member_coupons` 经真实营销内部接口返回共 0 张/可用 0 张（新库无券实例）；缺会员ID「我的优惠券还有吗？」→ 不调用工具，返回会员ID引导（成功 1 步未完成）；真实下单 `O202612190009543902`（门店 101 会员 1001，应付 45.00，优惠 11.00）后「查订单 O202612190009543902 状态」→ `query_order` 经真实交易内部接口返回 CREATED/应付 ¥45.00/优惠 ¥11.00/招牌牛肉面×2；不存在订单 `O2026121800010001` → 工具失败 `ok=false` 并如实说明「订单不存在」。
   - AI Agent 执行记录落库（2026-12-19）：营销 Agent「给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果」→ `AGENT_RULE` 9 步约 325ms、`runId=1`，建分群 #100（2 人）→模板 #100 ENABLED→定向活动 #101 ENABLED→目标 2/已发 2/跳过 0/失败 0；`GET /api/marketing/ai/agent/runs` total=1 且列表 `steps=[]`，详情 `steps` 9 步（含规划步与 8 个工具）；客服 Agent 连续 8 次调用后 `GET /api/product/ai/order-agent/runs` total=8（含成功/失败/未完成记录），详情轨迹完整；`npm run build` 通过，Vite `/ai/order`、`/ai/campaign` 与模块 200。未配置 `AI_API_KEY`，真实大模型 Function Calling 联网调用、真实浏览器人工点击与麦克风语音未实测。
+  - **真实大模型 Function Calling 在线联调（2026-12-19，`deepseek-chat`）**：配置 `AI_ENABLED=true` + `AI_BASE_URL=https://api.deepseek.com/v1` + `AI_API_KEY`（本机环境变量注入，未落仓库）后重启 product(8106)/marketing(8107)，实测：① `POST /api/product/ai/order-assistant` → `source=LLM`「大模型 · deepseek-chat」，两人预算100 给出招牌牛肉面+番茄鸡蛋面+古法酸梅汤+本店限定酸梅汤合计 ¥72.00（价格/合计仍由服务端按在售菜单计算）；② `POST /api/product/ai/order-agent`（`memberId=1001`）「查一下会员的积分和余额，再看看有没有可用的优惠券」→ `source=AGENT_LLM` 3 步 2349ms `runId=1`：模型思考 → `get_member_info`（等级 2/积分 300/余额 ¥0.00/成长值 800）→ `list_member_coupons`（共 0 张/可用 0 张），模型汇总中文回复；③ `POST /api/marketing/ai/activity/draft`「满100减20，明天开始，持续7天」→ `source=LLM` `ORDER_FULL_REDUCE` 规则与时间窗正确；④ `POST /api/marketing/ai/agent/run`「给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果」→ `source=AGENT_LLM` 9 步 9432ms `runId=1`：`create_segment` 分群 #101（2 人）→ `validate_activity_rule` → `create_activity` 券模板 #100 ENABLED → `create_activity` 定向活动 #101 ENABLED → `execute_campaign` 目标 2/已发 2/跳过 0/失败 0 → `query_campaign_result` 明细 SENT 2；历史接口 `runs` total=1 且 `steps=[]`、详情含完整 9 步 / 3 步轨迹。
+  - **联调发现并修复的 2 个真实问题（2026-12-19）**：① 客服 Agent 的 `req.memberId` 之前未进入大模型消息上下文，模型会反问会员ID → `AiOrderAgentService.runByLlm` 在用户消息末尾追加 `[会话上下文] 当前会员ID=...`（规则模式原本已支持），`AiOrderAgentTest.llmAgentToolLoop` 增断言；② 营销 Agent 模型把券模板 `startTime` 取整到未来分钟（如 01:40），执行时 01:37 不在模板发放时间窗 → 全员 FAILED「券模板不在发放时间窗内」→ `MarketingAgentTools.createActivity` 对 `COUPON` 且 `start > now` 自动收敛为 `now-5s`，并在系统提示强调「startTime 直接填当前时间，绝不可晚于当前时间」，新增 `AiAgentRunLogTest.couponStartClamped`；复测营销 Agent 发券 2/2 成功。
+  - DeepSeek 账号模型列表为 `deepseek-flash` / `deepseek-v4-pro`，但 `deepseek-chat` 别名可正常对话与 Function Calling（tools 返回 `tool_calls`），项目默认配置无需改动。
   - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
 - **开卡/入会事件入口实测（2026-12-17）**：
   - 开卡入口 `POST /api/member/members/open-card`（新手机号 + 门店 101）→ 建会员并触发活动 11「开卡有礼」：发券 1 张（满50减10券）+ 30 积分，奖励记录 `bizType=OPEN_CARD, bizKey=CARD-{memberId}, SUCCESS`；同手机号重复开卡返回同一会员，记录仍 1 条、积分不重复；营销中继日志 `dispatch event=OPEN_CARD applied=1/0`。
@@ -229,7 +232,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（288 例，全部通过，无外部中间件依赖）**：
+- **测试用例（289 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|

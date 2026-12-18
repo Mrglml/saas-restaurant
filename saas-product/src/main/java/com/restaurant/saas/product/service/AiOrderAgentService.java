@@ -156,7 +156,12 @@ public class AiOrderAgentService {
             }
             ObjectNode user = messages.addObject();
             user.put("role", "user");
-            user.put("content", message);
+            String userContent = message;
+            if (req.getMemberId() != null) {
+                userContent = message + "\n\n[会话上下文] 当前会员ID=" + req.getMemberId()
+                        + "（用户未另说其他会员ID时，查询会员资料/会员优惠券请直接使用此会员ID）";
+            }
+            user.put("content", userContent);
 
             ArrayNode toolDefs = tools.toolDefinitions();
             String systemPrompt = buildAgentPrompt(store, menu);
@@ -239,7 +244,7 @@ public class AiOrderAgentService {
                 .append("【工作规则】\n")
                 .append("1. 所有工具均只读：不能下单、不能发券、不能改价，只能基于工具结果回答，禁止编造商品ID、价格、库存、会员资料、券或订单状态。\n")
                 .append("2. 点餐/求推荐：按人数、预算、口味（辣/不辣）、品类（面/饭/饮品/小食）调用 recommend_combo；提到具体商品和数量要试算时调用 calc_order_price。\n")
-                .append("3. 问会员资料/券需要会员ID：用户没给会员ID时先询问，不要猜测；查订单需要订单号，没有就向用户索要。\n")
+                .append("3. 问会员资料/券需要会员ID：若用户消息/会话上下文中已给出会员ID（如「[会话上下文] 当前会员ID=1001」或消息中的「会员1001」）就直接使用；没有才询问，不要猜测；查订单需要订单号，没有就向用户索要。\n")
                 .append("4. 工具失败时如实说明原因并给出下一步建议，不要假装成功。\n")
                 .append("5. 最后用中文简洁回复（不超过 200 字），不要输出 JSON，最多调用 8 轮工具。");
         return sb.toString();

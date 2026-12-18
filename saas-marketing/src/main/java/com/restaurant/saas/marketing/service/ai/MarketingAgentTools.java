@@ -268,6 +268,8 @@ public class MarketingAgentTools {
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime start = parseTime(text(args, "startTime"), now.withNano(0));
+        // 券模板必须处于发放时间窗内才能发券：模型/调用方把开始时间取整到未来分钟时自动收敛为当前时间
+        if ("COUPON".equals(type) && start.isAfter(now)) start = now.minusSeconds(5).withNano(0);
         LocalDateTime defEnd = start.toLocalDate().plusDays(7).atTime(23, 59, 59);
         LocalDateTime end = parseTime(text(args, "endTime"), defEnd);
         if (!end.isAfter(start)) return fail("startTime 必须早于 endTime", null);

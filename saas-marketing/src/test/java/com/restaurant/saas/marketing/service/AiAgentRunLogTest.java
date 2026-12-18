@@ -1,6 +1,7 @@
 package com.restaurant.saas.marketing.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.restaurant.saas.api.member.MemberFeignClient;
 import com.restaurant.saas.common.context.UserContext;
@@ -62,6 +63,8 @@ class AiAgentRunLogTest {
     private AiMarketingAgentService agentService;
     @Autowired
     private AiAgentRunService runLogService;
+    @Autowired
+    private com.restaurant.saas.marketing.service.ai.MarketingAgentTools agentTools;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -225,5 +228,36 @@ class AiAgentRunLogTest {
         BizException e2 = catchThrowableOfType(() -> runLogService.detail(ctx(), 999999L), BizException.class);
         assertThat(e2.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
         assertThat(e2.getMessage()).contains("执行记录不存在");
+    }
+
+    @Test
+    @DisplayName("券模板开始时间兜底：模型把 startTime 取整到未来时自动收敛为当前时间，确保可立即发券")
+    void couponStartClamped() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        String future = now.plusMinutes(10).format(DT);
+        String end = now.plusDays(7).format(DT);
+        ObjectNode rule = MAPPER.createObjectNode();
+        rule.put("couponType", "FIXED");
+        rule.put("thresholdAmount", 100);
+        rule.put("discountAmount", 20);
+        rule.put("validType", "DAYS_AFTER_GRANT");
+        rule.put("validDays", 7);
+        rule.put("perMemberLimit", 1);
+        ObjectNode args = MAPPER.createObjectNode();
+        args.put("name", "时间兜底券");
+        args.put("activityType", "COUPON");
+        args.set("ruleJson", rule);
+        args.put("startTime", future);
+        args.put("endTime", end);
+        args.put("enable", true);
+        com.restaurant.saas.marketing.service.ai.MarketingAgentTools.ToolOutcome out =
+                agentTools.invoke(ctx(), com.restaurant.saas.marketing.service.ai.MarketingAgentTools.CREATE_ACTIVITY, args);
+        assertThat(out.isOk()).isTrue();
+        long id = out.getData().path("activityId").asLong();
+        assertThat(out.getData().path("enabled").asBoolean()).isTrue();
+        java.time.LocalDateTime start = jdbc.queryForObject(
+                "SELECT start_time FROM mkt_activity WHERE id = ?", java.time.LocalDateTime.class, id);
+        assertThat(start).isBeforeOrEqualTo(now.plusSeconds(1));
+        assertThat(start).isAfter(now.minusMinutes(1));
     }
 }

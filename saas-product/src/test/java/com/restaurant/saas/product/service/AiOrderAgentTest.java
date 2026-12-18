@@ -375,6 +375,7 @@ class AiOrderAgentTest {
         req.setStoreId(101L);
         req.setMessage("两个人吃，预算100以内推荐一下");
         req.setHistory(Collections.singletonList(turn));
+        req.setMemberId(1001L);
         AiDtos.OrderAgentVO vo = agentService.run(all(), req);
 
         assertThat(vo.getSource()).isEqualTo("AGENT_LLM");
@@ -392,6 +393,8 @@ class AiOrderAgentTest {
         // 第二轮消息：历史 user → 当前 user → assistant(tool_calls) → tool(结果)
         assertThat(second.size()).isEqualTo(4);
         assertThat(second.get(0).path("content").asText()).isEqualTo("之前问过地址");
+        // 会话上下文把请求体 memberId 注入模型可见的用户消息，避免模型反问会员ID
+        assertThat(second.get(1).path("content").asText()).contains("会员ID=1001").contains("两个人吃，预算100以内推荐一下");
         assertThat(second.get(2).path("role").asText()).isEqualTo("assistant");
         assertThat(second.get(2).path("tool_calls").get(0).path("id").asText()).isEqualTo("call_1");
         assertThat(second.get(3).path("role").asText()).isEqualTo("tool");
