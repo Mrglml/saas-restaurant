@@ -60,6 +60,8 @@ kubectl apply -k deploy/k8s
 - 前端 `setStoreStock(storeId, productId, stock, skuId?)`：`productId` 是 **query** 参数，body 只有 `{stock}`。
 - `kustomization.yaml` 不加 `commonLabels`（避免改 selector）。
 - 旧轮次重复后台启动任务失败（端口冲突 exit 1）不是故障：以端口监听 + 日志 + 接口实测为准，勿重复启动。
+- AI 助手：`LlmClient`（`saas-framework` 自动装配）读 `saas.ai.*`（`AI_ENABLED=false` 默认 / `AI_BASE_URL` / `AI_API_KEY` 仅环境变量 / `AI_MODEL`），未启用或调用失败必须降级内置规则（`ActivityTextRules` / 点餐规则）并在响应 `source` 标注 `RULE`/`RULE_FALLBACK`；大模型只做意图解析与商品 ID 推荐，活动规则仍过 `ActivitySchemaValidator`、推荐价格/库存/合计由服务端按生效价计算；`/ai/campaign` 语音用浏览器 Web Speech API（`webkitSpeechRecognition`，不支持/无权限时提示手动输入）。
+- 移动或删除 resources 下迁移/种子文件后，本地 `target/classes` 会残留旧 `V2__seed.sql` 导致 Flyway `Found more than one migration with version 2`；必须 `mvn clean test` / `mvn clean package`，jar 内 `db/seed/{h2,mysql}` 各只应有一份 V2。
 - 环境变量化数据源：8 个有库服务默认 H2 靠 `${DB_URL:jdbc:h2:mem:...}`，部署切 MySQL 需同时设 `DB_DRIVER=com.mysql.cj.jdbc.Driver`；Flyway 种子在 `db/seed/{vendor}`（`locations` 必须带 `{vendor}` 占位，生产设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过）；MySQL 驱动坐标用 `com.mysql:mysql-connector-j`（Boot 2.7.18 BOM 不管理旧 `mysql:mysql-connector-java`）。
 - 测试用 `spring.datasource.url` 覆盖 `DB_URL` 默认值时，`db/seed/h2` 仍按 H2 vendor 加载；新增 V2+ 种子须同时维护 h2（可用 `ALTER COLUMN ... RESTART WITH`）与 mysql（用 `AUTO_INCREMENT = n`）两份，禁止在 `db/migration` 写 H2/RESTART 语句。
 - 基础模块测试：`saas-system` 测试需覆写 `saas.demo.init-passwords=false`（否则应用启动会改写种子占位密码哈希）；MockMvc 测试必须同时带 `X-User-Id` 与 `X-Tenant-Id`（可选 `X-Data-Scope`/`X-Brand-Id`/`X-Store-Ids`）才会被 `UserContextFilter` 写入上下文，否则业务读不到租户；H2 种子显式主键后测试自建数据用 `jdbc` + `ALTER TABLE ... ALTER COLUMN id RESTART WITH n` 维持独立内存库与可预期 ID。
@@ -86,7 +88,7 @@ kubectl apply -k deploy/k8s
 
 1. M3 中间件：MySQL 配置/驱动/双方言种子/`deploy/docker-compose.mysql.yml` 已先写好（`docs/17 §10.1`，待真实 MySQL 实跑）；Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer 代码改造待做（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-3. 自动化测试：10 个服务模块已覆盖（241 例，含券与积分报表）；页面级 HTTP 验收已通过（23 路由/24 模块/25 接口）；可补 Testcontainers 做 MySQL 兼容性验证与真实浏览器 UI 自动化。
+3. 自动化测试：10 个服务模块已覆盖（264 例，含 AI 点餐/营销助手 23 例）；页面级 HTTP 验收已通过（25 路由/26 模块/28 接口）；可补真实大模型在线联调（需 `AI_API_KEY`）、真实浏览器语音验收、Testcontainers 做 MySQL 兼容性验证与 UI 自动化。
 4. 前端：真实浏览器人工点击验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。
 5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、AUTO 标签定时任务多实例分布式锁。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

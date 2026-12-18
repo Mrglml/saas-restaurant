@@ -1,0 +1,23 @@
+import { post } from './request'
+import type {
+  ActivityConfirmReq,
+  ActivityCreateResultVO,
+  ActivityDraftVO,
+  AiChatTurn,
+  OrderAssistantVO
+} from '@/types'
+
+/** AI 智能客服 · 推荐点餐（按门店在售菜单） */
+export function askOrderAssistant(data: { storeId: number; message: string; history?: AiChatTurn[] }) {
+  return post<OrderAssistantVO>('/product/ai/order-assistant', data)
+}
+
+/** 营销活动智能助手：自然语言/语音文本 → 活动草案（不落库） */
+export function draftAiActivity(text: string) {
+  return post<ActivityDraftVO>('/marketing/ai/activity/draft', { text })
+}
+
+/** 营销活动智能助手：确认创建（enable=true 时创建后立即启用） */
+export function confirmAiActivity(data: ActivityConfirmReq) {
+  return post<ActivityCreateResultVO>('/marketing/ai/activity/create', data)
+}
