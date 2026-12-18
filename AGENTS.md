@@ -60,6 +60,7 @@ kubectl apply -k deploy/k8s
 - 前端 `setStoreStock(storeId, productId, stock, skuId?)`：`productId` 是 **query** 参数，body 只有 `{stock}`。
 - `kustomization.yaml` 不加 `commonLabels`（避免改 selector）。
 - 旧轮次重复后台启动任务失败（端口冲突 exit 1）不是故障：以端口监听 + 日志 + 接口实测为准，勿重复启动。
+- 基础模块测试：`saas-system` 测试需覆写 `saas.demo.init-passwords=false`（否则应用启动会改写种子占位密码哈希）；MockMvc 测试必须同时带 `X-User-Id` 与 `X-Tenant-Id`（可选 `X-Data-Scope`/`X-Brand-Id`/`X-Store-Ids`）才会被 `UserContextFilter` 写入上下文，否则业务读不到租户；H2 种子显式主键后测试自建数据用 `jdbc` + `ALTER TABLE ... ALTER COLUMN id RESTART WITH n` 维持独立内存库与可预期 ID。
 - 精准营销执行读 `mem_segment_member` 快照（建/改分群后必须 `POST /api/member/segments/{id}/refresh` 才有成员；`preview` 为规则实时求值）；`CampaignService.execute` 的 `qty>1` 必须走 `couponService.grantQty`（`grantOne` 的 qty 参数不生效，只会发 1 张）。
 - 操作日志请求体脱敏：网关 `OperLogGlobalFilter` 读取请求体后必须用 `ServerHttpRequestDecorator` 回放原字节给下游（`Flux.defer` 每次新 `DataBuffer`），否则下游反序列化为空；二进制/multipart/超大（content-length 或实际 > 8KB）不读原文只记大小；`MockServerHttpRequest.body(String)` 不自动带 Content-Length，测试要断言 `[过大 NB]`/`[二进制请求体 NB]` 时需 `.header("Content-Length", "...")` 或走实际字节兜底。
 - 会员事件发奖：`MemberEventRelayPublisher` 必须在**事务提交后**（`afterCommit`）才调 marketing `rewards/dispatch`——营销会回调会员服务加积分/成长，事务内调用会读不到未提交会员行；新增事件类型须同时加入 `DISPATCH_EVENTS` 并设置 `bizKey`（幂等）。
@@ -83,7 +84,7 @@ kubectl apply -k deploy/k8s
 
 1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-3. 自动化测试剩余覆盖：商品/组织/系统基础模块；必要时 Testcontainers。
+3. 自动化测试：10 个服务模块已覆盖（237 例）；可补 Testcontainers 做 MySQL 兼容性验证与浏览器自动化验收。
 4. 前端：浏览器逐页验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。
 5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、AUTO 标签定时任务多实例分布式锁。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

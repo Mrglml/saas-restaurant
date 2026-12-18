@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（203 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（237 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；剩余模块的自动化测试（商品/组织/系统基础模块）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；压测、浏览器逐页验收与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -208,7 +208,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（203 例，全部通过，无外部中间件依赖）**：
+- **测试用例（237 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -221,6 +221,10 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `MemberRuleServiceTest` | `saas-member` | 10 | 真实 H2 + Flyway + Mock 组织 Feign：DEFAULT < TENANT < BRAND < STORE 生效合并与无配置租户走 DEFAULT；Caffeine 缓存命中/写路径与 `invalidateTenant` 失效；upsert 版本递增 + 每次审计；门店覆盖 OVERRIDE 与 deleteRule RESET 回落；参数校验与多 item 事务原子性（部分非法整批回滚）；读/写访问控制（门店仅本店、品牌仅本品牌、TENANT 仅连锁管理员）；强制下发 TENANT/BRAND/STORE 清理下层覆盖（含 org 不可用 50301）；审计分页租户隔离与分页边界 |
 | `TagAutoServiceTest` | `saas-member` | 8 | 真实 H2 + Flyway（不 Mock）：新建 AUTO 标签立即打标与重复执行幂等（边界值命中）；规则收紧移除失效 AUTO 绑定、放宽重新补绑；手工 MANUAL 绑定不被移除/不重复插入；and/or/not 组合规则；停用/改 MANUAL 只清 AUTO 绑定（重新启用自动补回）；AUTO 规则校验（空/坏 JSON/非对象/缺 op/未知字段/非法操作符/tag 非法操作符/in 非数组 → 40001）；租户刷新跳过存量空规则标签、非法规则计 failed 不阻断其它标签；多租户隔离与全量任务 |
 | `CampaignServiceTest` | `saas-marketing` | 14 | 真实 H2 + Flyway + Mock 会员分群 Feign：精准营销活动创建/改名/分页仅认 `COUPON_DIRECTED`（非精准营销 40001、跨租户 40401、缺 segmentId/condition 40001、缺 couponActivityId 40001、券模板须本租户 COUPON）；圈人预览 `segmentId`/`ruleJson` 透传租户并回填人数，返回 null/空计数归 0，分群不存在 40401 → `{count:0, exists:false}`，BAD_REQUEST 透传、会员异常 50301；执行分批发券写 SENT 明细（批次号 `CMP{活动id}-时间戳`、券 CAMPAIGN 发放、明细指向首张实例、配额累加）；默认 `skipGranted=true` 已持券记 SKIPPED「已持有该券模板的券」且重复执行全跳过不增券；`skipGranted=false` 允许同模板多张；`qty=2` 一次发 2 张（发放日志 `#1/#2`）；配额耗尽/超每人限领/券模板未启用记 FAILED 不阻断其他会员；停用/过期 40908、缺 segmentId/缺 couponActivityId/券模板类型错误 40001、不存在 40401；分群拉取异常 50301/40401 不落数据；空分群全 0；分群满 100 人翻页共 103 人全部发券；执行明细分页倒序/状态筛选/size 收敛/租户隔离 |
+| `OrgDataScopeApiTest` | `saas-org` | 9 | 真实 H2 + Flyway + MockMvc：ALL/BRAND/STORE/CUSTOM 数据范围收敛品牌与门店列表、BRAND 缺 brandId 返回空、STORE 仅分配门店、CUSTOM 多门店与空集合；门店详情跨租户/不存在 404、越权 403；brandId 精确 + keyword 匹配名称/编码；内部接口 `/internal/org/stores/{id}` 返回实体、缺失 404、列表支持 ids/brandId/全量且按 id 升序；缺网关头 401/40101 |
+| `SystemAuthApiTest` | `saas-system` | 11 | 真实 H2 + Flyway + MockMvc（`saas.demo.init-passwords=false`）：登录鉴权聚合（租户+账号+角色：CHAIN_ADMIN→ALL、BRAND_ADMIN→BRAND+brandId、STORE_MANAGER→storeIds）；多角色取最高数据范围（STORE+CUSTOM→CUSTOM、再加 BRAND→BRAND 带品牌）、停用角色忽略、无角色默认 STORE、门店归属汇总；租户停用/不存在 40101、账号不存在/跨租户 40101、账号停用返回 status=0；resolveTenantId 去空格/停用仍解析/空归 0；touchLoginSuccess 只更新目标账号；用户分页租户隔离/倒序/关键字/尺寸收敛；配置取值租户优先于平台默认、缺失 40401；角色列表租户隔离、菜单只返回启用且按 parentId/sort 排序；用户接口不下发密码哈希；内部鉴权/租户解析/登录成功回写协议 |
+| `ProductServiceTest` | `saas-product` | 7 | 真实 H2 + Flyway + Mock OrgFeignClient：分类树多级嵌套与排序、增改校验（空名/父不存在/跨租户/父为自己/缺失 404）、删除拦截子分类与在售商品；商品创建权限（仅 ALL/BRAND）、名称/价格/两位小数/分类归属/会员折扣标记校验、SKU 校验失败整单回滚、默认字段（单位/规格/加入会员折扣/createdBy）与 SKU 排序；更新与上下架（门店自建不可改、状态 0/1、跨租户 404）；分页默认只查 CHAIN、source 校验、关键字/分类/状态筛选、门店自建按数据范围收口；连锁商品下发（去重/幂等跳过/门店不存在与越权进失败明细/门店自建与停售与空参与超 500 拦截/新建行默认字段）；SKU 生命周期（重名/默认值/排序/更新重名/跨商品 404）；批量查价（门店覆盖价优先、SKU 最低有效价/指定 SKU/停售 SKU、商品停售/门店下架/未铺货/库存不足/跨租户原因、会员折扣标记、qty 边界与非法参数） |
+| `StoreProductServiceTest` | `saas-product` | 7 | 真实 H2 + Flyway + Mock OrgFeignClient：门店商品列表字段与生效价来源（OVERRIDE/SUGGEST）、关键字/分类/状态筛选、上下架后缓存失效、数据范围与门店不存在；门店改价（override=true 覆盖生效价、false 保留售价但不参与计算、负价/空值/三位小数/未铺货/跨品牌）；门店上下架校验与自建商品（STORE 来源、自动铺货、默认售价、SKU 生效最低价、越权与校验失败回滚）；库存查询/设置（默认 SKU 0、负数/空值校验、未铺货 404）；库存预扣（扣减、任一不足整体回滚、未铺货失败项、参数校验、跨租户扣不到、缓存失效）；回补与核销（部分失败明细、回补累加、核销不动库存但校验参数）；组织服务查询异常归一（租户不符/Feign 404→40401、5xx/未知异常→50301、ALL/BRAND/STORE 访问校验、批量门店按租户过滤） |
 | `MemberEventEntryTest` | `saas-member` | 14 | 真实 H2 + Flyway + Mock 组织/营销 Feign：开卡入口新手机号建会员并派发 `OPEN_CARD`（`CARD-{id}`，含品牌归属）；已存在会员开卡幂等返回并重发同一 bizKey（营销去重）、等级取当前等级；营销中继 dispatch 抛异常不影响开卡落库；入会入口带邀请码（去空格）绑定 `inviter_id` + 写 `mem_invite`，派发 `JOIN_MEMBER`（`JOIN-{id}`）与 `INVITE_REGISTER`（发给邀请人、`INVITE-{inviteeId}`、取邀请人等级）；不带邀请码仅发 `JOIN_MEMBER`；非法邀请码 40001 无副作用、自己邀请码 40001、已注册会员补入会仅绑定/仅发一次邀请奖励且重复入会不改绑；默认创建 `REGISTER`（`REG-{id}`）重复手机号 40001；`scene=open_card` 仅发开卡事件、`scene=JOIN_MEMBER` 绑定邀请人；未知 scene 40001、跨租户门店 40401；内部 register 支持 eventType 且重复手机号幂等；bizKey 规则 |
 | `GroupBuyServiceTest` | `saas-trade` | 12 | 真实 H2 + Flyway + Mock 全部 Feign：开团落库（团 OPEN/joined=1 + 订单 GROUP_BUY + 明细 + 活动优惠 + 团长记录 + 建支付单）；活动类型/未启用/未开始/商品不在范围/超限购/快照不存在/营销异常校验；每人限购按非 CLOSED 订单累计与关闭释放；库存不足 40901 无副作用；建支付单失败回补库存不落库；无门店与活动 STORE 范围补全门店；参团名额条件更新（第 3 人置 SUCCESS）、重复参团 40904、满员/过期/FAILED 40910、过期团置 EXPIRED；参团库存/支付失败补偿（成员与 joined 不变）；团详情查询降级与跨租户 40401；过期任务只处理超时 OPEN 团 |
 | `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
@@ -233,9 +237,9 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `RewardServiceTest` | `saas-marketing` | 14 | 真实 H2 + Flyway + Mock 会员/组织 Feign：dispatch 必填 40001、memberId 空/0 未处理；REGISTER 按 rewards 顺序发券(qty)/积分/成长并写 SUCCESS 记录与 bizNo 序号、券发放日志 `-A{id}-1#n`；同 bizKey 重放幂等；默认 oncePerMember 每人一次（新 bizKey 跳过、其他会员可发）、关闭后不同 bizKey 可重复；ORDER_REWARD 按实付向下取整发积分/成长、重放 orderRewardApplied=true 不重发；FULL_AMOUNT 门槛与空金额、FULL_TIMES 累计次数；部分失败保留已发券落 FAILED、retry 补发且券幂等跳过；SUCCESS 重试不重发、跨租户/不存在 40401；数据范围（门店反查品牌命中 TENANT+BRAND、组织异常降级仅 TENANT、跨租户活动不触发）；DRAFT/过期活动不派发；OPEN_CARD/JOIN_MEMBER 事件映射；奖励记录分页租户隔离/会员/活动/状态筛选 |
 
 - **运行方式**：
-  - 全量：`mvn test`（约 95s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
-  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test` / `mvn -pl saas-auth -am test` / `mvn -pl saas-gateway -am test` / `mvn -pl saas-infra -am test`。
-  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test` / `saas_marketing_coupon_test` / `saas_marketing_reward_test` / `saas_member_event_entry_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
+  - 全量：`mvn test`（约 110s，各 Spring 测试类使用独立内存库；报告在各模块 `target/surefire-reports/`）。
+  - 单模块：`mvn -pl saas-marketing -am test` / `mvn -pl saas-trade -am test` / `mvn -pl saas-pay -am test` / `mvn -pl saas-member -am test` / `mvn -pl saas-auth -am test` / `mvn -pl saas-gateway -am test` / `mvn -pl saas-infra -am test` / `mvn -pl saas-org -am test` / `mvn -pl saas-system -am test` / `mvn -pl saas-product -am test`。
+  - 测试使用独立内存库（`saas_trade_stats_test` / `saas_trade_order_test` / `saas_trade_groupbuy_test` / `saas_trade_seckill_test` / `saas_pay_test` / `saas_member_rule_test` / `saas_member_tag_auto_test` / `saas_trade_redeem_test` / `saas_infra_audit_test` / `saas_marketing_coupon_test` / `saas_marketing_reward_test` / `saas_marketing_campaign_test` / `saas_member_event_entry_test` / `saas_org_test` / `saas_system_test` / `saas_product_service_test` / `saas_product_store_test`），不影响本地运行中的 H2 数据；`saas.trade.close-expired-enabled=false` 关闭定时任务。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时触发两个任务：后端 `mvn -B test`（Temurin JDK 8 + Maven 缓存，上传 surefire 报告）；前端 `npm ci && npm run build`（Node 20，含 `vue-tsc` 类型检查）。
 
 ## 约定（详见 `docs/12-工程约束清单.md`）
