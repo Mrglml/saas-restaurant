@@ -108,7 +108,7 @@ public class CampaignService {
         JsonNode rule = activityService.parse(a.getRuleJson());
         Long couponActivityId = rule.path("couponActivityId").asLong(0);
         if (couponActivityId <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "缺少 couponActivityId");
-        int qty = rule.path("qty").asInt(1);
+        int qty = Math.max(rule.path("qty").asInt(1), 1);
         boolean skipGranted = !rule.has("skipGranted") || rule.get("skipGranted").asBoolean(true);
         Long segmentId = rule.hasNonNull("segmentId") ? rule.get("segmentId").asLong() : null;
         if (segmentId == null) {
@@ -145,16 +145,39 @@ public class CampaignService {
                     continue;
                 }
                 try {
-                    MarketingApiDtos.GrantResp g = couponService.grantOne(tenantId, couponActivityId, memberId,
-                            "CAMPAIGN", batchNo, ctx.getUserId(), qty);
-                    if (Boolean.TRUE.equals(g.getSkipped())) {
-                        join.setStatus("SKIPPED");
-                        join.setReason("已发放（幂等跳过）");
-                        vo.setSkipped(vo.getSkipped() + 1);
+                    if (qty <= 1) {
+                        MarketingApiDtos.GrantResp g = couponService.grantOne(tenantId, couponActivityId, memberId,
+                                "CAMPAIGN", batchNo, ctx.getUserId(), 1);
+                        if (Boolean.TRUE.equals(g.getSkipped())) {
+                            join.setStatus("SKIPPED");
+                            join.setReason("已发放（幂等跳过）");
+                            vo.setSkipped(vo.getSkipped() + 1);
+                        } else {
+                            join.setStatus("SENT");
+                            join.setCouponInstanceId(g.getInstanceId() == null ? 0L : g.getInstanceId());
+                            vo.setSent(vo.getSent() + 1);
+                        }
                     } else {
-                        join.setStatus("SENT");
-                        join.setCouponInstanceId(g.getInstanceId() == null ? 0L : g.getInstanceId());
-                        vo.setSent(vo.getSent() + 1);
+                        // 一次发放多张：grantQty 逐张发（bizNo 追加 #1/#2...），明细记录首张实例 ID
+                        List<MarketingApiDtos.GrantResp> grants = couponService.grantQty(tenantId, couponActivityId,
+                                memberId, "CAMPAIGN", batchNo, ctx.getUserId(), qty);
+                        boolean anySent = false;
+                        Long firstInstanceId = 0L;
+                        for (MarketingApiDtos.GrantResp g : grants) {
+                            if (!Boolean.TRUE.equals(g.getSkipped())) {
+                                anySent = true;
+                                if (firstInstanceId == 0L && g.getInstanceId() != null) firstInstanceId = g.getInstanceId();
+                            }
+                        }
+                        if (!anySent) {
+                            join.setStatus("SKIPPED");
+                            join.setReason("已发放（幂等跳过）");
+                            vo.setSkipped(vo.getSkipped() + 1);
+                        } else {
+                            join.setStatus("SENT");
+                            join.setCouponInstanceId(firstInstanceId);
+                            vo.setSent(vo.getSent() + 1);
+                        }
                     }
                 } catch (BizException e) {
                     join.setStatus("FAILED");
