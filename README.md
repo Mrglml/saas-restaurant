@@ -65,6 +65,7 @@ java -jar saas-gateway/target/saas-gateway-2.0.0-SNAPSHOT.jar   # 8100
 - 每个服务默认用 **H2 内存库（MODE=MySQL）+ Flyway**，启动时自动建表；演示密码占位符由 `DemoPasswordInitializer` 首次启动写成 BCrypt。
 - 演示账号（租户 `weiduoduo` / `xiaochen`）：`chain_admin`（连锁管理员）、`brand_admin`（品牌管理员）、`store_mgr_101` / `store_mgr_102`（门店店长）、`boss`（单店老板）；密码统一为演示口令 `123456`。
 - 打开 Nacos 注册：启动参数加 `--NACOS_ENABLED=true --NACOS_ADDR=127.0.0.1:8848`；JWT 密钥用环境变量 `JWT_SECRET` 覆盖（至少 32 字节）。
+- **环境解耦（云服务器/MySQL 就绪前已写好配置）**：8 个有库服务数据源已全部环境变量化——不设时仍用 H2（本地/测试行为不变），部署时设 `DB_DRIVER=com.mysql.cj.jdbc.Driver`、`DB_URL=jdbc:mysql://<host>:3306/<db>?...`、`DB_USERNAME`、`DB_PASSWORD` 即切 MySQL（MySQL 驱动 `com.mysql:mysql-connector-j` 已加入 8 服务 runtime）；Flyway 结构脚本 `db/migration` 通用、演示种子按数据库方言放在 `db/seed/h2` 与 `db/seed/mysql`（`locations=classpath:db/migration,classpath:db/seed/{vendor}`，生产用 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过种子）；网关 CORS 可用 `CORS_ALLOWED_ORIGINS` 覆盖（逗号分隔，生产勿用 `*`）；日志级别用 Spring 原生 `LOGGING_LEVEL_COM_RESTAURANT_SAAS=INFO` 覆盖（无需改 yml）；另提供 `deploy/docker-compose.mysql.yml` 覆盖文件（mysql:8 + 8 服务 MySQL 数据源）、`deploy/.env.example`、根/前端 `.dockerignore`。注：本机无 Docker/MySQL，MySQL 侧仅做脚本静态审计与 H2 回归，未真实连库实测。
 - 经网关访问：`http://localhost:8100/api/...`，除 `/api/auth/login` 外都需 `Authorization: Bearer <token>`。
 - 启动前端（需先启动后端 10 个服务，Vite 代理 `/api` → `http://localhost:8100`）：
 
@@ -88,6 +89,7 @@ docker compose -f deploy/docker-compose.yml up -d --build      # 启动 10 服�
 
   相关文件：`deploy/Dockerfile`（通用 `eclipse-temurin:8-jre` 服务镜像）、`frontend/admin/Dockerfile`（Node 构建 → Nginx 托管）、`deploy/nginx/admin.conf`（静态托管 + `/api` 反代到 `saas-gateway:8100` + SPA history fallback）。
   说明：编写本机未安装 Docker，编排文件未在本机实测；compose 仍是演示配置（H2 内存库、无 Nacos/Redis/MQ），生产中间件替换见 M3 规划。
+  部署前配置：`cp deploy/.env.example deploy/.env` 后改 `JWT_SECRET`（≥32 字节随机）/`CORS_ALLOWED_ORIGINS`/`LOG_LEVEL`；compose 读取同目录 `.env` 并注入。切 MySQL 演示用 `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.mysql.yml up -d --build`（mysql:8 容器 + 8 服务 `DB_URL`，`createDatabaseIfNotExist=true` 自动建库，仅演示口径；生产用 RDS+最小权限账号并设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 不跑种子）。
 - **健康检查（Actuator）**：`saas-framework` 与 `saas-gateway` 均已引入 `spring-boot-starter-actuator`，全部 10 个服务暴露 `GET /actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness`（`show-details: never`；网关只路由 `/api/**`，`/actuator/**` 不对外暴露）。实测 10 个服务三端点均返回 `200`, `{"status":"UP"}`，供 K8s 探针/负载均衡健康检查使用。
 - **K8s 部署清单（`deploy/k8s/`）**：与 `docs/10-工程规范与部署.md` §5 对齐，共 46 个 YAML：
   - `namespace.yaml`（命名空间 `saas`）、`configmaps/common-config.yaml`（`NACOS_ENABLED=false` + `SAAS_*_URL=http://saas-xxx:端口`）、`configmaps/secret.yaml`（`JWT_SECRET` 占位模板，生产用 KMS/SealedSecret）；

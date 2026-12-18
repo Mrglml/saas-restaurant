@@ -5,13 +5,15 @@ spring:
   application:
     name: saas-trade
   datasource:
-    driver-class-name: org.h2.Driver
-    url: jdbc:h2:mem:saas_trade;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    username: sa
-    password:
+    # 默认本地/测试用 H2；部署时通过环境变量切 MySQL（DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD）
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+    url: ${DB_URL:jdbc:h2:mem:saas_trade;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # {vendor} 由 Flyway 解析为 h2/mysql：db/migration 为结构，db/seed/<vendor> 为演示种子；生产可设 SPRING_FLYWAY_LOCATIONS=classpath:db/migration 跳过种子
+    locations: "classpath:db/migration,classpath:db/seed/{vendor}"
     encoding: UTF-8
   cloud:
     nacos:

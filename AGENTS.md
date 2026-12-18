@@ -60,6 +60,8 @@ kubectl apply -k deploy/k8s
 - 前端 `setStoreStock(storeId, productId, stock, skuId?)`：`productId` 是 **query** 参数，body 只有 `{stock}`。
 - `kustomization.yaml` 不加 `commonLabels`（避免改 selector）。
 - 旧轮次重复后台启动任务失败（端口冲突 exit 1）不是故障：以端口监听 + 日志 + 接口实测为准，勿重复启动。
+- 环境变量化数据源：8 个有库服务默认 H2 靠 `${DB_URL:jdbc:h2:mem:...}`，部署切 MySQL 需同时设 `DB_DRIVER=com.mysql.cj.jdbc.Driver`；Flyway 种子在 `db/seed/{vendor}`（`locations` 必须带 `{vendor}` 占位，生产设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过）；MySQL 驱动坐标用 `com.mysql:mysql-connector-j`（Boot 2.7.18 BOM 不管理旧 `mysql:mysql-connector-java`）。
+- 测试用 `spring.datasource.url` 覆盖 `DB_URL` 默认值时，`db/seed/h2` 仍按 H2 vendor 加载；新增 V2+ 种子须同时维护 h2（可用 `ALTER COLUMN ... RESTART WITH`）与 mysql（用 `AUTO_INCREMENT = n`）两份，禁止在 `db/migration` 写 H2/RESTART 语句。
 - 基础模块测试：`saas-system` 测试需覆写 `saas.demo.init-passwords=false`（否则应用启动会改写种子占位密码哈希）；MockMvc 测试必须同时带 `X-User-Id` 与 `X-Tenant-Id`（可选 `X-Data-Scope`/`X-Brand-Id`/`X-Store-Ids`）才会被 `UserContextFilter` 写入上下文，否则业务读不到租户；H2 种子显式主键后测试自建数据用 `jdbc` + `ALTER TABLE ... ALTER COLUMN id RESTART WITH n` 维持独立内存库与可预期 ID。
 - 精准营销执行读 `mem_segment_member` 快照（建/改分群后必须 `POST /api/member/segments/{id}/refresh` 才有成员；`preview` 为规则实时求值）；`CampaignService.execute` 的 `qty>1` 必须走 `couponService.grantQty`（`grantOne` 的 qty 参数不生效，只会发 1 张）。
 - 操作日志请求体脱敏：网关 `OperLogGlobalFilter` 读取请求体后必须用 `ServerHttpRequestDecorator` 回放原字节给下游（`Flux.defer` 每次新 `DataBuffer`），否则下游反序列化为空；二进制/multipart/超大（content-length 或实际 > 8KB）不读原文只记大小；`MockServerHttpRequest.body(String)` 不自动带 Content-Length，测试要断言 `[过大 NB]`/`[二进制请求体 NB]` 时需 `.header("Content-Length", "...")` 或走实际字节兜底。
@@ -82,7 +84,7 @@ kubectl apply -k deploy/k8s
 
 ## 6. 当前待办（截至 2026-12-18）
 
-1. M3 中间件：MySQL 8 + Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer（步骤见 `docs/17 §10`）。
+1. M3 中间件：MySQL 配置/驱动/双方言种子/`deploy/docker-compose.mysql.yml` 已先写好（`docs/17 §10.1`，待真实 MySQL 实跑）；Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer 代码改造待做（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
 3. 自动化测试：10 个服务模块已覆盖（241 例，含券与积分报表）；页面级 HTTP 验收已通过（23 路由/24 模块/25 接口）；可补 Testcontainers 做 MySQL 兼容性验证与真实浏览器 UI 自动化。
 4. 前端：真实浏览器人工点击验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。

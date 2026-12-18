@@ -1,0 +1,104 @@
+# MySQL 8 覆盖文件（演示 / 预发）：为 8 个有库服务注入 MySQL 数据源并先起 mysql 容器
+# 用法：docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.mysql.yml up -d --build
+# 说明：
+#  - 生产请改用托管 MySQL / 云 RDS + 最小权限账号，并把 SPRING_FLYWAY_LOCATIONS 设为 classpath:db/migration（不跑演示种子）
+#  - 本文件与 MySQL 驱动的真实连通性需在具备 Docker 的环境验证（本机当前无 Docker）
+name: saas-restaurant
+
+x-mysql-common: &mysql-common
+  DB_DRIVER: com.mysql.cj.jdbc.Driver
+  DB_USERNAME: root
+  DB_PASSWORD: "${MYSQL_ROOT_PASSWORD:-saas-demo-pass}"
+  SPRING_FLYWAY_LOCATIONS: "classpath:db/migration,classpath:db/seed/{vendor}"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: saas-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-saas-demo-pass}"
+      TZ: Asia/Shanghai
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+08:00"]
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-psaas-demo-pass"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks:
+      - saas-net
+
+  saas-system:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_system?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-infra:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_infra?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-org:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_org?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-member:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-product:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-marketing:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-trade:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  saas-pay:
+    environment:
+      <<: *mysql-common
+      DB_URL: "jdbc:mysql://mysql:3306/saas_pay?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
+
+networks:
+  saas-net:
+    driver: bridge
