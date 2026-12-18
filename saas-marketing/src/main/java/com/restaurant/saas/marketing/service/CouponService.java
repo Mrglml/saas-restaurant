@@ -108,13 +108,19 @@ public class CouponService {
 
     public PageResult<MktCouponInstance> pageInstances(UserContext ctx, long pageNum, long pageSize,
                                                        Long memberId, Long activityId, String status) {
+        return pageInstancesByTenant(ctx.getTenantId(), pageNum, pageSize, memberId, activityId, status);
+    }
+
+    /** 按租户分页查询券实例（内部只读：无 UserContext 场景，如 AI 客服查会员券）。 */
+    public PageResult<MktCouponInstance> pageInstancesByTenant(Long tenantId, long pageNum, long pageSize,
+                                                               Long memberId, Long activityId, String status) {
         long size = Math.min(Math.max(pageSize, 1), 100);
         LambdaQueryWrapper<MktCouponInstance> qw = new LambdaQueryWrapper<MktCouponInstance>()
-                .eq(MktCouponInstance::getTenantId, ctx.getTenantId())
+                .eq(MktCouponInstance::getTenantId, tenantId)
                 .orderByDesc(MktCouponInstance::getId);
         if (memberId != null) qw.eq(MktCouponInstance::getMemberId, memberId);
         if (activityId != null) qw.eq(MktCouponInstance::getActivityId, activityId);
-        if (StringUtils.hasText(status)) qw.eq(MktCouponInstance::getStatus, status);
+        if (StringUtils.hasText(status)) qw.eq(MktCouponInstance::getStatus, status.trim().toUpperCase());
         Page<MktCouponInstance> page = instanceMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());
     }

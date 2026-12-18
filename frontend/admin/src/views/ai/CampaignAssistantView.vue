@@ -18,6 +18,7 @@
         <div class="ai-head-right">
           <el-button :type="mode === 'draft' ? 'primary' : 'default'" @click="switchMode('draft')">一句话建活动</el-button>
           <el-button :type="mode === 'agent' ? 'primary' : 'default'" @click="switchMode('agent')">Agent 多步执行</el-button>
+          <el-button v-if="mode === 'agent'" @click="openHistory">历史记录</el-button>
           <el-button @click="resetChat">清空对话</el-button>
         </div>
       </div>
@@ -218,6 +219,54 @@
         </div>
       </div>
     </div>
+
+    <!-- Agent 执行记录抽屉（落库 ai_agent_run） -->
+    <el-drawer v-model="historyVisible" title="营销 Agent 执行记录" size="620px">
+      <div v-loading="historyLoading" class="history-wrap">
+        <div v-if="!historyList.length" class="muted history-empty">暂无执行记录</div>
+        <div v-for="h in historyList" :key="h.id" class="history-card">
+          <div class="history-head">
+            <el-tag size="small" :type="h.success ? 'success' : 'warning'" effect="dark">
+              {{ h.success ? '已完成' : '未完成' }}
+            </el-tag>
+            <el-tag size="small" effect="plain">{{ h.sourceLabel }}</el-tag>
+            <span class="muted">{{ h.stepCount }} 步 · {{ h.totalElapsedMs }}ms · #{{ h.id }}</span>
+            <el-button link type="primary" size="small" @click="toggleHistoryDetail(h)">查看轨迹</el-button>
+          </div>
+          <div class="history-goal">{{ h.goal }}</div>
+          <div class="history-reply muted">{{ h.reply }}</div>
+          <div v-if="historyDetail[h.id]" class="history-steps">
+            <div v-for="s in historyDetail[h.id].steps" :key="s.index" class="step-row">
+              <div class="step-head">
+                <span class="step-idx">{{ s.index }}</span>
+                <template v-if="s.tool">
+                  <el-tag size="small" :type="s.ok ? 'success' : 'danger'" effect="plain">{{ s.ok ? '成功' : '失败' }}</el-tag>
+                  <span class="step-tool">{{ s.tool }}</span>
+                  <span class="muted">{{ s.elapsedMs }}ms</span>
+                </template>
+                <template v-else>
+                  <el-tag size="small" type="info" effect="plain">规划</el-tag>
+                </template>
+              </div>
+              <div v-if="s.thought" class="step-thought">{{ s.thought }}</div>
+              <template v-if="s.tool">
+                <div class="step-line">
+                  <span class="muted step-label">参数</span>
+                  <code class="step-code">{{ compactJson(s.args) }}</code>
+                </div>
+                <div class="step-line">
+                  <span class="muted step-label">结果</span>
+                  <span class="step-result">{{ s.result }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+        <div v-if="historyTotal > historyList.length" class="history-more">
+          <el-button size="small" :loading="historyLoading" @click="loadHistory(historyPage + 1)">加载更多</el-button>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -225,9 +274,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmAiActivity, draftAiActivity, runMarketingAgent } from '@/api/ai'
+import {
+  confirmAiActivity,
+  draftAiActivity,
+  getAgentRunDetail,
+  listAgentRuns,
+  runMarketingAgent
+} from '@/api/ai'
 import { errMsg } from '@/api/request'
-import type { ActivityCreateResultVO, ActivityDraftVO, AgentRunVO } from '@/types'
+import type { ActivityCreateResultVO, ActivityDraftVO, AgentRunHistoryVO, AgentRunVO } from '@/types'
 
 type Mode = 'draft' | 'agent'
 
@@ -466,6 +521,49 @@ function toggleVoice() {
     recognition.start()
   } catch {
     ElMessage.warning('语音识别启动失败，请稍后重试或手动输入')
+  }
+}
+
+// ===== 执行记录（ai_agent_run 落库） =====
+const historyVisible = ref(false)
+const historyLoading = ref(false)
+const historyList = ref<AgentRunHistoryVO[]>([])
+const historyTotal = ref(0)
+const historyPage = ref(1)
+const historyDetail = ref<Record<number, AgentRunHistoryVO>>({})
+
+function openHistory() {
+  historyVisible.value = true
+  loadHistory(1)
+}
+
+async function loadHistory(page: number) {
+  if (historyLoading.value) return
+  historyLoading.value = true
+  try {
+    const res = await listAgentRuns({ pageNum: page, pageSize: 10 })
+    historyTotal.value = res.total
+    historyPage.value = page
+    historyList.value = page <= 1 ? res.list : [...historyList.value, ...res.list]
+  } catch (e) {
+    ElMessage.error('加载执行记录失败：' + errMsg(e))
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function toggleHistoryDetail(h: AgentRunHistoryVO) {
+  if (historyDetail.value[h.id]) {
+    const next = { ...historyDetail.value }
+    delete next[h.id]
+    historyDetail.value = next
+    return
+  }
+  try {
+    const d = await getAgentRunDetail(h.id)
+    historyDetail.value = { ...historyDetail.value, [h.id]: d }
+  } catch (e) {
+    ElMessage.error('加载轨迹失败：' + errMsg(e))
   }
 }
 
@@ -787,5 +885,53 @@ onBeforeUnmount(() => {
 }
 .recording-tip.muted {
   color: var(--app-text-muted);
+}
+
+/* ===== 历史记录抽屉 ===== */
+.history-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 120px;
+}
+.history-empty {
+  padding: 24px 0;
+  text-align: center;
+}
+.history-card {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.history-goal {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--app-text);
+  word-break: break-word;
+}
+.history-reply {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.history-steps {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px dashed var(--app-border);
+  border-radius: 6px;
+  background: var(--app-info-bg);
+}
+.history-more {
+  text-align: center;
+  padding: 6px 0;
 }
 </style>

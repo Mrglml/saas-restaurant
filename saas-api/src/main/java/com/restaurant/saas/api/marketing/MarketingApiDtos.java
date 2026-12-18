@@ -248,4 +248,29 @@ public class MarketingApiDtos {
         private List<ItemSnap> items = new ArrayList<>();
         private List<SkuSnap> skus = new ArrayList<>();
     }
+
+    /** 会员券查询（AI 客服只读工具用，内部接口 /internal/marketing/members/{memberId}/coupons）。 */
+    @Data
+    public static class MemberCouponBrief {
+        private Long instanceId;
+        private Long activityId;
+        private String name;
+        private String couponType;
+        private BigDecimal thresholdAmount;
+        private BigDecimal discountAmount;
+        private BigDecimal discountRate;
+        private String scopeType;
+        private Long scopeId;
+        private String status;
+        private LocalDateTime validFrom;
+        private LocalDateTime validTo;
+    }
+
+    @Data
+    public static class MemberCouponsResp {
+        private Long memberId;
+        private long total;
+        private long usable;
+        private List<MemberCouponBrief> coupons = new ArrayList<>();
+    }
 }

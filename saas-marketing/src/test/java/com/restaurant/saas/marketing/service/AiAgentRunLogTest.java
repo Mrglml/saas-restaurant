@@ -1,0 +1,229 @@
+package com.restaurant.saas.marketing.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.restaurant.saas.api.member.MemberFeignClient;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.framework.ai.LlmClient;
+import com.restaurant.saas.framework.ai.LlmException;
+import com.restaurant.saas.marketing.dto.AiDtos;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 营销 Agent 执行记录落库（ai_agent_run）与历史接口测试：
+ * 规则规划落库 + 列表/详情接口、LLM 工具循环落库、LLM 失败降级落库、详情不存在/未登录、轨迹字段完整性。
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:saas_marketing_agent_log_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "saas.coupon.expire-interval-ms=3600000",
+        "logging.level.root=WARN"
+})
+@AutoConfigureMockMvc
+@MockitoSettings(strictness = Strictness.LENIENT)
+class AiAgentRunLogTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    @Autowired
+    private AiMarketingAgentService agentService;
+    @Autowired
+    private AiAgentRunService runLogService;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private MockMvc mockMvc;
+    @MockBean
+    private LlmClient llmClient;
+    @MockBean
+    private MemberFeignClient memberFeignClient;
+
+    @BeforeEach
+    void setUp() {
+        doReturn(false).when(llmClient).isLlmAvailable();
+        doReturn("deepseek-chat").when(llmClient).modelName();
+    }
+
+    private UserContext ctx() {
+        UserContext c = new UserContext();
+        c.setTenantId(1L);
+        c.setUserId(9001L);
+        c.setDataScope("ALL");
+        return c;
+    }
+
+    private AiDtos.AgentRunVO run(String goal) {
+        AiDtos.AgentRunReq req = new AiDtos.AgentRunReq();
+        req.setGoal(goal);
+        return agentService.run(ctx(), req);
+    }
+
+    @Test
+    @DisplayName("规则规划执行后落库 ai_agent_run：记录目标/来源/成功/步数/耗时/活动与轨迹 JSON，可查列表与详情")
+    void ruleRunPersistedAndQueried() throws Exception {
+        AiDtos.AgentRunVO vo = run("创建一个满100减20的活动并启用，明天开始，持续7天");
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(vo.getRunId()).isNotNull();
+        assertThat(vo.getSteps()).hasSizeGreaterThanOrEqualTo(5);
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
+        assertThat(row.get("TENANT_ID")).isEqualTo(1L);
+        assertThat(row.get("AGENT_TYPE")).isEqualTo("MARKETING");
+        assertThat(((Number) row.get("USER_ID")).longValue()).isEqualTo(9001L);
+        assertThat(row.get("GOAL")).isEqualTo("创建一个满100减20的活动并启用，明天开始，持续7天");
+        assertThat(row.get("SOURCE")).isEqualTo("AGENT_RULE");
+        assertThat(((Number) row.get("SUCCESS")).intValue()).isEqualTo(1);
+        assertThat(((Number) row.get("STEP_COUNT")).intValue()).isEqualTo(vo.getSteps().size());
+        assertThat(((Number) row.get("TOTAL_ELAPSED_MS")).longValue()).isGreaterThanOrEqualTo(0);
+        assertThat(row.get("ACTIVITY_IDS")).isNotNull();
+        assertThat(String.valueOf(row.get("ACTIVITY_IDS"))).contains(String.valueOf(vo.getActivityIds().get(0)));
+        String stepsJson = String.valueOf(row.get("STEPS_JSON"));
+        assertThat(stepsJson).contains("validate_activity_rule").contains("create_activity").contains("enable_activity");
+        assertThat(String.valueOf(row.get("REPLY"))).contains("已完成");
+
+        // 列表接口：只返回摘要（不含 steps）
+        mockMvc.perform(get("/api/marketing/ai/agent/runs")
+                        .param("pageNum", "1").param("pageSize", "10")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.total").isNumber())
+                .andExpect(jsonPath("$.data.list[0].id").value(vo.getRunId()))
+                .andExpect(jsonPath("$.data.list[0].goal").value("创建一个满100减20的活动并启用，明天开始，持续7天"))
+                .andExpect(jsonPath("$.data.list[0].source").value("AGENT_RULE"))
+                .andExpect(jsonPath("$.data.list[0].success").value(true))
+                .andExpect(jsonPath("$.data.list[0].stepCount").value(vo.getSteps().size()))
+                .andExpect(jsonPath("$.data.list[0].steps").isEmpty());
+
+        // 详情接口：返回完整轨迹
+        mockMvc.perform(get("/api/marketing/ai/agent/runs/" + vo.getRunId())
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(vo.getRunId()))
+                .andExpect(jsonPath("$.data.steps.length()").value(vo.getSteps().size()))
+                .andExpect(jsonPath("$.data.steps[1].tool").value("validate_activity_rule"))
+                .andExpect(jsonPath("$.data.steps[1].ok").value(true));
+
+        // 租户隔离：其他租户查不到
+        AiDtos.AgentRunHistoryVO another = new AiDtos.AgentRunHistoryVO();
+        UserContext other = ctx();
+        other.setTenantId(2L);
+        BizException notFound = catchThrowableOfType(() -> runLogService.detail(other, vo.getRunId()), BizException.class);
+        assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(runLogService.page(other, 1, 10).getTotal()).isZero();
+        assertThat(another).isNotNull();
+
+        // 未登录 401
+        mockMvc.perform(get("/api/marketing/ai/agent/runs"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    @DisplayName("LLM 工具循环执行成功落库：source=AGENT_LLM，轨迹含模型思考与 create_activity 工具，活动落库")
+    void llmRunPersisted() throws Exception {
+        doReturn(true).when(llmClient).isLlmAvailable();
+        String start = LocalDateTime.now().minusHours(1).format(DT);
+        String end = LocalDateTime.now().plusDays(7).format(DT);
+        String args = "{\"name\":\"AI大模型满减\",\"activityType\":\"ORDER_FULL_REDUCE\","
+                + "\"ruleJson\":{\"thresholdAmount\":100,\"reduceAmount\":20},"
+                + "\"startTime\":\"" + start + "\",\"endTime\":\"" + end + "\"}";
+        doReturn(new LlmClient.ChatResult("先创建满100减20活动", Collections.singletonList(
+                new LlmClient.ToolCall("call_m1", "create_activity", args))))
+                .doReturn(new LlmClient.ChatResult("已创建活动「AI大模型满减」（草稿），可到活动页启用。", Collections.emptyList()))
+                .when(llmClient).chatWithTools(anyString(), any(ArrayNode.class), any(ArrayNode.class));
+
+        AiDtos.AgentRunVO vo = run("帮我建一个满100减20的活动");
+        assertThat(vo.getSource()).isEqualTo("AGENT_LLM");
+        assertThat(vo.getSourceLabel()).contains("大模型工具调用").contains("deepseek-chat");
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(vo.getRunId()).isNotNull();
+        assertThat(vo.getActivityIds()).hasSize(1);
+        assertThat(vo.getSteps()).hasSize(2);
+        assertThat(vo.getSteps().get(0).getThought()).contains("先创建满100减20活动");
+        assertThat(vo.getSteps().get(1).getTool()).isEqualTo("create_activity");
+        assertThat(vo.getSteps().get(1).getOk()).isTrue();
+        assertThat(vo.getReply()).contains("AI大模型满减");
+
+        // 活动确实创建
+        Map<String, Object> act = jdbc.queryForMap("SELECT * FROM mkt_activity WHERE id = ?", vo.getActivityIds().get(0));
+        assertThat(act.get("ACTIVITY_TYPE")).isEqualTo("ORDER_FULL_REDUCE");
+        assertThat(act.get("STATUS")).isEqualTo("DRAFT");
+        assertThat(act.get("NAME")).isEqualTo("AI大模型满减");
+
+        // 执行记录落库为 AGENT_LLM 且轨迹完整
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
+        assertThat(row.get("SOURCE")).isEqualTo("AGENT_LLM");
+        assertThat(((Number) row.get("SUCCESS")).intValue()).isEqualTo(1);
+        assertThat(String.valueOf(row.get("STEPS_JSON"))).contains("先创建满100减20活动").contains("create_activity");
+        assertThat(String.valueOf(row.get("ACTIVITY_IDS"))).contains(String.valueOf(vo.getActivityIds().get(0)));
+
+        ArgumentCaptor<ArrayNode> cap = ArgumentCaptor.forClass(ArrayNode.class);
+        verify(llmClient, times(2)).chatWithTools(anyString(), cap.capture(), any(ArrayNode.class));
+        ArrayNode second = cap.getAllValues().get(1);
+        assertThat(second.get(1).path("role").asText()).isEqualTo("assistant");
+        assertThat(second.get(1).path("tool_calls").get(0).path("id").asText()).isEqualTo("call_m1");
+        assertThat(second.get(2).path("role").asText()).isEqualTo("tool");
+        assertThat(second.get(2).path("tool_call_id").asText()).isEqualTo("call_m1");
+    }
+
+    @Test
+    @DisplayName("LLM 失败降级：无副作用时降级规则规划，落库 source=AGENT_RULE_FALLBACK 且成功完成")
+    void llmFallbackPersisted() {
+        doReturn(true).when(llmClient).isLlmAvailable();
+        doThrow(new LlmException("AI 服务调用失败: timeout"))
+                .when(llmClient).chatWithTools(anyString(), any(ArrayNode.class), any(ArrayNode.class));
+        AiDtos.AgentRunVO vo = run("创建一个满100减20的活动并启用");
+        assertThat(vo.getSource()).isEqualTo("AGENT_RULE_FALLBACK");
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(vo.getReply()).startsWith("（大模型调用失败，已降级为内置多步规划）");
+        assertThat(vo.getRunId()).isNotNull();
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
+        assertThat(row.get("SOURCE")).isEqualTo("AGENT_RULE_FALLBACK");
+        assertThat(((Number) row.get("SUCCESS")).intValue()).isEqualTo(1);
+        assertThat(String.valueOf(row.get("STEPS_JSON"))).contains("create_activity");
+    }
+
+    @Test
+    @DisplayName("详情参数校验：id 为空 40001、不存在 40401")
+    void detailValidation() {
+        BizException e1 = catchThrowableOfType(() -> runLogService.detail(ctx(), null), BizException.class);
+        assertThat(e1.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        BizException e2 = catchThrowableOfType(() -> runLogService.detail(ctx(), 999999L), BizException.class);
+        assertThat(e2.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(e2.getMessage()).contains("执行记录不存在");
+    }
+}

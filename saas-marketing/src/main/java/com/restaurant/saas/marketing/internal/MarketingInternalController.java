@@ -2,9 +2,11 @@ package com.restaurant.saas.marketing.internal;
 
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.marketing.entity.MktActivity;
+import com.restaurant.saas.marketing.entity.MktCouponInstance;
 import com.restaurant.saas.marketing.entity.MktActivityItem;
 import com.restaurant.saas.marketing.entity.MktActivitySku;
 import com.restaurant.saas.marketing.service.ActivityService;
+import com.restaurant.saas.common.result.PageResult;
 import com.restaurant.saas.marketing.service.CalculateService;
 import com.restaurant.saas.marketing.service.CouponService;
 import com.restaurant.saas.marketing.service.RewardService;
@@ -139,5 +141,39 @@ public class MarketingInternalController {
         }
         snap.setSkus(skus);
         return snap;
+    }
+
+    /** 会员券只读查询（AI 客服查券/领券工具）：按租户 + 会员返回最近券实例与可用张数。 */
+    @GetMapping("/members/{memberId}/coupons")
+    public MarketingApiDtos.MemberCouponsResp memberCoupons(@PathVariable("memberId") Long memberId,
+                                                            @RequestParam("tenantId") Long tenantId,
+                                                            @RequestParam(value = "status", required = false) String status,
+                                                            @RequestParam(value = "limit", defaultValue = "20") Integer limit) {
+        int size = limit == null ? 20 : Math.min(Math.max(limit, 1), 50);
+        PageResult<MktCouponInstance> page = couponService.pageInstancesByTenant(tenantId, 1, size, memberId, null, status);
+        PageResult<MktCouponInstance> usable = couponService.pageInstancesByTenant(tenantId, 1, 1, memberId, null, "USABLE");
+        MarketingApiDtos.MemberCouponsResp resp = new MarketingApiDtos.MemberCouponsResp();
+        resp.setMemberId(memberId);
+        resp.setTotal(page.getTotal());
+        resp.setUsable(usable == null ? 0 : usable.getTotal());
+        if (page.getList() != null) {
+            for (MktCouponInstance c : page.getList()) {
+                MarketingApiDtos.MemberCouponBrief b = new MarketingApiDtos.MemberCouponBrief();
+                b.setInstanceId(c.getId());
+                b.setActivityId(c.getActivityId());
+                b.setName(c.getName());
+                b.setCouponType(c.getCouponType());
+                b.setThresholdAmount(c.getThresholdAmount());
+                b.setDiscountAmount(c.getDiscountAmount());
+                b.setDiscountRate(c.getDiscountRate());
+                b.setScopeType(c.getScopeType());
+                b.setScopeId(c.getScopeId());
+                b.setStatus(c.getStatus());
+                b.setValidFrom(c.getValidFrom());
+                b.setValidTo(c.getValidTo());
+                resp.getCoupons().add(b);
+            }
+        }
+        return resp;
     }
 }
