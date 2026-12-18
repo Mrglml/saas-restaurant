@@ -119,4 +119,20 @@ public class MemberApiDtos {
         private Integer count;
         private List<Long> sample = new ArrayList<>();
     }
+
+    /** 内部创建分群（可按 refresh=true 立即刷新成员快照，供营销 Agent 多步编排使用）。 */
+    @Data
+    public static class SegmentCreateReq {
+        private Long tenantId;
+        private Long operatorId;
+        private String name;
+        private com.fasterxml.jackson.databind.JsonNode ruleJson;
+        private Boolean refresh;
+    }
+
+    @Data
+    public static class SegmentCreateResult {
+        private Long segmentId;
+        private Integer count;
+    }
 }

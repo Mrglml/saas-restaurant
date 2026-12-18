@@ -3,13 +3,21 @@
     <div class="page-card ai-shell">
       <div class="ai-head">
         <div>
-          <h3 class="ai-title">AI 营销助手 · 一句话创建活动</h3>
+          <h3 class="ai-title">{{ mode === 'agent' ? 'AI 营销 Agent · 一句话多步执行' : 'AI 营销助手 · 一句话创建活动' }}</h3>
           <div class="muted ai-sub">
-            手动输入或语音说出活动想法（如“满100减20，明天开始，持续7天”），AI 解析为活动类型、规则与时间窗并自动校验；
-            支持手动调整后一键创建为草稿或创建并启用。未配置大模型时自动使用内置规则解析。
+            <template v-if="mode === 'agent'">
+              说出一句话目标，Agent 自动规划并多步执行：创建分群 → 创建券模板 → 定向发券 → 启用 → 执行 → 汇报结果；
+              支持大模型 Function Calling 工具调用，未配置时走内置多步规划；可展开查看每一步执行轨迹。
+            </template>
+            <template v-else>
+              手动输入或语音说出活动想法（如“满100减20，明天开始，持续7天”），AI 解析为活动类型、规则与时间窗并自动校验；
+              支持手动调整后一键创建为草稿或创建并启用。未配置大模型时自动使用内置规则解析。
+            </template>
           </div>
         </div>
         <div class="ai-head-right">
+          <el-button :type="mode === 'draft' ? 'primary' : 'default'" @click="switchMode('draft')">一句话建活动</el-button>
+          <el-button :type="mode === 'agent' ? 'primary' : 'default'" @click="switchMode('agent')">Agent 多步执行</el-button>
           <el-button @click="resetChat">清空对话</el-button>
         </div>
       </div>
@@ -21,6 +29,67 @@
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
 
+              <!-- ============ Agent 执行结果与轨迹 ============ -->
+              <template v-if="m.agent">
+                <div class="agent-card">
+                  <div class="agent-head">
+                    <el-tag size="small" :type="m.agent.success ? 'success' : 'warning'" effect="dark">
+                      {{ m.agent.success ? '任务完成' : '未完成' }}
+                    </el-tag>
+                    <el-tag size="small" effect="plain">{{ m.agent.stepCount }} 步 · {{ m.agent.totalElapsedMs }}ms</el-tag>
+                    <el-tag size="small" type="info" effect="plain">{{ m.agent.sourceLabel }}</el-tag>
+                  </div>
+                  <div v-if="m.agent.segmentId || m.agent.campaignTotal != null" class="agent-metrics">
+                    <span v-if="m.agent.segmentId">分群 #{{ m.agent.segmentId }}（命中 {{ m.agent.segmentCount ?? 0 }} 人）</span>
+                    <span v-if="m.agent.campaignTotal != null">
+                      执行：目标 {{ m.agent.campaignTotal }} / 已发 {{ m.agent.campaignSent }} / 跳过 {{ m.agent.campaignSkipped }} / 失败 {{ m.agent.campaignFailed }}
+                    </span>
+                  </div>
+                  <details class="trace-details" open>
+                    <summary class="trace-summary">执行轨迹（{{ m.agent.stepCount }} 步，点击折叠/展开）</summary>
+                    <div v-for="s in m.agent.steps" :key="s.index" class="step-row">
+                      <div class="step-head">
+                        <span class="step-idx">{{ s.index }}</span>
+                        <template v-if="s.tool">
+                          <el-tag size="small" :type="s.ok ? 'success' : 'danger'" effect="plain">
+                            {{ s.ok ? '工具成功' : '工具失败' }}
+                          </el-tag>
+                          <span class="step-tool">{{ s.tool }}</span>
+                          <span class="muted">{{ s.elapsedMs }}ms</span>
+                        </template>
+                        <template v-else>
+                          <el-tag size="small" type="info" effect="plain">规划</el-tag>
+                        </template>
+                      </div>
+                      <div v-if="s.thought" class="step-thought">{{ s.thought }}</div>
+                      <template v-if="s.tool">
+                        <div class="step-line">
+                          <span class="muted step-label">参数</span>
+                          <code class="step-code">{{ compactJson(s.args) }}</code>
+                        </div>
+                        <div class="step-line">
+                          <span class="muted step-label">结果</span>
+                          <span class="step-result">{{ s.result }}</span>
+                        </div>
+                      </template>
+                    </div>
+                  </details>
+                  <div v-if="m.agent.suggestions && m.agent.suggestions.length" class="suggest-row">
+                    <span class="muted">还可以试试：</span>
+                    <el-tag
+                      v-for="(sg, si) in m.agent.suggestions"
+                      :key="si"
+                      class="click-tag"
+                      effect="plain"
+                      @click="reuseText(sg)"
+                    >
+                      {{ sg }}
+                    </el-tag>
+                  </div>
+                </div>
+              </template>
+
+              <!-- ============ 活动草案（一句话建活动模式） ============ -->
               <template v-if="m.draft">
                 <div class="draft-card">
                   <div class="draft-head">
@@ -98,7 +167,9 @@
           </div>
           <div v-if="sending" class="msg-row assistant">
             <div class="avatar assistant">AI</div>
-            <div class="bubble assistant thinking">正在解析活动描述…</div>
+            <div class="bubble assistant thinking">
+              {{ mode === 'agent' ? 'Agent 正在规划并执行多步任务…' : '正在解析活动描述…' }}
+            </div>
           </div>
         </div>
 
@@ -132,7 +203,7 @@
             resize="none"
             maxlength="300"
             show-word-limit
-            placeholder="输入活动描述，例如：满100减20，明天开始，持续7天（Enter 发送，Shift+Enter 换行）"
+            :placeholder="inputPlaceholder"
             @keydown.enter.exact.prevent="send"
           />
           <el-button type="primary" size="large" :loading="sending" :disabled="!input.trim()" @click="send">
@@ -140,7 +211,7 @@
           </el-button>
         </div>
         <div v-if="recording" class="recording-tip">
-          正在聆听… 请说出活动描述（例如“满100减20，明天开始，持续7天”），识别结果会自动填入上方输入框
+          正在聆听… 请说出{{ mode === 'agent' ? '执行目标' : '活动描述' }}（例如“{{ mode === 'agent' ? '给全部会员发一张满100减20的券并执行' : '满100减20，明天开始，持续7天' }}”），识别结果会自动填入上方输入框
         </div>
         <div v-else-if="!voiceSupported" class="recording-tip muted">
           当前浏览器不支持语音识别，请手动输入（推荐使用 Chrome / Edge 并允许麦克风权限）
@@ -151,12 +222,14 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmAiActivity, draftAiActivity } from '@/api/ai'
+import { confirmAiActivity, draftAiActivity, runMarketingAgent } from '@/api/ai'
 import { errMsg } from '@/api/request'
-import type { ActivityCreateResultVO, ActivityDraftVO } from '@/types'
+import type { ActivityCreateResultVO, ActivityDraftVO, AgentRunVO } from '@/types'
+
+type Mode = 'draft' | 'agent'
 
 interface ChatMsg {
   role: 'user' | 'assistant'
@@ -164,10 +237,12 @@ interface ChatMsg {
   sourceText?: string
   draft?: ActivityDraftVO
   created?: ActivityCreateResultVO
+  agent?: AgentRunVO
   busy?: boolean
 }
 
 const router = useRouter()
+const mode = ref<Mode>('draft')
 const input = ref('')
 const sending = ref(false)
 const messages = ref<ChatMsg[]>([])
@@ -176,7 +251,7 @@ const recording = ref(false)
 const voiceSupported = ref(false)
 let recognition: any = null
 
-const examples = [
+const draftExamples = [
   '满100减20，明天开始，持续7天',
   '满200打8.5折，本周有效',
   '全场9折，长期有效',
@@ -186,6 +261,21 @@ const examples = [
   '满3单送50积分',
   '每天签到送5积分'
 ]
+
+const agentExamples = [
+  '给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果',
+  '创建一个满100减20的活动并启用，明天开始，持续7天',
+  '创建一个充值满200送30的活动并启用',
+  '给等级2以上会员发满200打8.5折的券并执行'
+]
+
+const examples = computed(() => (mode.value === 'agent' ? agentExamples : draftExamples))
+
+const inputPlaceholder = computed(() =>
+  mode.value === 'agent'
+    ? '输入一句话目标，例如：给全部会员发一张满100减20的券并执行（Enter 发送，Shift+Enter 换行）'
+    : '输入活动描述，例如：满100减20，明天开始，持续7天（Enter 发送，Shift+Enter 换行）'
+)
 
 const voiceTitle = '语音输入（依赖浏览器语音识别，支持 Chrome / Edge 等）'
 
@@ -204,6 +294,16 @@ function prettyJson(v: unknown) {
   }
 }
 
+function compactJson(v: unknown) {
+  if (v == null) return '-'
+  try {
+    const s = JSON.stringify(v)
+    return s.length > 260 ? s.slice(0, 260) + '…' : s
+  } catch {
+    return String(v)
+  }
+}
+
 function scopeText(scope?: string) {
   if (scope === 'TENANT') return '全租户（连锁通用）'
   if (scope === 'BRAND') return '品牌范围'
@@ -212,15 +312,32 @@ function scopeText(scope?: string) {
 }
 
 function resetChat() {
-  messages.value = [
-    {
-      role: 'assistant',
-      content:
-        '您好！我是营销活动智能助手。直接说出或输入想做活动（满减、打折、第二份半价、充值赠送、签到礼、下单送积分等），' +
-        '我会解析活动类型、规则参数和生效时间，确认后一键创建。'
-    }
-  ]
+  if (mode.value === 'agent') {
+    messages.value = [
+      {
+        role: 'assistant',
+        content:
+          '您好！我是营销 Agent。给我一句话目标（可以说或输入），我会自动规划并多步执行：创建分群 → 创建券模板 → 定向发券 → 启用 → 执行 → 汇报结果，' +
+          '每一步的工具调用与结果都会记录在执行轨迹里。例如：「给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果」。'
+      }
+    ]
+  } else {
+    messages.value = [
+      {
+        role: 'assistant',
+        content:
+          '您好！我是营销活动智能助手。直接说出或输入想做活动（满减、打折、第二份半价、充值赠送、签到礼、下单送积分等），' +
+          '我会解析活动类型、规则参数和生效时间，确认后一键创建。'
+      }
+    ]
+  }
   input.value = ''
+}
+
+function switchMode(m: Mode) {
+  if (mode.value === m) return
+  mode.value = m
+  resetChat()
 }
 
 function reuse(m: ChatMsg) {
@@ -239,10 +356,15 @@ async function ask(raw: string) {
   sending.value = true
   scrollBottom()
   try {
-    const draft = await draftAiActivity(text)
-    messages.value.push({ role: 'assistant', content: draft.reply || '', sourceText: text, draft })
+    if (mode.value === 'agent') {
+      const res = await runMarketingAgent(text)
+      messages.value.push({ role: 'assistant', content: res.reply, agent: res })
+    } else {
+      const draft = await draftAiActivity(text)
+      messages.value.push({ role: 'assistant', content: draft.reply || '', sourceText: text, draft })
+    }
   } catch (e) {
-    messages.value.push({ role: 'assistant', content: '解析失败：' + errMsg(e) })
+    messages.value.push({ role: 'assistant', content: (mode.value === 'agent' ? '执行失败：' : '解析失败：') + errMsg(e) })
   } finally {
     sending.value = false
     scrollBottom()
@@ -384,8 +506,16 @@ onBeforeUnmount(() => {
   color: var(--app-text);
 }
 .ai-sub {
-  max-width: 760px;
+  max-width: 780px;
   line-height: 1.6;
+}
+.ai-head-right {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-head-right .el-button + .el-button {
+  margin-left: 0;
 }
 .chat-box {
   display: flex;
@@ -428,7 +558,7 @@ onBeforeUnmount(() => {
   background: #2b313c;
 }
 .bubble {
-  max-width: 78%;
+  max-width: 82%;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--app-surface);
@@ -439,6 +569,7 @@ onBeforeUnmount(() => {
   word-break: break-word;
 }
 .bubble.user {
+  max-width: 70%;
   background: var(--app-primary, #e8552d);
   border-color: transparent;
   color: #fff;
@@ -450,6 +581,112 @@ onBeforeUnmount(() => {
 .msg-text {
   white-space: pre-wrap;
 }
+
+/* ===== Agent 结果卡片 ===== */
+.agent-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+}
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.agent-metrics {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--app-info-bg);
+  font-size: 12px;
+  color: var(--app-text);
+  font-weight: 600;
+}
+.trace-details {
+  border: 1px dashed var(--app-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--app-info-bg);
+}
+.trace-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  margin-bottom: 4px;
+}
+.step-row {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--app-border);
+  font-size: 12px;
+}
+.step-row:last-child {
+  border-bottom: none;
+}
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.step-idx {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2b313c;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-weight: 700;
+}
+.step-tool {
+  font-family: var(--app-font-mono, Consolas, Menlo, monospace);
+  font-weight: 600;
+  color: var(--app-text);
+}
+.step-thought {
+  margin: 4px 0 2px 24px;
+  line-height: 1.65;
+  color: var(--app-text-secondary);
+  white-space: pre-wrap;
+}
+.step-line {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0 24px;
+  align-items: flex-start;
+  line-height: 1.6;
+}
+.step-label {
+  flex: none;
+  width: 28px;
+}
+.step-code {
+  flex: 1;
+  font-family: var(--app-font-mono, Consolas, Menlo, monospace);
+  font-size: 11px;
+  background: #fff;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  word-break: break-all;
+}
+.step-result {
+  flex: 1;
+  color: var(--app-text);
+  word-break: break-word;
+}
+
+/* ===== 草案卡片 ===== */
 .draft-card {
   margin-top: 10px;
   padding: 10px 12px;

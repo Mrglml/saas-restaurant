@@ -631,3 +631,32 @@ export interface ActivityCreateResultVO {
   enableError?: string
   reply?: string
 }
+
+export interface AgentStepVO {
+  index: number
+  thought?: string
+  tool?: string
+  args?: unknown
+  result?: string
+  ok?: boolean
+  elapsedMs?: number
+}
+
+export interface AgentRunVO {
+  goal: string
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  stepCount: number
+  totalElapsedMs: number
+  steps: AgentStepVO[]
+  suggestions: string[]
+  activityIds: number[]
+  segmentId?: number
+  segmentCount?: number
+  campaignTotal?: number
+  campaignSent?: number
+  campaignSkipped?: number
+  campaignFailed?: number
+}
