@@ -224,7 +224,7 @@ public class AiMarketingAgentService {
                 .append("【工作规则】\n")
                 .append("1. 先想清楚再调用工具；工具参数必须符合 schema；时间格式 yyyy-MM-dd HH:mm:ss 且开始早于结束；未指定时间则立即开始、7 天后 23:59:59 结束。\n")
                 .append("2. 创建活动前可先 validate_activity_rule；若校验失败，根据错误修改后再试（最多 2 次）。\n")
-                .append("3. 定向发券标准流程：create_segment（建分群并刷新快照）→ 若命中 0 人则直接向用户说明并停止 → create_activity 创建 COUPON 券模板且 enable=true（券模板必须启用且当前处于发放时间窗内：startTime 用当前时间附近、endTime 至少覆盖活动结束）→ create_activity 创建 COUPON_DIRECTED（segmentId、couponActivityId、qty、skipGranted:true）→ enable_activity → execute_campaign → query_campaign_result。\n")
+                .append("3. 定向发券标准流程：create_segment（建分群并刷新快照）→ 若命中 0 人则直接向用户说明并停止 → create_activity 创建 COUPON 券模板且 enable=true（券模板必须启用且当前处于发放时间窗内：startTime 直接填当前时间，绝不可晚于当前时间；endTime 至少覆盖活动结束）→ create_activity 创建 COUPON_DIRECTED（segmentId、couponActivityId、qty、skipGranted:true）→ enable_activity → execute_campaign → query_campaign_result。\n")
                 .append("4. 用户要求「只创建/草稿/不要执行」时不要启用或执行；否则发券目标默认启用并执行。\n")
                 .append("5. 所有 id、人数、发券数、状态必须来自工具返回，禁止编造；工具失败时如实说明原因，不要假装成功。\n")
                 .append("6. 全部完成后用中文简洁汇报：做了什么、创建的分群/券模板/活动 ID、执行结果（目标/已发/跳过/失败人数），可附 1 条后续建议；不要输出 JSON，最多调用 8 轮工具。");
