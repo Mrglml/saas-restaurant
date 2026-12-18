@@ -1,8 +1,13 @@
 package com.restaurant.saas.member.internal;
 
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.member.dto.InternalDtos;
 import com.restaurant.saas.member.dto.MemberDtos;
 import com.restaurant.saas.member.dto.RuleDtos;
+import com.restaurant.saas.member.dto.SegmentDtos;
+import com.restaurant.saas.member.entity.MemSegment;
 import com.restaurant.saas.member.service.MemberRuleService;
 import com.restaurant.saas.member.service.MemberService;
 import com.restaurant.saas.member.service.SegmentService;
@@ -128,5 +133,39 @@ public class MemberInternalController {
         vo.setTotal(segmentService.memberCount(tenantId, id));
         vo.setMemberIds(segmentService.memberIds(tenantId, id, (p - 1) * s, s));
         return vo;
+    }
+
+    /** 内部创建分群（默认立即刷新成员快照），供营销 Agent 一句话定向发券编排。 */
+    @PostMapping("/segments")
+    public InternalDtos.SegmentCreateVO createSegment(@RequestBody InternalDtos.SegmentCreateReq req) {
+        if (req == null || req.getTenantId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 必填");
+        }
+        UserContext ctx = new UserContext();
+        ctx.setTenantId(req.getTenantId());
+        ctx.setUserId(req.getOperatorId() == null ? 0L : req.getOperatorId());
+        ctx.setDataScope("ALL");
+        SegmentDtos.SegmentReq sr = new SegmentDtos.SegmentReq();
+        sr.setName(req.getName());
+        sr.setRuleJson(req.getRuleJson());
+        sr.setStatus(1);
+        MemSegment seg = segmentService.create(ctx, sr);
+        int count = 0;
+        if (!Boolean.FALSE.equals(req.getRefresh())) {
+            count = segmentService.refresh(ctx, seg.getId());
+        }
+        InternalDtos.SegmentCreateVO vo = new InternalDtos.SegmentCreateVO();
+        vo.setSegmentId(seg.getId());
+        vo.setCount(count);
+        return vo;
+    }
+
+    @PostMapping("/segments/{id}/refresh")
+    public Integer refreshSegment(@PathVariable("id") Long id, @RequestParam Long tenantId) {
+        UserContext ctx = new UserContext();
+        ctx.setTenantId(tenantId);
+        ctx.setUserId(0L);
+        ctx.setDataScope("ALL");
+        return segmentService.refresh(ctx, id);
     }
 }

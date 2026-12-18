@@ -10,7 +10,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 大模型开启但调用失败（不可达地址）时的降级：自动回退内置规则解析，source=RULE_FALLBACK 并带告警说明。
+ * 大模型开启但调用失败（不可达地址）时的降级：
+ * 1) 活动草案接口回退内置规则解析（source=RULE_FALLBACK）并带告警；
+ * 2) 营销 Agent 在尚未执行任何工具前整体降级为内置多步规划（source=AGENT_RULE_FALLBACK）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:saas_marketing_ai_fallback_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
@@ -26,14 +28,21 @@ class AiActivityFallbackTest {
 
     @Autowired
     private AiActivityAssistantService assistantService;
+    @Autowired
+    private AiMarketingAgentService agentService;
 
-    @Test
-    @DisplayName("AI 不可达：降级内置规则解析，仍可生成有效草案并创建")
-    void fallbackToRuleWhenLlmUnreachable() {
+    private UserContext ctx() {
         UserContext ctx = new UserContext();
         ctx.setTenantId(1L);
         ctx.setUserId(9001L);
         ctx.setDataScope("ALL");
+        return ctx;
+    }
+
+    @Test
+    @DisplayName("AI 不可达：活动草案降级内置规则解析，仍可生成有效草案并创建")
+    void fallbackToRuleWhenLlmUnreachable() {
+        UserContext ctx = ctx();
         AiDtos.ActivityAssistantReq req = new AiDtos.ActivityAssistantReq();
         req.setText("满100减20，明天开始，持续7天");
         AiDtos.ActivityDraftVO d = assistantService.draft(ctx, req);
@@ -56,5 +65,20 @@ class AiActivityFallbackTest {
         AiDtos.ActivityCreateResultVO r = assistantService.create(ctx, confirm);
         assertThat(r.getActivity().getId()).isNotNull();
         assertThat(r.getActivity().getStatus()).isEqualTo("DRAFT");
+    }
+
+    @Test
+    @DisplayName("Agent：大模型不可达时降级内置多步规划（AGENT_RULE_FALLBACK），目标仍完成")
+    void agentFallsBackToRulePlanning() {
+        AiDtos.AgentRunReq req = new AiDtos.AgentRunReq();
+        req.setGoal("创建一个满100减20的活动，明天开始，持续7天");
+        AiDtos.AgentRunVO vo = agentService.run(ctx(), req);
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(vo.getSource()).isEqualTo("AGENT_RULE_FALLBACK");
+        assertThat(vo.getSourceLabel()).contains("已降级");
+        assertThat(vo.getReply()).startsWith("（大模型调用失败，已降级为内置多步规划）").contains("已完成").contains("草稿");
+        assertThat(vo.getActivityIds()).hasSize(1);
+        assertThat(vo.getSteps()).anyMatch(s -> "validate_activity_rule".equals(s.getTool()) && Boolean.TRUE.equals(s.getOk()));
+        assertThat(vo.getSteps()).anyMatch(s -> "create_activity".equals(s.getTool()) && Boolean.TRUE.equals(s.getOk()));
     }
 }

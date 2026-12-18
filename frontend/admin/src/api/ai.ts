@@ -3,6 +3,7 @@ import type {
   ActivityConfirmReq,
   ActivityCreateResultVO,
   ActivityDraftVO,
+  AgentRunVO,
   AiChatTurn,
   OrderAssistantVO
 } from '@/types'
@@ -20,4 +21,9 @@ export function draftAiActivity(text: string) {
 /** 营销活动智能助手：确认创建（enable=true 时创建后立即启用） */
 export function confirmAiActivity(data: ActivityConfirmReq) {
   return post<ActivityCreateResultVO>('/marketing/ai/activity/create', data)
+}
+
+/** 营销 Agent：一句话目标 → 多步工具调用/规则规划执行，返回执行轨迹与结果 */
+export function runMarketingAgent(goal: string) {
+  return post<AgentRunVO>('/marketing/ai/agent/run', { goal })
 }

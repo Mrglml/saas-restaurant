@@ -62,4 +62,11 @@ public interface MemberFeignClient {
                                                 @RequestParam("tenantId") Long tenantId,
                                                 @RequestParam(value = "page", defaultValue = "1") int page,
                                                 @RequestParam(value = "size", defaultValue = "100") int size);
+
+    /** 内部创建分群并刷新成员快照（refresh 默认 true）。 */
+    @PostMapping("/segments")
+    MemberApiDtos.SegmentCreateResult createSegment(@RequestBody MemberApiDtos.SegmentCreateReq req);
+
+    @PostMapping("/segments/{id}/refresh")
+    Integer refreshSegment(@PathVariable("id") Long id, @RequestParam("tenantId") Long tenantId);
 }

@@ -58,4 +58,45 @@ public class AiDtos {
         private String enableError;
         private String reply;
     }
+
+    // ===================== AI Agent（多步工具调用 / 规则规划） =====================
+
+    /** Agent 执行目标（一句话，如「给全部会员发一张满100减20的券并执行，告诉我结果」）。 */
+    @Data
+    public static class AgentRunReq {
+        private String goal;
+    }
+
+    /** Agent 执行轨迹单步：规划说明（thought）或工具调用（tool/args/result/ok/elapsedMs）。 */
+    @Data
+    public static class AgentStepVO {
+        private int index;
+        private String thought;
+        private String tool;
+        private Object args;
+        private String result;
+        private Boolean ok;
+        private long elapsedMs;
+    }
+
+    @Data
+    public static class AgentRunVO {
+        private String goal;
+        private String reply;
+        /** AGENT_LLM / AGENT_RULE / AGENT_RULE_FALLBACK */
+        private String source;
+        private String sourceLabel;
+        private boolean success;
+        private int stepCount;
+        private long totalElapsedMs;
+        private List<AgentStepVO> steps = new ArrayList<>();
+        private List<String> suggestions = new ArrayList<>();
+        private List<Long> activityIds = new ArrayList<>();
+        private Long segmentId;
+        private Integer segmentCount;
+        private Integer campaignTotal;
+        private Integer campaignSent;
+        private Integer campaignSkipped;
+        private Integer campaignFailed;
+    }
 }

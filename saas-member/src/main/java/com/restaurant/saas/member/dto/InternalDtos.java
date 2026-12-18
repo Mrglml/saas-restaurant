@@ -120,4 +120,20 @@ public class InternalDtos {
         private long total;
         private List<Long> memberIds = new ArrayList<>();
     }
+
+    /** 内部创建分群（营销 Agent 多步编排调用，可按 refresh 刷新成员快照）。 */
+    @Data
+    public static class SegmentCreateReq {
+        private Long tenantId;
+        private Long operatorId;
+        private String name;
+        private com.fasterxml.jackson.databind.JsonNode ruleJson;
+        private Boolean refresh;
+    }
+
+    @Data
+    public static class SegmentCreateVO {
+        private Long segmentId;
+        private Integer count;
+    }
 }

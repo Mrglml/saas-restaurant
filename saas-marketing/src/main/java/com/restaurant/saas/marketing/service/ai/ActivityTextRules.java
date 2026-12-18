@@ -475,7 +475,7 @@ public final class ActivityTextRules {
         return v == null ? null : v.intValue();
     }
 
-    private static BigDecimal numOf(String raw) {
+    static BigDecimal numOf(String raw) {
         if (raw == null) return null;
         String s = raw.trim();
         if (s.isEmpty()) return null;
