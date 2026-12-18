@@ -212,3 +212,8 @@ export function listActivityStats(activityId?: number) {
     activityId ? { activityId } : undefined
   )
 }
+
+/** 券与积分报表：券状态/渠道/近 7 日趋势 + 发奖积分与积分商城兑换 */
+export function getCouponPointsReport() {
+  return get<import('@/types').CouponPointsReportVO>('/marketing/stats/coupon-points')
+}

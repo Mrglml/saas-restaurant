@@ -472,6 +472,53 @@ export interface ActivityStatsVO {
   quotaUsed: number
 }
 
+export interface CouponSummaryVO {
+  total: number
+  unused: number
+  locked: number
+  used: number
+  expired: number
+  transfers: number
+  usedRate: number
+}
+
+export interface CouponTrendPointVO {
+  date: string
+  granted: number
+  used: number
+}
+
+export interface NameCountVO {
+  name: string
+  count: number
+}
+
+export interface PointsSummaryVO {
+  rewardSuccessCount: number
+  rewardFailedCount: number
+  rewardPointsIssued: number
+  rewardGrowthIssued: number
+  exchangeCount: number
+  exchangePointsCost: number
+  exchangeCashCost: string | number
+}
+
+export interface BizPointsRowVO {
+  bizType: string
+  records: number
+  points: number
+  growth: number
+}
+
+export interface CouponPointsReportVO {
+  coupon: CouponSummaryVO
+  couponTrend: CouponTrendPointVO[]
+  grantTypes: NameCountVO[]
+  points: PointsSummaryVO
+  pointsByBiz: BizPointsRowVO[]
+}
+
+
 // ===== 审计日志 =====
 export interface LoginLogVO {
   id: number
