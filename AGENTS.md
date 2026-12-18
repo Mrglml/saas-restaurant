@@ -63,6 +63,8 @@ kubectl apply -k deploy/k8s
 - AI 助手：`LlmClient`（`saas-framework` 自动装配）读 `saas.ai.*`（`AI_ENABLED=false` 默认 / `AI_BASE_URL` / `AI_API_KEY` 仅环境变量 / `AI_MODEL`），未启用或调用失败必须降级内置规则（`ActivityTextRules` / 点餐规则）并在响应 `source` 标注 `RULE`/`RULE_FALLBACK`；大模型只做意图解析与商品 ID 推荐，活动规则仍过 `ActivitySchemaValidator`、推荐价格/库存/合计由服务端按生效价计算；`/ai/campaign` 语音用浏览器 Web Speech API（`webkitSpeechRecognition`，不支持/无权限时提示手动输入）。
 - 移动或删除 resources 下迁移/种子文件后，本地 `target/classes` 会残留旧 `V2__seed.sql` 导致 Flyway `Found more than one migration with version 2`；必须 `mvn clean test` / `mvn clean package`，jar 内 `db/seed/{h2,mysql}` 各只应有一份 V2。
 - AI 营销 Agent：工具执行统一走 `MarketingAgentTools.invoke`（业务异常转 `ok=false` 观察结果，模型可自修正；规则模式与 Function Calling 共用）；LLM 失败时——若轨迹里尚无工具调用才降级 `AGENT_RULE_FALLBACK`，已有工具副作用（可能已建活动/发券）必须中断不重跑以免重复创建；定向发券规则链路要求券模板 `enable=true` 且模板时间窗覆盖当前时间（`grantOne` 校验模板 ENABLED + now∈[start,end]），否则执行全员 FAILED；`COUPON_DIRECTED` 执行读 `mem_segment_member` 快照，故先 `create_segment`（内部接口建群并 refresh）再建活动。
+- AI 客服 Agent（`/ai/order` 的 agent 模式）：`OrderAgentTools` 7 个只读工具（search_menu/recommend_combo/calc_order_price/get_store_info/get_member_info/list_member_coupons/query_order）经 `AiOrderAgentService` 循环调用（≤8 轮，失败无工具→`AGENT_RULE_FALLBACK`、已有工具→中断不重跑）；会员/券/订单工具走新增只读内部接口 `GET /internal/marketing/members/{memberId}/coupons`、`GET /internal/trade/orders/{orderNo}`（均需 tenantId）；会员ID/订单号缺失时不要猜，直接引导用户补充；全部工具只读不改数据。
+- AI Agent 执行记录：`ai_agent_run`（marketing/product 各 `V3__ai_agent_run.sql`）由 `AiAgentRunService` 落库（营销 `finish` 回传 `runId`；落库失败只 warn 不影响主流程）；历史接口列表不回 `steps`、详情才解析 `steps_json`；按租户+`agent_type` 隔离（跨租户 40401）。新增迁移后必须 `mvn clean test` 防 `target/classes` 残留旧迁移版本冲突。
 - 环境变量化数据源：8 个有库服务默认 H2 靠 `${DB_URL:jdbc:h2:mem:...}`，部署切 MySQL 需同时设 `DB_DRIVER=com.mysql.cj.jdbc.Driver`；Flyway 种子在 `db/seed/{vendor}`（`locations` 必须带 `{vendor}` 占位，生产设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过）；MySQL 驱动坐标用 `com.mysql:mysql-connector-j`（Boot 2.7.18 BOM 不管理旧 `mysql:mysql-connector-java`）。
 - 测试用 `spring.datasource.url` 覆盖 `DB_URL` 默认值时，`db/seed/h2` 仍按 H2 vendor 加载；新增 V2+ 种子须同时维护 h2（可用 `ALTER COLUMN ... RESTART WITH`）与 mysql（用 `AUTO_INCREMENT = n`）两份，禁止在 `db/migration` 写 H2/RESTART 语句。
 - 基础模块测试：`saas-system` 测试需覆写 `saas.demo.init-passwords=false`（否则应用启动会改写种子占位密码哈希）；MockMvc 测试必须同时带 `X-User-Id` 与 `X-Tenant-Id`（可选 `X-Data-Scope`/`X-Brand-Id`/`X-Store-Ids`）才会被 `UserContextFilter` 写入上下文，否则业务读不到租户；H2 种子显式主键后测试自建数据用 `jdbc` + `ALTER TABLE ... ALTER COLUMN id RESTART WITH n` 维持独立内存库与可预期 ID。
@@ -89,7 +91,7 @@ kubectl apply -k deploy/k8s
 
 1. M3 中间件：MySQL 配置/驱动/双方言种子/`deploy/docker-compose.mysql.yml` 已先写好（`docs/17 §10.1`，待真实 MySQL 实跑）；Redis 7（缓存/库存 Lua/幂等）+ RocketMQ 5（事件/延迟关单）+ Nacos 注册 + Sentinel/Micrometer 代码改造待做（步骤见 `docs/17 §10`）。
 2. 压测与报告（切 MySQL+Redis 后按 `docs/17 §9` 场景）。
-3. 自动化测试：10 个服务模块已覆盖（274 例，含 AI 点餐/营销助手/AI 营销 Agent 多步执行与会员内部建群）；页面级 HTTP 验收已通过（25 路由/26 页面模块/29 接口）；可补真实大模型 Function Calling 在线联调（需 `AI_API_KEY`）、真实浏览器语音验收、Testcontainers 做 MySQL 兼容性验证与 UI 自动化。
+3. 自动化测试：10 个服务模块已覆盖（288 例，含 AI 点餐/营销助手/AI 营销 Agent 多步执行与会员内部建群）；页面级 HTTP 验收已通过（25 路由/26 页面模块/29 接口）；可补真实大模型 Function Calling 在线联调（需 `AI_API_KEY`）、真实浏览器语音验收、Testcontainers 做 MySQL 兼容性验证与 UI 自动化。
 4. 前端：真实浏览器人工点击验收（`docs/14 §5`）；操作日志可进一步做业务前后值对比（当前为请求体脱敏摘要）。
 5. 业务口径补齐：部分退款与退款追回奖励/券、`/internal/**` 内部令牌、`mock-notify` 生产下线/验签、RBAC 注解鉴权、支付异步化（MQ）、refreshToken/登出、购物车、AUTO 标签定时任务多实例分布式锁。
 6. K8s/Compose 真实环境冒烟与 TLS/RBAC/NetworkPolicy 生产化；OpenAPI 机器可读导出。

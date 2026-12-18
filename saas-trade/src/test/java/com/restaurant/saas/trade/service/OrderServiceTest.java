@@ -10,6 +10,7 @@ import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.api.pay.PayFeignClient;
 import com.restaurant.saas.api.product.ProductApiDtos;
 import com.restaurant.saas.api.product.ProductFeignClient;
+import com.restaurant.saas.api.trade.TradeApiDtos;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
@@ -356,5 +357,34 @@ class OrderServiceTest {
         BizException ex = catchThrowableOfType(() -> orderService.create(ctx(), "idem-val-2", noStore), BizException.class);
         assertThat(ex.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         verify(marketingFeignClient, never()).calculate(any());
+    }
+
+    @Test
+    @DisplayName("内部只读订单摘要：按租户+订单号返回状态/金额/商品明细；缺参数 40001、不存在 40401")
+    void internalOrderBrief() {
+        TradeDtos.OrderCreateVO created = orderService.create(ctx(), "idem-internal-brief", req(null, null, null, item(1001L, 2)));
+        TradeApiDtos.OrderBrief brief = orderService.internalBrief(TENANT, created.getOrderNo());
+        assertThat(brief.getOrderNo()).isEqualTo(created.getOrderNo());
+        assertThat(brief.getOrderType()).isEqualTo("NORMAL");
+        assertThat(brief.getStatus()).isEqualTo("CREATED");
+        assertThat(brief.getStoreId()).isEqualTo(STORE);
+        assertThat(brief.getTotalAmount()).isEqualByComparingTo("200.00");
+        assertThat(brief.getPromoAmount()).isEqualByComparingTo("20.00");
+        assertThat(brief.getPayableAmount()).isEqualByComparingTo("180.00");
+        assertThat(brief.getItems()).hasSize(1);
+        assertThat(brief.getItems().get(0).getProductName()).isEqualTo("招牌牛肉面");
+        assertThat(brief.getItems().get(0).getQty()).isEqualTo(2);
+        assertThat(brief.getItems().get(0).getAmount()).isEqualByComparingTo("200.00");
+
+        BizException e1 = catchThrowableOfType(() -> orderService.internalBrief(null, created.getOrderNo()), BizException.class);
+        assertThat(e1.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        BizException e2 = catchThrowableOfType(() -> orderService.internalBrief(TENANT, " "), BizException.class);
+        assertThat(e2.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        BizException e3 = catchThrowableOfType(() -> orderService.internalBrief(TENANT, "O000000000000000000"), BizException.class);
+        assertThat(e3.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(e3.getMessage()).contains("订单不存在");
+        // 其他租户查不到（租户隔离）
+        BizException e4 = catchThrowableOfType(() -> orderService.internalBrief(2L, created.getOrderNo()), BizException.class);
+        assertThat(e4.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
     }
 }

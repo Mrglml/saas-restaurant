@@ -42,7 +42,7 @@ public class AiOrderAssistantService {
     private static final Logger log = LoggerFactory.getLogger(AiOrderAssistantService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private static final List<String> DEFAULT_SUGGESTIONS = Arrays.asList(
+    static final List<String> DEFAULT_SUGGESTIONS = Arrays.asList(
             "两个人吃，预算100以内推荐一下",
             "有哪些不辣的菜？",
             "来点喝的",
@@ -100,7 +100,7 @@ public class AiOrderAssistantService {
     }
 
     /** 菜单快照：门店在售 + 商品启用 + 有库存；价格取生效价（门店覆盖价/最低 SKU 价/建议价）。 */
-    private List<Dish> loadMenu(UserContext ctx, Long storeId) {
+    List<Dish> loadMenu(UserContext ctx, Long storeId) {
         Map<Long, String> catNames = new HashMap<>();
         for (ProdCategory c : categoryMapper.selectList(new LambdaQueryWrapper<ProdCategory>()
                 .eq(ProdCategory::getTenantId, ctx.getTenantId()))) {
@@ -131,7 +131,7 @@ public class AiOrderAssistantService {
 
     // ===================== 内置规则推荐 =====================
 
-    private AiDtos.OrderAssistantVO ruleAnswer(OrgStoreDTO store, List<Dish> menu, String message) {
+    AiDtos.OrderAssistantVO ruleAnswer(OrgStoreDTO store, List<Dish> menu, String message) {
         AiDtos.OrderAssistantVO vo = new AiDtos.OrderAssistantVO();
         vo.getSuggestions().addAll(DEFAULT_SUGGESTIONS);
         vo.setTotalAmount(BigDecimal.ZERO);
@@ -423,11 +423,11 @@ public class AiOrderAssistantService {
         return sb.toString();
     }
 
-    private static boolean isSpicy(Dish d) {
+    static boolean isSpicy(Dish d) {
         return d.name.matches(".*(辣|麻辣|酸辣|藤椒).*");
     }
 
-    private AiDtos.Recommendation toRec(Dish d, int qty, String reason) {
+    AiDtos.Recommendation toRec(Dish d, int qty, String reason) {
         AiDtos.Recommendation r = new AiDtos.Recommendation();
         r.setProductId(d.productId);
         r.setName(d.name);
@@ -551,7 +551,7 @@ public class AiOrderAssistantService {
 
     // ===================== 文本解析工具 =====================
 
-    private static boolean containsAny(String text, String... words) {
+    static boolean containsAny(String text, String... words) {
         for (String w : words) if (text.contains(w)) return true;
         return false;
     }
@@ -566,7 +566,7 @@ public class AiOrderAssistantService {
         return "side";
     }
 
-    private static int peopleOf(String msg) {
+    static int peopleOf(String msg) {
         Matcher m = Pattern.compile("(\\d+|[一二两三四五六七八九十]+)\\s*(?:个?人|位)").matcher(msg);
         if (m.find()) {
             Integer v = parseSmallInt(m.group(1));
@@ -576,7 +576,7 @@ public class AiOrderAssistantService {
         return 1;
     }
 
-    private static BigDecimal budgetOf(String msg) {
+    static BigDecimal budgetOf(String msg) {
         Matcher m = Pattern.compile("(?:(?:预算|最高|不超过|控制在|封顶|大概|大约)\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:元|块)(?:以内|以下|左右|之内)?|预算\\s*(?:是|为|在)?\\s*(\\d+(?:\\.\\d+)?)").matcher(msg);
         if (m.find()) {
             String g = m.group(1) != null ? m.group(1) : m.group(2);

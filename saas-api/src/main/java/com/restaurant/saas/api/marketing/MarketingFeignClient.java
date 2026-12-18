@@ -41,4 +41,10 @@ public interface MarketingFeignClient {
     @GetMapping("/activities/{id}/snapshot")
     MarketingApiDtos.ActivitySnapshot activitySnapshot(@PathVariable("id") Long id,
                                                         @RequestParam("tenantId") Long tenantId);
+
+    @GetMapping("/members/{memberId}/coupons")
+    MarketingApiDtos.MemberCouponsResp memberCoupons(@PathVariable("memberId") Long memberId,
+                                                    @RequestParam("tenantId") Long tenantId,
+                                                    @RequestParam(value = "status", required = false) String status,
+                                                    @RequestParam(value = "limit", defaultValue = "20") Integer limit);
 }

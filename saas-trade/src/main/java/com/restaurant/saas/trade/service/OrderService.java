@@ -506,6 +506,38 @@ public class OrderService {
         return toVO(o);
     }
 
+    /** 内部只读摘要（AI 客服查订单工具）：按租户 + 订单号查询，不做数据范围校验（调用方为同租户内部服务）。 */
+    public TradeApiDtos.OrderBrief internalBrief(Long tenantId, String orderNo) {
+        if (tenantId == null) throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 必填");
+        if (!StringUtils.hasText(orderNo)) throw new BizException(ErrorCode.BAD_REQUEST, "orderNo 必填");
+        TradeOrder o = support.requireOrderByNo(tenantId, orderNo.trim());
+        TradeApiDtos.OrderBrief b = new TradeApiDtos.OrderBrief();
+        b.setOrderNo(o.getOrderNo());
+        b.setOrderType(o.getOrderType());
+        b.setStatus(o.getStatus());
+        b.setStoreId(o.getStoreId());
+        b.setMemberId(o.getMemberId());
+        b.setTotalAmount(o.getTotalAmount());
+        b.setPromoAmount(o.getPromoAmount());
+        b.setCouponAmount(o.getCouponAmount());
+        b.setPointsAmount(o.getPointsAmount());
+        b.setPayableAmount(o.getPayableAmount());
+        b.setPaidAmount(o.getPaidAmount());
+        b.setCreatedAt(o.getCreatedAt());
+        b.setPaidTime(o.getPaidTime());
+        b.setClosedTime(o.getClosedTime());
+        for (TradeOrderItem it : support.itemsOf(o.getId())) {
+            TradeApiDtos.OrderItemBrief ib = new TradeApiDtos.OrderItemBrief();
+            ib.setProductName(it.getProductName());
+            ib.setSpec(it.getSpec());
+            ib.setQty(it.getQty());
+            ib.setFinalUnitPrice(it.getFinalUnitPrice());
+            ib.setAmount(it.getAmount());
+            b.getItems().add(ib);
+        }
+        return b;
+    }
+
     public PageResult<TradeDtos.OrderSummaryVO> page(UserContext ctx, long pageNum, long pageSize, String status,
                                                      String orderType, Long memberId, Long storeId) {
         long size = Math.min(Math.max(pageSize, 1), 100);

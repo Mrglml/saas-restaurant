@@ -3,16 +3,32 @@
     <div class="page-card ai-shell">
       <div class="ai-head">
         <div>
-          <h3 class="ai-title">AI 智能客服 · 推荐点餐</h3>
+          <h3 class="ai-title">{{ mode === 'agent' ? 'AI 智能客服 Agent · 只读工具多步查询' : 'AI 智能客服 · 推荐点餐' }}</h3>
           <div class="muted ai-sub">
-            基于门店在售菜单（生效价 / 库存 / 会员折扣）回答门店咨询，并按人数、预算、口味（辣 / 不辣）、品类推荐搭配；
-            未配置大模型时自动使用内置规则引擎演示。
+            <template v-if="mode === 'agent'">
+              一句话咨询，Agent 自动选择只读工具：查菜单 / 搭配推荐 / 价格试算 / 门店信息 / 会员等级积分 / 会员优惠券 / 订单状态，
+              返回结果与执行轨迹；支持大模型 Function Calling，未配置时走内置规则工具规划；所有工具只读，不下单不发券。
+            </template>
+            <template v-else>
+              基于门店在售菜单（生效价 / 库存 / 会员折扣）回答门店咨询，并按人数、预算、口味（辣 / 不辣）、品类推荐搭配；
+              未配置大模型时自动使用内置规则引擎演示。
+            </template>
           </div>
         </div>
         <div class="ai-head-right">
-          <el-select v-model="storeId" placeholder="选择门店" style="width: 230px" @change="onStoreChange">
+          <el-button :type="mode === 'ask' ? 'primary' : 'default'" @click="switchMode('ask')">智能问答</el-button>
+          <el-button :type="mode === 'agent' ? 'primary' : 'default'" @click="switchMode('agent')">Agent 工具调用</el-button>
+          <el-select v-model="storeId" placeholder="选择门店" style="width: 210px" @change="onStoreChange">
             <el-option v-for="s in stores" :key="s.id" :label="`${s.name}（#${s.id}）`" :value="s.id" />
           </el-select>
+          <el-input
+            v-if="mode === 'agent'"
+            v-model="memberIdText"
+            placeholder="会员ID（可选，查券/查积分）"
+            clearable
+            style="width: 190px"
+          />
+          <el-button v-if="mode === 'agent'" @click="openHistory">历史记录</el-button>
           <el-button @click="resetChat">清空对话</el-button>
         </div>
       </div>
@@ -23,6 +39,8 @@
             <div class="avatar" :class="m.role">{{ m.role === 'user' ? '我' : 'AI' }}</div>
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
+
+              <!-- ============ 智能问答结果 ============ -->
               <template v-if="m.data">
                 <div v-if="m.data.recommendations && m.data.recommendations.length" class="rec-list">
                   <div v-for="r in m.data.recommendations" :key="r.productId" class="rec-item">
@@ -49,11 +67,86 @@
                   <span v-if="m.data.storeName" class="muted">· {{ m.data.storeName }}</span>
                 </div>
               </template>
+
+              <!-- ============ Agent 执行结果与轨迹 ============ -->
+              <template v-if="m.agent">
+                <div v-if="m.agent.recommendations && m.agent.recommendations.length" class="rec-list">
+                  <div v-for="r in m.agent.recommendations" :key="r.productId" class="rec-item">
+                    <div class="rec-main">
+                      <span class="rec-name">{{ r.name }}</span>
+                      <el-tag size="small" effect="plain">{{ r.categoryName || '菜品' }}</el-tag>
+                      <el-tag v-if="r.joinMemberDiscount" size="small" type="warning" effect="plain">会员折扣</el-tag>
+                      <span class="rec-reason muted">{{ r.reason }}</span>
+                    </div>
+                    <div class="rec-nums">
+                      <span class="muted">¥{{ money(r.unitPrice) }} × {{ r.qty }}</span>
+                      <span class="money">¥{{ money(r.subtotal) }}</span>
+                    </div>
+                  </div>
+                  <div class="rec-total">
+                    <span class="muted">合计（{{ m.agent.recommendations.length }} 项）</span>
+                    <span class="total-amount">¥{{ money(m.agent.totalAmount) }}</span>
+                  </div>
+                </div>
+                <div class="agent-card">
+                  <div class="agent-head">
+                    <el-tag size="small" :type="m.agent.success ? 'success' : 'warning'" effect="dark">
+                      {{ m.agent.success ? '已完成' : '未完成' }}
+                    </el-tag>
+                    <el-tag size="small" effect="plain">{{ m.agent.stepCount }} 步 · {{ m.agent.totalElapsedMs }}ms</el-tag>
+                    <el-tag size="small" type="info" effect="plain">{{ m.agent.sourceLabel }}</el-tag>
+                    <span v-if="m.agent.runId" class="muted">记录 #{{ m.agent.runId }}</span>
+                  </div>
+                  <details class="trace-details" open>
+                    <summary class="trace-summary">执行轨迹（{{ m.agent.stepCount }} 步，点击折叠/展开）</summary>
+                    <div v-for="s in m.agent.steps" :key="s.index" class="step-row">
+                      <div class="step-head">
+                        <span class="step-idx">{{ s.index }}</span>
+                        <template v-if="s.tool">
+                          <el-tag size="small" :type="s.ok ? 'success' : 'danger'" effect="plain">
+                            {{ s.ok ? '工具成功' : '工具失败' }}
+                          </el-tag>
+                          <span class="step-tool">{{ s.tool }}</span>
+                          <span class="muted">{{ s.elapsedMs }}ms</span>
+                        </template>
+                        <template v-else>
+                          <el-tag size="small" type="info" effect="plain">规划</el-tag>
+                        </template>
+                      </div>
+                      <div v-if="s.thought" class="step-thought">{{ s.thought }}</div>
+                      <template v-if="s.tool">
+                        <div class="step-line">
+                          <span class="muted step-label">参数</span>
+                          <code class="step-code">{{ compactJson(s.args) }}</code>
+                        </div>
+                        <div class="step-line">
+                          <span class="muted step-label">结果</span>
+                          <span class="step-result">{{ s.result }}</span>
+                        </div>
+                      </template>
+                    </div>
+                  </details>
+                  <div v-if="m.agent.suggestions && m.agent.suggestions.length" class="suggest-row">
+                    <span class="muted">还可以试试：</span>
+                    <el-tag
+                      v-for="(sg, si) in m.agent.suggestions"
+                      :key="si"
+                      class="click-tag"
+                      effect="plain"
+                      @click="input = sg"
+                    >
+                      {{ sg }}
+                    </el-tag>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
           <div v-if="sending" class="msg-row assistant">
             <div class="avatar assistant">AI</div>
-            <div class="bubble assistant thinking">正在思考推荐…</div>
+            <div class="bubble assistant thinking">
+              {{ mode === 'agent' ? 'Agent 正在选择只读工具并执行查询…' : '正在思考推荐…' }}
+            </div>
           </div>
         </div>
 
@@ -79,7 +172,7 @@
             resize="none"
             maxlength="300"
             show-word-limit
-            placeholder="例如：两个人吃，预算100以内推荐一下（Enter 发送，Shift+Enter 换行）"
+            :placeholder="inputPlaceholder"
             @keydown.enter.exact.prevent="send"
           />
           <el-button type="primary" size="large" :loading="sending" :disabled="!input.trim() || !storeId" @click="send">
@@ -88,40 +181,129 @@
         </div>
       </div>
     </div>
+
+    <!-- 执行记录抽屉 -->
+    <el-drawer v-model="historyVisible" title="客服 Agent 执行记录" size="600px">
+      <div v-loading="historyLoading" class="history-wrap">
+        <div v-if="!historyList.length" class="muted history-empty">暂无执行记录</div>
+        <div v-for="h in historyList" :key="h.id" class="history-card">
+          <div class="history-head">
+            <el-tag size="small" :type="h.success ? 'success' : 'warning'" effect="dark">
+              {{ h.success ? '已完成' : '未完成' }}
+            </el-tag>
+            <el-tag size="small" effect="plain">{{ h.sourceLabel }}</el-tag>
+            <span class="muted">{{ h.stepCount }} 步 · {{ h.totalElapsedMs }}ms · #{{ h.id }}</span>
+            <el-button link type="primary" size="small" @click="toggleHistoryDetail(h)">查看轨迹</el-button>
+          </div>
+          <div class="history-goal">{{ h.message }}</div>
+          <div class="history-reply muted">{{ h.reply }}</div>
+          <div v-if="historyDetail[h.id]" class="history-steps">
+            <div v-for="s in historyDetail[h.id].steps" :key="s.index" class="step-row">
+              <div class="step-head">
+                <span class="step-idx">{{ s.index }}</span>
+                <template v-if="s.tool">
+                  <el-tag size="small" :type="s.ok ? 'success' : 'danger'" effect="plain">{{ s.ok ? '成功' : '失败' }}</el-tag>
+                  <span class="step-tool">{{ s.tool }}</span>
+                  <span class="muted">{{ s.elapsedMs }}ms</span>
+                </template>
+                <template v-else>
+                  <el-tag size="small" type="info" effect="plain">规划</el-tag>
+                </template>
+              </div>
+              <div v-if="s.thought" class="step-thought">{{ s.thought }}</div>
+              <template v-if="s.tool">
+                <div class="step-line">
+                  <span class="muted step-label">参数</span>
+                  <code class="step-code">{{ compactJson(s.args) }}</code>
+                </div>
+                <div class="step-line">
+                  <span class="muted step-label">结果</span>
+                  <span class="step-result">{{ s.result }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+        <div v-if="historyTotal > historyList.length" class="history-more">
+          <el-button size="small" :loading="historyLoading" @click="loadHistory(historyPage + 1)">加载更多</el-button>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listStores } from '@/api/org'
-import { askOrderAssistant } from '@/api/ai'
+import {
+  askOrderAssistant,
+  getOrderAgentRunDetail,
+  listOrderAgentRuns,
+  runOrderAgent
+} from '@/api/ai'
 import { errMsg } from '@/api/request'
-import type { OrderAssistantVO, StoreVO } from '@/types'
+import type {
+  AiChatTurn,
+  OrderAgentHistoryVO,
+  OrderAgentVO,
+  OrderAssistantVO,
+  StoreVO
+} from '@/types'
+
+type Mode = 'ask' | 'agent'
 
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   data?: OrderAssistantVO
+  agent?: OrderAgentVO
 }
 
 const stores = ref<StoreVO[]>([])
 const storeId = ref<number | undefined>(undefined)
+const mode = ref<Mode>('agent')
+const memberIdText = ref('')
 const input = ref('')
 const sending = ref(false)
 const messages = ref<ChatMsg[]>([])
 const listRef = ref<HTMLElement>()
 
-const quickQuestions = [
+const askQuestions = [
   '两个人吃，预算100以内有什么推荐？',
   '有哪些不辣的菜？',
   '来点喝的',
   '门店地址在哪里？'
 ]
 
+const agentQuestions = [
+  '两个人吃，预算100以内推荐一下',
+  '帮我试算 2份招牌牛肉面 1杯酸梅汤 多少钱',
+  '会员1001有哪些可用的券？',
+  '门店地址在哪里？'
+]
+
+const quickQuestions = computed(() => (mode.value === 'agent' ? agentQuestions : askQuestions))
+
+const inputPlaceholder = computed(() =>
+  mode.value === 'agent'
+    ? '例如：两个人吃预算100推荐一下 / 试算2份招牌牛肉面多少钱 / 会员1001有哪些券 / 查订单 O2026...（Enter 发送）'
+    : '例如：两个人吃，预算100以内推荐一下（Enter 发送，Shift+Enter 换行）'
+)
+
 function money(v: string | number | undefined) {
   const n = Number(v ?? 0)
   return Number.isFinite(n) ? n.toFixed(2) : '0.00'
+}
+
+function compactJson(v: unknown) {
+  if (v == null) return '-'
+  try {
+    const s = JSON.stringify(v)
+    return s.length > 260 ? s.slice(0, 260) + '…' : s
+  } catch {
+    return String(v)
+  }
 }
 
 function scrollBottom() {
@@ -132,35 +314,70 @@ function scrollBottom() {
 
 function resetChat() {
   const s = stores.value.find((x) => x.id === storeId.value)
-  messages.value = [
-    {
-      role: 'assistant',
-      content: s
-        ? `您好！我是「${s.name}」的 AI 点餐助手。告诉我人数、预算或口味偏好，我可以帮您搭配推荐；也可以问我门店地址、电话等信息。`
-        : '您好！我是 AI 点餐助手，请先选择要咨询的门店。'
-    }
-  ]
+  if (mode.value === 'agent') {
+    messages.value = [
+      {
+        role: 'assistant',
+        content: s
+          ? `您好！我是「${s.name}」的 AI 客服 Agent。可以问我：搭配推荐、价格试算、会员等级积分（需会员ID）、会员优惠券（需会员ID）、订单状态（需订单号）、门店地址电话等；每次查询都会记录执行轨迹。`
+          : '您好！我是 AI 客服 Agent，请先选择要咨询的门店。'
+      }
+    ]
+  } else {
+    messages.value = [
+      {
+        role: 'assistant',
+        content: s
+          ? `您好！我是「${s.name}」的 AI 点餐助手。告诉我人数、预算或口味偏好，我可以帮您搭配推荐；也可以问我门店地址、电话等信息。`
+          : '您好！我是 AI 点餐助手，请先选择要咨询的门店。'
+      }
+    ]
+  }
   input.value = ''
+}
+
+function switchMode(m: Mode) {
+  if (mode.value === m) return
+  mode.value = m
+  resetChat()
 }
 
 function onStoreChange() {
   resetChat()
 }
 
+function parseMemberId(): number | undefined | null {
+  const raw = memberIdText.value.trim()
+  if (!raw) return undefined
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0) return null
+  return n
+}
+
 async function ask(text: string) {
   const q = (text || '').trim()
   if (!q || sending.value || !storeId.value) return
-  const history = messages.value
-    .filter((m) => m.content)
+  const history: AiChatTurn[] = messages.value
+    .filter((m) => m.content && !(m.role === 'assistant' && m.content.startsWith('您好！我是')))
     .slice(-6)
-    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
+    .map((m) => ({ role: m.role, content: m.content }))
   messages.value.push({ role: 'user', content: q })
   input.value = ''
   sending.value = true
   scrollBottom()
   try {
-    const data = await askOrderAssistant({ storeId: storeId.value, message: q, history })
-    messages.value.push({ role: 'assistant', content: data.reply, data })
+    if (mode.value === 'agent') {
+      const memberId = parseMemberId()
+      if (memberId === null) {
+        messages.value.push({ role: 'assistant', content: '会员ID 需为正整数（仅查会员/券时需要，可直接留空）。' })
+        return
+      }
+      const res = await runOrderAgent({ storeId: storeId.value, message: q, memberId, history })
+      messages.value.push({ role: 'assistant', content: res.reply, agent: res })
+    } else {
+      const data = await askOrderAssistant({ storeId: storeId.value, message: q, history })
+      messages.value.push({ role: 'assistant', content: data.reply, data })
+    }
   } catch (e) {
     messages.value.push({ role: 'assistant', content: '抱歉，咨询失败：' + errMsg(e) })
   } finally {
@@ -172,6 +389,49 @@ async function ask(text: string) {
 function send() {
   if (!input.value.trim()) return
   ask(input.value)
+}
+
+// ===== 执行记录 ====
+const historyVisible = ref(false)
+const historyLoading = ref(false)
+const historyList = ref<OrderAgentHistoryVO[]>([])
+const historyTotal = ref(0)
+const historyPage = ref(1)
+const historyDetail = ref<Record<number, OrderAgentHistoryVO>>({})
+
+function openHistory() {
+  historyVisible.value = true
+  loadHistory(1)
+}
+
+async function loadHistory(page: number) {
+  if (historyLoading.value) return
+  historyLoading.value = true
+  try {
+    const res = await listOrderAgentRuns({ pageNum: page, pageSize: 10 })
+    historyTotal.value = res.total
+    historyPage.value = page
+    historyList.value = page <= 1 ? res.list : [...historyList.value, ...res.list]
+  } catch (e) {
+    ElMessage.error('加载执行记录失败：' + errMsg(e))
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function toggleHistoryDetail(h: OrderAgentHistoryVO) {
+  if (historyDetail.value[h.id]) {
+    const next = { ...historyDetail.value }
+    delete next[h.id]
+    historyDetail.value = next
+    return
+  }
+  try {
+    const d = await getOrderAgentRunDetail(h.id)
+    historyDetail.value = { ...historyDetail.value, [h.id]: d }
+  } catch (e) {
+    ElMessage.error('加载轨迹失败：' + errMsg(e))
+  }
 }
 
 onMounted(async () => {
@@ -208,13 +468,17 @@ onMounted(async () => {
   color: var(--app-text);
 }
 .ai-sub {
-  max-width: 720px;
+  max-width: 760px;
   line-height: 1.6;
 }
 .ai-head-right {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+}
+.ai-head-right .el-button + .el-button {
+  margin-left: 0;
 }
 .chat-box {
   display: flex;
@@ -257,7 +521,7 @@ onMounted(async () => {
   background: #2b313c;
 }
 .bubble {
-  max-width: 78%;
+  max-width: 82%;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--app-surface);
@@ -268,6 +532,7 @@ onMounted(async () => {
   word-break: break-word;
 }
 .bubble.user {
+  max-width: 70%;
   background: var(--app-primary, #e8552d);
   border-color: transparent;
   color: #fff;
@@ -335,6 +600,108 @@ onMounted(async () => {
   color: var(--app-danger-text);
   font-variant-numeric: tabular-nums;
 }
+
+/* ===== Agent 轨迹 ===== */
+.agent-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+}
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.trace-details {
+  border: 1px dashed var(--app-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--app-info-bg);
+}
+.trace-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+  margin-bottom: 4px;
+}
+.step-row {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--app-border);
+  font-size: 12px;
+}
+.step-row:last-child {
+  border-bottom: none;
+}
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.step-idx {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2b313c;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-weight: 700;
+}
+.step-tool {
+  font-family: var(--app-font-mono, Consolas, Menlo, monospace);
+  font-weight: 600;
+  color: var(--app-text);
+}
+.step-thought {
+  margin: 4px 0 2px 24px;
+  line-height: 1.65;
+  color: var(--app-text-secondary);
+  white-space: pre-wrap;
+}
+.step-line {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0 24px;
+  align-items: flex-start;
+  line-height: 1.6;
+}
+.step-label {
+  flex: none;
+  width: 28px;
+}
+.step-code {
+  flex: 1;
+  font-family: var(--app-font-mono, Consolas, Menlo, monospace);
+  font-size: 11px;
+  background: #fff;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  word-break: break-all;
+}
+.step-result {
+  flex: 1;
+  color: var(--app-text);
+  word-break: break-word;
+}
+.suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  align-items: center;
+}
+.click-tag {
+  cursor: pointer;
+}
 .quick-row {
   display: flex;
   align-items: center;
@@ -352,5 +719,53 @@ onMounted(async () => {
 }
 .input-row .el-button {
   height: 54px;
+}
+
+/* ===== 历史抽屉 ===== */
+.history-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 120px;
+}
+.history-empty {
+  padding: 24px 0;
+  text-align: center;
+}
+.history-card {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.history-goal {
+  margin-top: 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--app-text);
+  word-break: break-word;
+}
+.history-reply {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.history-steps {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px dashed var(--app-border);
+  border-radius: 6px;
+  background: var(--app-info-bg);
+}
+.history-more {
+  text-align: center;
+  padding: 6px 0;
 }
 </style>

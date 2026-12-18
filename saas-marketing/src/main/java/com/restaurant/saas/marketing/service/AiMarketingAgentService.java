@@ -49,10 +49,12 @@ public class AiMarketingAgentService {
 
     private final LlmClient llmClient;
     private final MarketingAgentTools tools;
+    private final AiAgentRunService runLogService;
 
-    public AiMarketingAgentService(LlmClient llmClient, MarketingAgentTools tools) {
+    public AiMarketingAgentService(LlmClient llmClient, MarketingAgentTools tools, AiAgentRunService runLogService) {
         this.llmClient = llmClient;
         this.tools = tools;
+        this.runLogService = runLogService;
     }
 
     // ===================== 入口 =====================
@@ -73,7 +75,7 @@ public class AiMarketingAgentService {
             if (done) {
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（" + llmClient.modelName() + "）");
-                finish(vo, t0);
+                finish(ctx, vo, t0);
                 return vo;
             }
             boolean hasAction = false;
@@ -91,7 +93,7 @@ public class AiMarketingAgentService {
                 }
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（中断）");
-                finish(vo, t0);
+                finish(ctx, vo, t0);
                 return vo;
             }
             // 尚未产生副作用 → 整体降级为内置规则规划
@@ -100,20 +102,21 @@ public class AiMarketingAgentService {
             vo.setReply("（大模型调用失败，已降级为内置多步规划）" + (vo.getReply() == null ? "" : vo.getReply()));
             vo.setSource("AGENT_RULE_FALLBACK");
             vo.setSourceLabel("Agent · 内置规则多步规划（AI 暂不可用，已降级）");
-            finish(vo, t0);
+            finish(ctx, vo, t0);
             return vo;
         }
 
         runByRules(ctx, goal, vo);
         vo.setSource("AGENT_RULE");
         vo.setSourceLabel("Agent · 内置规则多步规划（未配置 AI_API_KEY）");
-        finish(vo, t0);
+        finish(ctx, vo, t0);
         return vo;
     }
 
-    private void finish(AiDtos.AgentRunVO vo, long t0) {
+    private void finish(UserContext ctx, AiDtos.AgentRunVO vo, long t0) {
         vo.setStepCount(vo.getSteps().size());
         vo.setTotalElapsedMs(System.currentTimeMillis() - t0);
+        vo.setRunId(runLogService.saveMarketingRun(ctx, vo));
     }
 
     private void resetResult(AiDtos.AgentRunVO vo) {

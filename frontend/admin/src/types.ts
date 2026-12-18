@@ -643,6 +643,7 @@ export interface AgentStepVO {
 }
 
 export interface AgentRunVO {
+  runId?: number
   goal: string
   reply: string
   source: string
@@ -659,4 +660,51 @@ export interface AgentRunVO {
   campaignSent?: number
   campaignSkipped?: number
   campaignFailed?: number
+}
+
+/** 客服 Agent 执行轨迹单步（与 AgentStepVO 结构一致） */
+export type OrderAgentStepVO = AgentStepVO
+
+export interface OrderAgentVO {
+  runId?: number
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  storeId: number
+  storeName: string
+  stepCount: number
+  totalElapsedMs: number
+  steps: OrderAgentStepVO[]
+  recommendations: AiRecommendationVO[]
+  totalAmount: string | number
+  suggestions: string[]
+}
+
+export interface OrderAgentHistoryVO {
+  id: number
+  message: string
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  stepCount: number
+  totalElapsedMs: number
+  createdAt: string
+  steps: OrderAgentStepVO[]
+}
+
+export interface AgentRunHistoryVO {
+  id: number
+  goal: string
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  stepCount: number
+  totalElapsedMs: number
+  activityIds: number[]
+  segmentId?: number
+  createdAt: string
+  steps: AgentStepVO[]
 }

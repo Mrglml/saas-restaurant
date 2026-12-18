@@ -36,6 +36,13 @@ mybatis-plus:
 saas:
   org:
     url: ${SAAS_ORG_URL:http://localhost:8104}
+  # 客服 Agent 只读工具跨服务查询（会员/券/订单），部署时由 docker-compose 注入 SAAS_*_URL
+  member:
+    url: ${SAAS_MEMBER_URL:http://localhost:8105}
+  marketing:
+    url: ${SAAS_MARKETING_URL:http://localhost:8107}
+  trade:
+    url: ${SAAS_TRADE_URL:http://localhost:8108}
   # AI 大模型（OpenAI 兼容协议）；未开启/未配 Key 时自动走内置规则推荐
   ai:
     enabled: ${AI_ENABLED:false}

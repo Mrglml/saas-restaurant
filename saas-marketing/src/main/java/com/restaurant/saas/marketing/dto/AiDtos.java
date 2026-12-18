@@ -81,6 +81,8 @@ public class AiDtos {
 
     @Data
     public static class AgentRunVO {
+        /** 落库执行记录 ID（ai_agent_run.id，失败时为 null 不影响结果） */
+        private Long runId;
         private String goal;
         private String reply;
         /** AGENT_LLM / AGENT_RULE / AGENT_RULE_FALLBACK */
@@ -98,5 +100,22 @@ public class AiDtos {
         private Integer campaignSent;
         private Integer campaignSkipped;
         private Integer campaignFailed;
+    }
+
+    /** Agent 执行历史（落库 ai_agent_run）：列表不返回 steps，详情返回完整轨迹。 */
+    @Data
+    public static class AgentRunHistoryVO {
+        private Long id;
+        private String goal;
+        private String reply;
+        private String source;
+        private String sourceLabel;
+        private boolean success;
+        private int stepCount;
+        private long totalElapsedMs;
+        private List<Long> activityIds = new ArrayList<>();
+        private Long segmentId;
+        private LocalDateTime createdAt;
+        private List<AgentStepVO> steps = new ArrayList<>();
     }
 }
