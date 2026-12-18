@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（189 例）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，23 页）、`deploy/`（Compose + K8s 清单）、自动化测试（203 例）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -25,7 +25,7 @@
 | `frontend/admin` | 5173(dev) / 8080(compose) | 商家运营后台：Vue 3.4 + Vite 5.2 + TS 5.4 + Element Plus 2.7 + Pinia 2.1 + Vue Router 4.3 + Axios 1.6；登录、概览看板、数据报表、会员规则/会员/分群、连锁商品/SKU/铺货、商品分类、门店商品、营销活动、优惠券、精准营销、订单管理（含模拟支付/取消/退款）、核销台、门店与品牌、系统管理（用户/角色/菜单/参数） |
 | `deploy/` | - | `Dockerfile`（通用 JDK8 JRE 服务镜像）、`docker-compose.yml`（10 服务 + 前端 Nginx，一键编排）、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）、`k8s/`（K8s 清单：11 Deployment + 11 Service + Ingress + ConfigMap/Secret + 10 HPA + 10 PDB） |
 
-后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；剩余模块的自动化测试（商品/组织/系统基础模块、精准营销执行等）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
+后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；剩余模块的自动化测试（商品/组织/系统基础模块）、压测与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 
@@ -192,7 +192,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
   - 拼团：2 人成团 SUCCESS，第 3 人 40910「该团已拼满」；门店库存预扣。
   - 核销码：生成/核销 USED，重复核销 40904（提示带核销时间），核销码不存在 40401。
   - 评价/退款：评价 5 星；全额退款订单 REFUNDED；重复退款 40904；pay 侧超退 40001「退款金额超过可退金额」；库存与抵扣积分回补，券保持 USED。
-  - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。
+  - 精准营销：分群 `refresh` 后 `execute` 命中 2 人、发券 1 人、已持有同模板券 skip 1 人；`preview` 支持 `segmentId` / `ruleJson` / 两者同传（segmentId 优先），分群不存在返回 `{count:0, exists:false}`。（2026-12-18 复测：新建分群 `refresh` 后 3 人；`qty=2` 活动 `execute` → `total=3, sent=2, skipped=1, failed=0`，SENT 会员各得 2 张 `CAMPAIGN` 券（bizNo 追号 `#1/#2`），SKIPPED 会员（1001）不重复发券，配额与实例数一致；修复 `CampaignService.execute` 对 `qty>1` 只发 1 张的问题——多张改走 `grantQty`）。
   - 订单分页数据范围：ALL 全量；STORE 仅本门店集合；BRAND 按 brand_id；会员仅本人。
 - **开卡/入会事件入口实测（2026-12-17）**：
   - 开卡入口 `POST /api/member/members/open-card`（新手机号 + 门店 101）→ 建会员并触发活动 11「开卡有礼」：发券 1 张（满50减10券）+ 30 积分，奖励记录 `bizType=OPEN_CARD, bizKey=CARD-{memberId}, SUCCESS`；同手机号重复开卡返回同一会员，记录仍 1 条、积分不重复；营销中继日志 `dispatch event=OPEN_CARD applied=1/0`。
@@ -208,7 +208,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（189 例，全部通过，无外部中间件依赖）**：
+- **测试用例（203 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|
@@ -220,6 +220,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 | `PayServiceTest` | `saas-pay` | 16 | 真实 H2 + Flyway + Mock trade/marketing Feign：建支付单自动 PT 单号与同 payNo 幂等/校验；渠道回调成功（INIT→SUCCESS + 通知 orderPaid + 回调日志）、重复回调幂等重推、金额不符 40903、失败回调及重复（FAILED_IDEMPOTENT）、已成功/已关闭再回调 40904、充值回调结算回填赠金/积分/余额/券；业务通知异常归一（40904 原样 / 50301）与回调重放自愈；关单（INIT→CLOSED/幂等/已支付原样/缺租户 40001）；退款默认全额、分次累计、超退 40001、未支付 40904、退款单落库 SUCCESS；查询数据范围（ALL/BRAND/STORE/会员越权 40301、跨租户 40401） |
 | `MemberRuleServiceTest` | `saas-member` | 10 | 真实 H2 + Flyway + Mock 组织 Feign：DEFAULT < TENANT < BRAND < STORE 生效合并与无配置租户走 DEFAULT；Caffeine 缓存命中/写路径与 `invalidateTenant` 失效；upsert 版本递增 + 每次审计；门店覆盖 OVERRIDE 与 deleteRule RESET 回落；参数校验与多 item 事务原子性（部分非法整批回滚）；读/写访问控制（门店仅本店、品牌仅本品牌、TENANT 仅连锁管理员）；强制下发 TENANT/BRAND/STORE 清理下层覆盖（含 org 不可用 50301）；审计分页租户隔离与分页边界 |
 | `TagAutoServiceTest` | `saas-member` | 8 | 真实 H2 + Flyway（不 Mock）：新建 AUTO 标签立即打标与重复执行幂等（边界值命中）；规则收紧移除失效 AUTO 绑定、放宽重新补绑；手工 MANUAL 绑定不被移除/不重复插入；and/or/not 组合规则；停用/改 MANUAL 只清 AUTO 绑定（重新启用自动补回）；AUTO 规则校验（空/坏 JSON/非对象/缺 op/未知字段/非法操作符/tag 非法操作符/in 非数组 → 40001）；租户刷新跳过存量空规则标签、非法规则计 failed 不阻断其它标签；多租户隔离与全量任务 |
+| `CampaignServiceTest` | `saas-marketing` | 14 | 真实 H2 + Flyway + Mock 会员分群 Feign：精准营销活动创建/改名/分页仅认 `COUPON_DIRECTED`（非精准营销 40001、跨租户 40401、缺 segmentId/condition 40001、缺 couponActivityId 40001、券模板须本租户 COUPON）；圈人预览 `segmentId`/`ruleJson` 透传租户并回填人数，返回 null/空计数归 0，分群不存在 40401 → `{count:0, exists:false}`，BAD_REQUEST 透传、会员异常 50301；执行分批发券写 SENT 明细（批次号 `CMP{活动id}-时间戳`、券 CAMPAIGN 发放、明细指向首张实例、配额累加）；默认 `skipGranted=true` 已持券记 SKIPPED「已持有该券模板的券」且重复执行全跳过不增券；`skipGranted=false` 允许同模板多张；`qty=2` 一次发 2 张（发放日志 `#1/#2`）；配额耗尽/超每人限领/券模板未启用记 FAILED 不阻断其他会员；停用/过期 40908、缺 segmentId/缺 couponActivityId/券模板类型错误 40001、不存在 40401；分群拉取异常 50301/40401 不落数据；空分群全 0；分群满 100 人翻页共 103 人全部发券；执行明细分页倒序/状态筛选/size 收敛/租户隔离 |
 | `MemberEventEntryTest` | `saas-member` | 14 | 真实 H2 + Flyway + Mock 组织/营销 Feign：开卡入口新手机号建会员并派发 `OPEN_CARD`（`CARD-{id}`，含品牌归属）；已存在会员开卡幂等返回并重发同一 bizKey（营销去重）、等级取当前等级；营销中继 dispatch 抛异常不影响开卡落库；入会入口带邀请码（去空格）绑定 `inviter_id` + 写 `mem_invite`，派发 `JOIN_MEMBER`（`JOIN-{id}`）与 `INVITE_REGISTER`（发给邀请人、`INVITE-{inviteeId}`、取邀请人等级）；不带邀请码仅发 `JOIN_MEMBER`；非法邀请码 40001 无副作用、自己邀请码 40001、已注册会员补入会仅绑定/仅发一次邀请奖励且重复入会不改绑；默认创建 `REGISTER`（`REG-{id}`）重复手机号 40001；`scene=open_card` 仅发开卡事件、`scene=JOIN_MEMBER` 绑定邀请人；未知 scene 40001、跨租户门店 40401；内部 register 支持 eventType 且重复手机号幂等；bizKey 规则 |
 | `GroupBuyServiceTest` | `saas-trade` | 12 | 真实 H2 + Flyway + Mock 全部 Feign：开团落库（团 OPEN/joined=1 + 订单 GROUP_BUY + 明细 + 活动优惠 + 团长记录 + 建支付单）；活动类型/未启用/未开始/商品不在范围/超限购/快照不存在/营销异常校验；每人限购按非 CLOSED 订单累计与关闭释放；库存不足 40901 无副作用；建支付单失败回补库存不落库；无门店与活动 STORE 范围补全门店；参团名额条件更新（第 3 人置 SUCCESS）、重复参团 40904、满员/过期/FAILED 40910、过期团置 EXPIRED；参团库存/支付失败补偿（成员与 joined 不变）；团详情查询降级与跨租户 40401；过期任务只处理超时 OPEN 团 |
 | `SeckillOrderServiceTest` | `saas-trade` | 8 | 真实 H2 + Flyway + Mock 全部 Feign：秒杀成功（营销预占秒杀库存 → 建支付单 → 落单 + 明细/活动明细/试算步骤、不占门店库存）；幂等重放不重复预占/建支付单、同 key 不同请求 40902、处理中 40909、订单类型不符 40902；参数与登录校验；预占失败透传 40901 / 未知异常与空响应 50301；建支付单失败回补秒杀库存（bizNo=orderNo/qty 一致）不落库；无门店跳过查价名称兜底；查价异常降级 |
