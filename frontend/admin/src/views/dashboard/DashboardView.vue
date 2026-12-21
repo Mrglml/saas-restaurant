@@ -112,9 +112,14 @@ onMounted(async () => {
   border-radius: 12px;
   padding: 18px 20px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
+}
+.hero > div:first-child {
+  min-width: 0;
 }
 .hero h2 {
   margin: 0 0 4px;
@@ -162,7 +167,7 @@ onMounted(async () => {
 }
 .ability-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   gap: 10px;
 }
 .ability {
@@ -192,5 +197,22 @@ onMounted(async () => {
   font-size: 13px;
   line-height: 1.9;
   color: var(--app-text);
+}
+
+@media (max-width: 760px) {
+  .hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 16px;
+  }
+  .hero h2 {
+    font-size: 18px;
+  }
+  .stat-card {
+    padding: 12px;
+  }
+  .stat-value {
+    font-size: 24px;
+  }
 }
 </style>

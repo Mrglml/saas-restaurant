@@ -28,6 +28,8 @@
 后续待建：Nacos/Redis/RocketMQ 实装（当前仍为 H2 内存库、无 Redis/RocketMQ，缓存仅单机 Caffeine，跨服务事件为同步 Feign，异步化/分布式锁/延迟关单等见 M3 TODO）；前端体验补全（逐页人工验收）；压测、浏览器逐页验收与 K8s/Compose 真实环境冒烟（详见 `docs/16-测试与验收报告.md` 与 `docs/18-迭代维护协议.md` §8）。
 
 > **云上 MySQL 8 实测通过（2026-12-21）**：阿里云轻量 4核8G（Ubuntu 22.04 + JDK 8 + MySQL 8.0.46 + Nginx，无 Docker）部署 10 服务 + 前端，Flyway `V1` 结构 + `V2` MySQL 种子 8 库 61 表全部成功；已跑 `scripts/seed_demo_data.py`（100 会员/100 订单/10 充值）与真实大模型 `deepseek-chat` Function Calling（点餐助手/客服 Agent/营销 Agent），重启服务数据仍保留。部署步骤见 `docs/17` §10.1.1；示例入口 `http://<ECS公网IP>`（Nginx 80 → 前端静态 + `/api` 反代 8100）。
+>
+> **移动端 390px 响应式（2026-12-21）**：`<760px` 侧栏折叠为抽屉（顶栏菜单按钮 + 遮罩，跳转自动收起）、顶栏仅留头像、看板能力网格单列、`.page` 内边距 12px；公网 Playwright 回归 **36/36 通过**（390px `scrollWidth=390` 无横向溢出、1440px 桌面端回归通过、登录守卫/token 存 sessionStorage/11 API 2xx/零 JS 错误与失败请求）；规范见 `docs/13` §4.3，记录见 `docs/16` B31。
 
 ### 文档包（`docs/`，00~18 共 19 篇 + `v1/` 归档）
 

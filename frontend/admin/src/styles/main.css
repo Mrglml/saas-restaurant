@@ -21,6 +21,12 @@ body {
   padding: 16px 20px 24px;
 }
 
+@media (max-width: 760px) {
+  .page {
+    padding: 12px 12px 20px;
+  }
+}
+
 .page-card {
   background: #fff;
   border-radius: 10px;

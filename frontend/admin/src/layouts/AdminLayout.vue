@@ -1,6 +1,7 @@
 <template>
   <el-container class="layout">
-    <el-aside width="216px" class="sidebar">
+    <div v-if="drawerOpen" class="sidebar-mask" @click="drawerOpen = false"></div>
+    <el-aside width="216px" class="sidebar" :class="{ open: drawerOpen }">
       <div class="brand">
         <div class="brand-logo">食</div>
         <div>
@@ -15,6 +16,7 @@
         background-color="#1d2129"
         text-color="#c9cdd4"
         active-text-color="#ffffff"
+        @select="drawerOpen = false"
       >
         <el-menu-item index="/dashboard">
           <el-icon><DataBoard /></el-icon>
@@ -137,20 +139,25 @@
       </el-menu>
     </el-aside>
 
-    <el-container>
+    <el-container class="body">
       <el-header class="header">
-        <div class="header-title">{{ route.meta.title || '商家后台' }}</div>
+        <div class="header-left">
+          <button class="menu-btn" type="button" aria-label="展开或收起导航" @click="drawerOpen = !drawerOpen">
+            <el-icon :size="18"><Menu /></el-icon>
+          </button>
+          <div class="header-title">{{ route.meta.title || '商家后台' }}</div>
+        </div>
         <div class="header-right">
-          <el-tag size="small" effect="plain" type="info" v-if="profile?.dataScope">
+          <el-tag class="header-tag" size="small" effect="plain" type="info" v-if="profile?.dataScope">
             数据范围 {{ scopeLabel(profile.dataScope) }}
           </el-tag>
-          <el-tag size="small" effect="plain" v-for="r in profile?.roleCodes || []" :key="r">
+          <el-tag class="header-tag" size="small" effect="plain" v-for="r in profile?.roleCodes || []" :key="r">
             {{ r }}
           </el-tag>
           <el-dropdown @command="onCommand">
             <span class="user-chip">
               <el-avatar :size="26" class="avatar">{{ avatarText }}</el-avatar>
-              {{ profile?.displayName || profile?.username || '未登录' }}
+              <span class="user-name">{{ profile?.displayName || profile?.username || '未登录' }}</span>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
@@ -171,7 +178,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
@@ -186,6 +193,7 @@ import {
   Goods,
   List,
   MagicStick,
+  Menu,
   OfficeBuilding,
   Present,
   PriceTag,
@@ -209,6 +217,14 @@ const auth = useAuthStore()
 
 const profile = computed(() => auth.profile)
 const activePath = computed(() => route.path)
+const drawerOpen = ref(false)
+
+watch(
+  () => route.fullPath,
+  () => {
+    drawerOpen.value = false
+  }
+)
 const avatarText = computed(() => {
   const n = profile.value?.displayName || profile.value?.username || '客'
   return n.slice(0, 1).toUpperCase()
@@ -231,12 +247,21 @@ async function onCommand(cmd: string) {
 <style scoped>
 .layout {
   height: 100%;
+  min-width: 0;
+}
+.sidebar-mask {
+  display: none;
 }
 .sidebar {
+  flex-shrink: 0;
   background: var(--app-sidebar-bg);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  z-index: 2001;
+}
+.body {
+  min-width: 0;
 }
 .brand {
   display: flex;
@@ -296,16 +321,43 @@ async function onCommand(cmd: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 0 20px;
+  min-width: 0;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
 }
 .header-title {
   font-size: 15px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--app-text);
+  cursor: pointer;
+  flex-shrink: 0;
 }
 .header-right {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 .user-chip {
   display: inline-flex;
@@ -314,6 +366,7 @@ async function onCommand(cmd: string) {
   font-size: 13px;
   cursor: pointer;
   margin-left: 6px;
+  min-width: 0;
 }
 .avatar {
   background: var(--el-color-primary);
@@ -323,5 +376,44 @@ async function onCommand(cmd: string) {
 .main {
   padding: 0;
   overflow-y: auto;
+  min-width: 0;
+}
+
+/* 窄屏（<760px）：侧栏折叠为抽屉，顶栏只保留菜单按钮与头像，避免横向溢出 */
+@media (max-width: 760px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 4px 0 18px rgba(20, 24, 31, 0.18);
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar-mask {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(20, 24, 31, 0.45);
+  }
+  .menu-btn {
+    display: inline-flex;
+  }
+  .header {
+    padding: 0 12px;
+  }
+  .header-right .header-tag {
+    display: none;
+  }
+  .user-chip {
+    margin-left: 0;
+  }
+  .user-name {
+    display: none;
+  }
 }
 </style>
