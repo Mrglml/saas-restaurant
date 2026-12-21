@@ -31,6 +31,8 @@ public class TradeOrder {
     private BigDecimal pointsAmount;
     private BigDecimal payableAmount;
     private BigDecimal paidAmount;
+    /** 累计已退金额（部分退款可多次，剩余可退 = paidAmount - refundedAmount） */
+    private BigDecimal refundedAmount;
     private Long couponInstanceId;
     private Integer usedPoints;
     private String calcStepsJson;

@@ -19,6 +19,46 @@ public class TradeDtos {
     }
 
     @Data
+    public static class CartAddReq {
+        private Long storeId;
+        private Long productId;
+        private Long skuId;
+        private Integer qty;
+        /** 可选：会员 ID（不传用当前登录用户） */
+        private Long memberId;
+    }
+
+    @Data
+    public static class CartQtyReq {
+        private Integer qty;
+    }
+
+    @Data
+    public static class CartItemVO {
+        private Long id;
+        private Long storeId;
+        private Long productId;
+        private Long skuId;
+        private Integer qty;
+        private String productName;
+        private String spec;
+        private String unit;
+        private BigDecimal price;
+        private Boolean saleable;
+        private BigDecimal amount;
+    }
+
+    @Data
+    public static class CartVO {
+        private Long storeId;
+        private Long memberId;
+        private int totalQty;
+        private BigDecimal totalAmount = BigDecimal.ZERO;
+        private boolean allSaleable;
+        private List<CartItemVO> items = new ArrayList<>();
+    }
+
+    @Data
     public static class CalculateReq {
         private Long storeId;
         private Long memberId;
@@ -145,6 +185,7 @@ public class TradeDtos {
         private BigDecimal pointsAmount;
         private BigDecimal payableAmount;
         private BigDecimal paidAmount;
+        private BigDecimal refundedAmount;
         private Long couponInstanceId;
         private Integer usedPoints;
         private LocalDateTime expireTime;
@@ -174,6 +215,7 @@ public class TradeDtos {
         private BigDecimal pointsAmount;
         private BigDecimal payableAmount;
         private BigDecimal paidAmount;
+        private BigDecimal refundedAmount;
         private LocalDateTime expireTime;
         private LocalDateTime paidTime;
         private LocalDateTime closedTime;
@@ -199,6 +241,12 @@ public class TradeDtos {
         private String refundStatus;
         private BigDecimal amount;
         private String reason;
+        /** 累计已退金额（含本次） */
+        private BigDecimal refundedAmount;
+        /** 剩余可退金额 */
+        private BigDecimal remainingRefundable;
+        /** 本次退款后是否已全额退完 */
+        private Boolean fullRefund;
     }
 
     @Data

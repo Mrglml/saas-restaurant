@@ -99,7 +99,21 @@ public class CampaignService {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.restaurant.saas.framework.redis.DistributedLock distributedLock;
+
+    /** 精准营销执行（多实例分布式锁防重复发放：同活动同一时间仅一个执行者）。 */
     public CampaignDtos.ExecuteVO execute(UserContext ctx, Long id) {
+        if (distributedLock == null) return doExecute(ctx, id);
+        CampaignDtos.ExecuteVO vo = distributedLock.executeWithLock(
+                "campaign-execute:" + ctx.getTenantId() + ":" + id, 180000L, () -> doExecute(ctx, id));
+        if (vo == null) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "活动正在执行中，请稍后重试");
+        }
+        return vo;
+    }
+
+    private CampaignDtos.ExecuteVO doExecute(UserContext ctx, Long id) {
         Long tenantId = ctx.getTenantId();
         MktActivity a = requireCampaign(tenantId, id);
         if ("DISABLED".equals(a.getStatus()) || "EXPIRED".equals(a.getStatus())) {

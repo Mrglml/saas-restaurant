@@ -47,4 +47,8 @@ public interface MarketingFeignClient {
                                                     @RequestParam("tenantId") Long tenantId,
                                                     @RequestParam(value = "status", required = false) String status,
                                                     @RequestParam(value = "limit", defaultValue = "20") Integer limit);
+
+    /** 退款追回活动奖励（积分/成长值按累计退款比例追回，幂等：orderNo+refundNo）。 */
+    @PostMapping("/rewards/revoke")
+    MarketingApiDtos.RevokeResp revokeRewards(@RequestBody MarketingApiDtos.RevokeReq req);
 }

@@ -105,6 +105,11 @@ public class MemberInternalController {
         return memberService.growthAdd(req);
     }
 
+    @PostMapping("/growth/change")
+    public InternalDtos.GrowthResultVO growthChange(@RequestBody InternalDtos.GrowthChangeReq req) {
+        return memberService.growthChange(req);
+    }
+
     @PostMapping("/balance/add")
     public InternalDtos.BalanceResultVO balanceAdd(@RequestBody InternalDtos.BalanceReq req) {
         return memberService.balanceAdd(req);

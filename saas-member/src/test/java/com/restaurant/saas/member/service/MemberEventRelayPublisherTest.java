@@ -3,9 +3,11 @@ package com.restaurant.saas.member.service;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.mq.MemberEventMessage;
+import com.restaurant.saas.framework.mq.MqProducer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -16,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -108,5 +111,77 @@ class MemberEventRelayPublisherTest {
         m3.setTs(null);
         assertTrue(MemberEventRelayPublisher.bizKeyOf(m3).startsWith("JOIN_MEMBER-1003-0"));
         assertFalse(MemberEventRelayPublisher.bizKeyOf(m).isEmpty());
+    }
+
+    private static MemberEventRelayPublisher mqPublisher(MarketingFeignClient client, MqProducer producer) {
+        MemberEventRelayPublisher publisher = new MemberEventRelayPublisher(client);
+        ReflectionTestUtils.setField(publisher, "mqEnabled", true);
+        ReflectionTestUtils.setField(publisher, "mqProducer", producer);
+        return publisher;
+    }
+
+    @Test
+    void mqEnabledSendsToRocketMqInsteadOfSyncFeign() {
+        MarketingFeignClient client = mock(MarketingFeignClient.class);
+        MqProducer producer = mock(MqProducer.class);
+        when(producer.send(any(), any(), any(), any())).thenReturn(true);
+        mqPublisher(client, producer).publish(msg("REGISTER", "REG-1003"));
+
+        verify(producer, times(1)).send(eq("MEMBER_EVENT"), eq("REGISTER"), eq("REG-1003"), any(MemberEventMessage.class));
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void mqEnabledSendsAfterCommitInsideTransaction() {
+        MarketingFeignClient client = mock(MarketingFeignClient.class);
+        MqProducer producer = mock(MqProducer.class);
+        when(producer.send(any(), any(), any(), any())).thenReturn(true);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            mqPublisher(client, producer).publish(msg("OPEN_CARD", "CARD-1003"));
+            verify(producer, never()).send(any(), any(), any(), any());
+            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
+            assertEquals(1, syncs.size());
+            syncs.forEach(TransactionSynchronization::afterCommit);
+            verify(producer, times(1)).send(eq("MEMBER_EVENT"), eq("OPEN_CARD"), eq("CARD-1003"), any(MemberEventMessage.class));
+            verifyNoInteractions(client);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void mqSendFalseFallsBackToSyncFeign() {
+        MarketingFeignClient client = mock(MarketingFeignClient.class);
+        when(client.dispatchRewards(any())).thenReturn(new MarketingApiDtos.DispatchResp());
+        MqProducer producer = mock(MqProducer.class);
+        when(producer.send(any(), any(), any(), any())).thenReturn(false);
+        mqPublisher(client, producer).publish(msg("JOIN_MEMBER", "JOIN-1003"));
+
+        verify(producer, times(1)).send(eq("MEMBER_EVENT"), eq("JOIN_MEMBER"), eq("JOIN-1003"), any(MemberEventMessage.class));
+        ArgumentCaptor<MarketingApiDtos.DispatchReq> cap = ArgumentCaptor.forClass(MarketingApiDtos.DispatchReq.class);
+        verify(client, times(1)).dispatchRewards(cap.capture());
+        assertEquals("JOIN-1003", cap.getValue().getBizKey());
+    }
+
+    @Test
+    void mqSendExceptionFallsBackToSyncFeign() {
+        MarketingFeignClient client = mock(MarketingFeignClient.class);
+        when(client.dispatchRewards(any())).thenReturn(new MarketingApiDtos.DispatchResp());
+        MqProducer producer = mock(MqProducer.class);
+        when(producer.send(any(), any(), any(), any())).thenThrow(new RuntimeException("broker down"));
+        MemberEventRelayPublisher publisher = mqPublisher(client, producer);
+        assertDoesNotThrow(() -> publisher.publish(msg("SIGN_IN", "SIGN-1003-1")));
+
+        verify(client, times(1)).dispatchRewards(any());
+    }
+
+    @Test
+    void mqEnabledStillSkipsLevelUp() {
+        MarketingFeignClient client = mock(MarketingFeignClient.class);
+        MqProducer producer = mock(MqProducer.class);
+        mqPublisher(client, producer).publish(msg("LEVEL_UP", "LEVEL-1003-2"));
+        verifyNoInteractions(producer);
+        verifyNoInteractions(client);
     }
 }

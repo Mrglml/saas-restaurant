@@ -197,13 +197,24 @@
 | GET | `/api/trade/orders` | 订单分页（数据范围收敛） | `pageNum/pageSize/status/orderType/memberId/storeId` |
 | GET | `/api/trade/orders/{orderNo}` | 订单详情（items/promos/steps/review/支付信息） | 越权 40301/40401 |
 | POST | `/api/trade/orders/{orderNo}/cancel` | 取消（仅 CREATED，释放库存/积分/券、关支付单） | `{reason?}`；重复取消幂等 |
-| POST | `/api/trade/orders/{orderNo}/refund` | 全额退款（PAID/COMPLETED → REFUNDED；券不退、奖励不追回） | `{reason?}`；重复退款 40904 |
+| POST | `/api/trade/orders/{orderNo}/refund` | 退款（**支持部分退款/多次退款**）：`amount` 缺省退剩余可退；累计≤实付；全额退完置 REFUNDED 并回补库存/返还抵扣积分并追回活动奖励积分/成长值，部分退款保持 PAID/COMPLETED 且不释放资源；券不退回 | `{amount?, reason?}` → `{orderNo, orderStatus, refundNo, refundStatus, amount, reason, refundedAmount, remainingRefundable, fullRefund}`；超可退/金额≤0 40001，状态不符 40904 |
 | POST | `/api/trade/orders/{orderNo}/review` | 评价（1–5 星） | `{rating, content?}` |
 | POST | `/api/trade/seckill-orders` | 秒杀下单（固定活动价，不走 8 步试算） | 头 `Idempotency-Key`（可选）；`{activityId, skuId, qty, storeId, memberId}`；超 perLimit 40901、活动时间 40908 |
 | POST | `/api/trade/group-buy/groups` | 拼团开团 | `{activityId, productId, qty, storeId, memberId}` |
 | POST | `/api/trade/group-buy/groups/{id}/join` | 参团（满员/过期 40910，同会员重复参团 40001） | `{memberId, productId?, qty?, storeId?}` |
 | GET | `/api/trade/group-buy/groups/{id}` | 团详情（成员列表、need、状态） | — |
 | POST | `/api/trade/redeem-codes/{code}/verify` | 核销码核销（UNUSED→USED） | `{verifyStoreId}`；重复 40904（带核销时间）、不存在 40401 |
+
+**购物车（2026-12-21 新增，门户/后台通用）**：
+
+| 方法 | 路径 | 说明 | 请求 | 响应 |
+|---|---|---|---|---|
+| GET | `/api/trade/cart` | 购物车列表（实时算价） | `storeId`（必填）、`memberId?`（不传用当前用户） | `{storeId, memberId, totalQty, totalAmount, allSaleable, items:[{id, storeId, productId, skuId, qty, productName, spec, unit, price, saleable, amount}]}` |
+| POST | `/api/trade/cart/items` | 加入购物车（同商品同规格合并，上限 99） | `{storeId, productId, skuId?, qty(1~99), memberId?}` | 同购物车列表 |
+| PUT | `/api/trade/cart/items/{id}` | 修改数量（`qty<=0` 删除） | `{qty}` | 同购物车列表 |
+| DELETE | `/api/trade/cart/items/{id}` | 删除条目 | 路径 id | 同购物车列表 |
+| DELETE | `/api/trade/cart` | 清空该门店购物车 | `storeId`、`memberId?` | 空购物车 |
+
 
 ### 2.9 pay（8109）
 
@@ -232,6 +243,7 @@
 | member | POST | `/internal/member/points/check`、`/points/deduct`、`/points/release`、`/points/add`、`/points/refund`、`/points/change` | trade/marketing/pay：积分校验、扣减、回补、返还（幂等 bizNo） |
 | member | GET | `/internal/member/members/ids` | marketing 精准营销：全员发券取会员 ID |
 | member | POST | `/internal/member/growth/add` | trade/marketing：成长值累加 + 重算等级（触发 LEVEL_UP） |
+| member | POST | `/internal/member/growth/change` | 退款追回奖励：成长值负数扣减（最高扣到 0、不降级、`GROWTH_CHANGE` 流水按 bizNo 幂等） |
 | member | POST | `/internal/member/balance/add` | marketing 充值结算：余额入账（幂等） |
 | member | POST | `/internal/member/segments/preview` | marketing 精准营销预览 |
 | member | GET | `/internal/member/segments/{id}/members` | marketing 精准营销执行取分群成员 |
@@ -241,6 +253,7 @@
 | marketing | POST | `/internal/marketing/coupons/lock`、`/release`、`/use` | trade 下单锁券/失败释放/支付核销 |
 | marketing | POST | `/internal/marketing/coupons/grant` | trade/pay 发券 |
 | marketing | POST | `/internal/marketing/rewards/dispatch` | trade `orderPaid` 后发奖（ORDER_REWARD） |
+| marketing | POST | `/internal/marketing/rewards/revoke` | trade 退款后追回奖励（按累计退款比例增量追回积分/成长值，券不追回，幂等 orderNo+refundNo） |
 | marketing | POST | `/internal/marketing/topup/settle` | pay 充值回调结算赠送 |
 | marketing | POST | `/internal/marketing/seckill/reserve`、`/release` | trade 秒杀预占/取消回补 |
 | marketing | GET | `/internal/marketing/activities/{id}/snapshot` | trade 拼团/秒杀活动快照 |

@@ -63,6 +63,16 @@ public class InternalDtos {
         private String bizNo;
     }
 
+    /** 成长值变动（退款追回奖励：delta 负值扣减，最低扣到 0，不降级；幂等 bizNo）。 */
+    @Data
+    public static class GrowthChangeReq {
+        private Long tenantId;
+        private Long memberId;
+        private Integer delta;
+        private String bizNo;
+        private String remark;
+    }
+
     @Data
     public static class BalanceReq {
         private Long tenantId;

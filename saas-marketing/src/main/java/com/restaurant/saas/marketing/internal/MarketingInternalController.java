@@ -9,6 +9,7 @@ import com.restaurant.saas.marketing.service.ActivityService;
 import com.restaurant.saas.common.result.PageResult;
 import com.restaurant.saas.marketing.service.CalculateService;
 import com.restaurant.saas.marketing.service.CouponService;
+import com.restaurant.saas.marketing.service.RewardRevokeService;
 import com.restaurant.saas.marketing.service.RewardService;
 import com.restaurant.saas.marketing.service.SeckillService;
 import com.restaurant.saas.marketing.service.TopupService;
@@ -31,16 +32,18 @@ public class MarketingInternalController {
     private final CalculateService calculateService;
     private final CouponService couponService;
     private final RewardService rewardService;
+    private final RewardRevokeService rewardRevokeService;
     private final TopupService topupService;
     private final SeckillService seckillService;
     private final ActivityService activityService;
 
     public MarketingInternalController(CalculateService calculateService, CouponService couponService,
-                                       RewardService rewardService, TopupService topupService,
+                                       RewardService rewardService, RewardRevokeService rewardRevokeService, TopupService topupService,
                                        SeckillService seckillService, ActivityService activityService) {
         this.calculateService = calculateService;
         this.couponService = couponService;
         this.rewardService = rewardService;
+        this.rewardRevokeService = rewardRevokeService;
         this.topupService = topupService;
         this.seckillService = seckillService;
         this.activityService = activityService;
@@ -77,6 +80,12 @@ public class MarketingInternalController {
     @PostMapping("/rewards/dispatch")
     public MarketingApiDtos.DispatchResp dispatch(@RequestBody MarketingApiDtos.DispatchReq req) {
         return rewardService.dispatch(req);
+    }
+
+    /** 退款追回活动奖励（积分/成长值按累计退款比例追回，幂等）。 */
+    @PostMapping("/rewards/revoke")
+    public MarketingApiDtos.RevokeResp revoke(@RequestBody MarketingApiDtos.RevokeReq req) {
+        return rewardRevokeService.revoke(req);
     }
 
     @PostMapping("/topup/settle")

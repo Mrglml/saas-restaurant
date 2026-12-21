@@ -102,6 +102,10 @@
         </el-menu-item-group>
 
         <el-menu-item-group title="交易中心">
+          <el-menu-item index="/trade/cart">
+            <el-icon><ShoppingCart /></el-icon>
+            <span>购物车</span>
+          </el-menu-item>
           <el-menu-item index="/trade/orders">
             <el-icon><List /></el-icon>
             <span>订单管理</span>
@@ -188,6 +192,7 @@ import {
   Promotion,
   Setting,
   Shop,
+  ShoppingCart,
   Ticket,
   Timer,
   Tools,

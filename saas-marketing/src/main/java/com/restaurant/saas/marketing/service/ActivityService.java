@@ -276,7 +276,7 @@ public class ActivityService {
     @SuppressWarnings("unchecked")
     public List<MktActivity> activeActivities(Long tenantId, Long brandId, Long storeId) {
         String key = tenantId + ":active:" + (brandId == null ? 0 : brandId) + ":" + storeId;
-        List<MktActivity> cached = cache.get(key);
+        List<MktActivity> cached = cache.getActivities(key);
         if (cached != null) return cached;
         LocalDateTime now = LocalDateTime.now();
         LambdaQueryWrapper<MktActivity> qw = new LambdaQueryWrapper<MktActivity>()
@@ -293,7 +293,7 @@ public class ActivityService {
         });
         qw.orderByDesc(MktActivity::getPriority).orderByAsc(MktActivity::getId);
         List<MktActivity> list = activityMapper.selectList(qw);
-        cache.put(key, list);
+        cache.putActivities(key, list);
         return list;
     }
 

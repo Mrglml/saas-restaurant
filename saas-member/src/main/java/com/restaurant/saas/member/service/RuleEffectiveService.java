@@ -1,25 +1,39 @@
 package com.restaurant.saas.member.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.restaurant.saas.member.dto.RuleDtos;
 import com.restaurant.saas.member.entity.MemMemberRule;
 import com.restaurant.saas.member.mapper.MemMemberRuleMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
  * 生效会员规则：DEFAULT &lt; TENANT &lt; BRAND &lt; STORE 稀疏覆盖合并。
- * 本实例用 Caffeine 缓存合并结果（TTL 10min），写路径主动按租户失效；
- * TODO(M2)：接 Redis {t:tid}:mcfg:{storeId} + RocketMQ CFG_CHANGED 广播失效。
+ * 两级缓存：L1 本地 Caffeine（10 分钟），L2 Redis（saas.redis.enabled=true，key saas:cache:member:rule:{tenantId}:{brandId}:{storeId}）；
+ * 写路径按租户失效（本地 + Redis）。
  */
 @Service
 public class RuleEffectiveService {
+
+    private static final Logger log = LoggerFactory.getLogger(RuleEffectiveService.class);
+    private static final String PREFIX = "saas:cache:member:rule:";
+    private static final Duration TTL = Duration.ofMinutes(10);
+    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
 
     /** 系统默认值（docs/03 §3.1）。 */
     public static final Map<String, String> DEFAULTS;
@@ -42,13 +56,45 @@ public class RuleEffectiveService {
             .expireAfterWrite(10, TimeUnit.MINUTES)
             .build();
 
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
+
+    @Value("${saas.redis.enabled:false}")
+    private boolean redisEnabled;
+
     public RuleEffectiveService(MemMemberRuleMapper ruleMapper) {
         this.ruleMapper = ruleMapper;
     }
 
     public Map<String, RuleDtos.RuleItemVO> get(Long tenantId, Long brandId, Long storeId) {
         String key = cacheKey(tenantId, brandId, storeId);
-        return cache.get(key, k -> compute(tenantId, brandId, storeId));
+        Map<String, RuleDtos.RuleItemVO> local = cache.getIfPresent(key);
+        if (local != null) return local;
+        if (redisEnabled && redisTemplate != null) {
+            try {
+                String json = redisTemplate.opsForValue().get(PREFIX + key);
+                if (json != null) {
+                    Map<String, RuleDtos.RuleItemVO> cached = MAPPER.readValue(json,
+                            new TypeReference<Map<String, RuleDtos.RuleItemVO>>() {});
+                    if (cached != null) {
+                        cache.put(key, cached);
+                        return cached;
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[CACHE] 读取 Redis 会员规则缓存失败 key={} err={}", key, e.getMessage());
+            }
+        }
+        Map<String, RuleDtos.RuleItemVO> computed = compute(tenantId, brandId, storeId);
+        cache.put(key, computed);
+        if (redisEnabled && redisTemplate != null) {
+            try {
+                redisTemplate.opsForValue().set(PREFIX + key, MAPPER.writeValueAsString(computed), TTL);
+            } catch (Exception e) {
+                log.warn("[CACHE] 写入 Redis 会员规则缓存失败 key={} err={}", key, e.getMessage());
+            }
+        }
+        return computed;
     }
 
     public Map<String, RuleDtos.RuleItemVO> compute(Long tenantId, Long brandId, Long storeId) {
@@ -75,11 +121,19 @@ public class RuleEffectiveService {
         return rules;
     }
 
-    /** 写路径变更后失效本租户全部合并缓存（保守失效；TODO MQ 精准按 storeId 失效）。 */
+    /** 写路径变更后失效本租户全部合并缓存（本地 + Redis）。 */
     public void invalidateTenant(Long tenantId) {
         if (tenantId == null) return;
         String prefix = tenantId + ":";
         cache.asMap().keySet().removeIf(k -> k.startsWith(prefix));
+        if (redisEnabled && redisTemplate != null) {
+            try {
+                Set<String> keys = redisTemplate.keys(PREFIX + tenantId + ":*");
+                if (keys != null && !keys.isEmpty()) redisTemplate.delete(keys);
+            } catch (Exception e) {
+                log.warn("[CACHE] 清理 Redis 会员规则缓存失败 tenantId={} err={}", tenantId, e.getMessage());
+            }
+        }
     }
 
     private String cacheKey(Long tenantId, Long brandId, Long storeId) {

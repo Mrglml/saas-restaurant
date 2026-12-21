@@ -36,6 +36,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -386,5 +388,134 @@ class OrderServiceTest {
         // 其他租户查不到（租户隔离）
         BizException e4 = catchThrowableOfType(() -> orderService.internalBrief(2L, created.getOrderNo()), BizException.class);
         assertThat(e4.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    // ===================== 退款（部分退款 / 多次退款 / 奖励追回 / 异常回滚） =====================
+
+    private static PayApiDtos.RefundVO refundOk(String refundNo, String amount) {
+        PayApiDtos.RefundVO rv = new PayApiDtos.RefundVO();
+        rv.setRefundNo(refundNo);
+        rv.setStatus("SUCCESS");
+        rv.setAmount(new BigDecimal(amount));
+        return rv;
+    }
+
+    private static TradeDtos.RefundReq refundReq(String amount, String reason) {
+        TradeDtos.RefundReq r = new TradeDtos.RefundReq();
+        r.setAmount(amount == null ? null : new BigDecimal(amount));
+        r.setReason(reason);
+        return r;
+    }
+
+    private String createPaidOrder(String idemKey, long memberId) {
+        when(productFeignClient.settle(any())).thenReturn(stockOk());
+        when(marketingFeignClient.dispatchRewards(any())).thenReturn(new MarketingApiDtos.DispatchResp());
+        TradeDtos.OrderCreateVO created = orderService.create(ctx(), idemKey, req(memberId, null, null, item(1001L, 2)));
+        TradeApiDtos.PaidReq paid = new TradeApiDtos.PaidReq();
+        paid.setAmount(created.getPayableAmount());
+        TradeApiDtos.PaidResp pr = orderService.orderPaid(created.getOrderNo(), paid);
+        assertThat(pr.getStatus()).isEqualTo("PAID");
+        return created.getOrderNo();
+    }
+
+    @Test
+    @DisplayName("部分退款 + 再次退剩余：第一次保持 PAID 累计已退 50/剩余 130，第二次退完置 REFUNDED 并释放库存；两次都调用奖励追回")
+    void partialAndFullRefundFlow() {
+        String orderNo = createPaidOrder("idem-refund-1", 1001L);
+        when(payFeignClient.refund(any()))
+                .thenReturn(refundOk("RF-1", "50.00"))
+                .thenReturn(refundOk("RF-2", "130.00"));
+
+        TradeDtos.RefundResultVO first = orderService.refund(ctx(), orderNo, refundReq("50.00", "少送一份"));
+        assertThat(first.getOrderStatus()).isEqualTo("PAID");
+        assertThat(first.getRefundStatus()).isEqualTo("SUCCESS");
+        assertThat(first.getAmount()).isEqualByComparingTo("50.00");
+        assertThat(first.getRefundedAmount()).isEqualByComparingTo("50.00");
+        assertThat(first.getRemainingRefundable()).isEqualByComparingTo("130.00");
+        assertThat(first.getFullRefund()).isFalse();
+        TradeDtos.OrderVO afterFirst = orderService.get(ctx(), orderNo);
+        assertThat(afterFirst.getStatus()).isEqualTo("PAID");
+        assertThat(afterFirst.getRefundedAmount()).isEqualByComparingTo("50.00");
+        verify(productFeignClient, never()).release(any());
+        ArgumentCaptor<MarketingApiDtos.RevokeReq> rev1 = ArgumentCaptor.forClass(MarketingApiDtos.RevokeReq.class);
+        verify(marketingFeignClient, times(1)).revokeRewards(rev1.capture());
+        assertThat(rev1.getValue().getOrderNo()).isEqualTo(orderNo);
+        assertThat(rev1.getValue().getMemberId()).isEqualTo(1001L);
+        assertThat(rev1.getValue().getRefundAmount()).isEqualByComparingTo("50.00");
+        assertThat(rev1.getValue().getRefundedTotal()).isEqualByComparingTo("50.00");
+        assertThat(rev1.getValue().getPaidAmount()).isEqualByComparingTo("180.00");
+        assertThat(rev1.getValue().getFullRefund()).isFalse();
+
+        // 第二次不传金额 → 默认退剩余可退 130.00，退完置 REFUNDED + 释放库存 + 追回 fullRefund=true
+        TradeDtos.RefundResultVO second = orderService.refund(ctx(), orderNo, refundReq(null, "全部不要了"));
+        assertThat(second.getOrderStatus()).isEqualTo("REFUNDED");
+        assertThat(second.getRefundedAmount()).isEqualByComparingTo("180.00");
+        assertThat(second.getRemainingRefundable()).isEqualByComparingTo("0.00");
+        assertThat(second.getFullRefund()).isTrue();
+        TradeDtos.OrderVO afterSecond = orderService.get(ctx(), orderNo);
+        assertThat(afterSecond.getStatus()).isEqualTo("REFUNDED");
+        assertThat(afterSecond.getRefundedAmount()).isEqualByComparingTo("180.00");
+        verify(productFeignClient, times(1)).release(any());
+        ArgumentCaptor<MarketingApiDtos.RevokeReq> rev2 = ArgumentCaptor.forClass(MarketingApiDtos.RevokeReq.class);
+        verify(marketingFeignClient, times(2)).revokeRewards(rev2.capture());
+        assertThat(rev2.getValue().getFullRefund()).isTrue();
+        assertThat(rev2.getValue().getRefundedTotal()).isEqualByComparingTo("180.00");
+        assertThat(rev2.getValue().getRefundAmount()).isEqualByComparingTo("130.00");
+        // 已全额退款（REFUNDED）后再次申请退款：状态已变化 40904
+        BizException again = catchThrowableOfType(() -> orderService.refund(ctx(), orderNo, refundReq("1.00", "x")), BizException.class);
+        assertThat(again.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+    }
+
+    @Test
+    @DisplayName("退款校验：未支付订单不可退（STATE_CHANGED）；金额<=0 或超过可退金额 40001；支付退款失败回滚状态")
+    void refundValidationAndPayFailureRevert() {
+        TradeDtos.OrderCreateVO unpaid = orderService.create(ctx(), "idem-refund-unpaid", req(1001L, null, null, item(1001L, 1)));
+        BizException notPaid = catchThrowableOfType(
+                () -> orderService.refund(ctx(), unpaid.getOrderNo(), refundReq("10.00", "x")), BizException.class);
+        assertThat(notPaid.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        verify(payFeignClient, never()).refund(any());
+
+        String orderNo = createPaidOrder("idem-refund-2", 1001L);
+        BizException zero = catchThrowableOfType(
+                () -> orderService.refund(ctx(), orderNo, refundReq("0", "x")), BizException.class);
+        assertThat(zero.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        BizException negative = catchThrowableOfType(
+                () -> orderService.refund(ctx(), orderNo, refundReq("-5", "x")), BizException.class);
+        assertThat(negative.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        BizException over = catchThrowableOfType(
+                () -> orderService.refund(ctx(), orderNo, refundReq("200.00", "x")), BizException.class);
+        assertThat(over.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(over.getMessage()).contains("可退 180.00");
+
+        // 支付退款失败：状态由 REFUNDING 回滚为 PAID，可重试
+        doThrow(new RuntimeException("pay down")).when(payFeignClient).refund(any());
+        BizException payFail = catchThrowableOfType(
+                () -> orderService.refund(ctx(), orderNo, refundReq("50.00", "x")), BizException.class);
+        assertThat(payFail).isNotNull();
+        TradeDtos.OrderVO afterFail = orderService.get(ctx(), orderNo);
+        assertThat(afterFail.getStatus()).isEqualTo("PAID");
+        assertThat(afterFail.getRefundedAmount()).isEqualByComparingTo("0");
+
+        // 奖励追回失败不影响退款成功
+        doReturn(refundOk("RF-3", "50.00")).when(payFeignClient).refund(any());
+        doThrow(new RuntimeException("marketing down")).when(marketingFeignClient).revokeRewards(any());
+        TradeDtos.RefundResultVO ok = orderService.refund(ctx(), orderNo, refundReq("50.00", "补偿"));
+        assertThat(ok.getOrderStatus()).isEqualTo("PAID");
+        assertThat(ok.getRefundedAmount()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    @DisplayName("无会员订单退款不调用奖励追回接口")
+    void refundWithoutMemberSkipsRewardRevoke() {
+        when(productFeignClient.settle(any())).thenReturn(stockOk());
+        TradeDtos.OrderCreateVO created = orderService.create(ctx(), "idem-refund-nomember", req(null, null, null, item(1001L, 1)));
+        TradeApiDtos.PaidReq paid = new TradeApiDtos.PaidReq();
+        paid.setAmount(created.getPayableAmount());
+        orderService.orderPaid(created.getOrderNo(), paid);
+        when(payFeignClient.refund(any())).thenReturn(refundOk("RF-4", "90.00"));
+
+        TradeDtos.RefundResultVO vo = orderService.refund(ctx(), created.getOrderNo(), refundReq(null, "退"));
+        assertThat(vo.getOrderStatus()).isEqualTo("REFUNDED");
+        verify(marketingFeignClient, never()).revokeRewards(any());
     }
 }

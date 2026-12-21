@@ -41,8 +41,10 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
     int revertRefunding(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
                         @Param("toStatus") String toStatus);
 
-    @Update("UPDATE trade_order SET status = 'REFUNDED', updated_at = #{time} "
+    /** 退款成功：累计已退金额 + 目标状态（全额退完为 REFUNDED，部分退款保持原 PAID/COMPLETED）。 */
+    @Update("UPDATE trade_order SET status = #{toStatus}, refunded_amount = #{refundedAmount}, updated_at = #{time} "
             + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'REFUNDING'")
-    int markRefunded(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
-                     @Param("time") LocalDateTime time);
+    int applyRefund(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                    @Param("refundedAmount") BigDecimal refundedAmount, @Param("toStatus") String toStatus,
+                    @Param("time") LocalDateTime time);
 }

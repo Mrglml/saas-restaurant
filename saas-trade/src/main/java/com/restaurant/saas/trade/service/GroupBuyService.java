@@ -297,6 +297,20 @@ public class GroupBuyService {
     @Scheduled(fixedDelayString = "${saas.trade.close-expired-interval-ms:60000}")
     public void expireJob() {
         if (!expireEnabled) return;
+        Runnable task = this::expireOnce;
+        if (distributedLock == null) {
+            task.run();
+            return;
+        }
+        if (!distributedLock.runWithLock("trade-groupbuy-expire", 60000L, task)) {
+            log.debug("拼团过期任务未获取到分布式锁，跳过本轮");
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.restaurant.saas.framework.redis.DistributedLock distributedLock;
+
+    private void expireOnce() {
         try {
             int n = groupMapper.expireAll();
             if (n > 0) log.info("拼团过期处理 {} 个", n);

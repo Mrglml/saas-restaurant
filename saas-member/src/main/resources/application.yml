@@ -15,6 +15,12 @@ spring:
     # {vendor} 由 Flyway 解析为 h2/mysql：db/migration 为结构，db/seed/<vendor> 为演示种子；生产可设 SPRING_FLYWAY_LOCATIONS=classpath:db/migration 跳过种子
     locations: "classpath:db/migration,classpath:db/seed/{vendor}"
     encoding: UTF-8
+  redis:
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+    timeout: 1500ms
+    connect-timeout: 1500ms
   cloud:
     nacos:
       discovery:
@@ -34,6 +40,11 @@ mybatis-plus:
     banner: false
 
 saas:
+  redis:
+    enabled: ${SAAS_REDIS_ENABLED:false}
+  mq:
+    enabled: ${SAAS_MQ_ENABLED:false}
+    nameserver: ${ROCKETMQ_NAMESERVER:127.0.0.1:9876}
   org:
     url: ${SAAS_ORG_URL:http://localhost:8104}
 
@@ -53,6 +64,8 @@ management:
         enabled: true
       show-details: never
   health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
     livenessstate:
       enabled: true
     readinessstate:

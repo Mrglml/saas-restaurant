@@ -51,6 +51,10 @@ public interface MemberFeignClient {
     @PostMapping("/growth/add")
     MemberApiDtos.GrowthResult growthAdd(@RequestBody MemberApiDtos.GrowthReq req);
 
+    /** 成长值变动（退款追回奖励：delta 负值扣减，幂等 bizNo）。 */
+    @PostMapping("/growth/change")
+    MemberApiDtos.GrowthResult growthChange(@RequestBody MemberApiDtos.GrowthChangeReq req);
+
     @PostMapping("/balance/add")
     MemberApiDtos.BalanceResult balanceAdd(@RequestBody MemberApiDtos.BalanceReq req);
 

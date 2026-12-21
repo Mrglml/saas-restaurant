@@ -130,6 +130,7 @@ public class OrderService {
         order.setPointsAmount(TradeSupport.scale2(null));
         order.setPayableAmount(TradeSupport.scale2(null));
         order.setPaidAmount(TradeSupport.scale2(null));
+        order.setRefundedAmount(TradeSupport.scale2(null));
         order.setCouponInstanceId(0L);
         order.setUsedPoints(0);
         order.setExpireTime(expireTime);
@@ -581,6 +582,7 @@ public class OrderService {
             vo.setPointsAmount(o.getPointsAmount());
             vo.setPayableAmount(o.getPayableAmount());
             vo.setPaidAmount(o.getPaidAmount());
+            vo.setRefundedAmount(o.getRefundedAmount());
             vo.setExpireTime(o.getExpireTime());
             vo.setPaidTime(o.getPaidTime());
             vo.setClosedTime(o.getClosedTime());
@@ -607,6 +609,7 @@ public class OrderService {
         vo.setPointsAmount(o.getPointsAmount());
         vo.setPayableAmount(o.getPayableAmount());
         vo.setPaidAmount(o.getPaidAmount());
+        vo.setRefundedAmount(o.getRefundedAmount());
         vo.setCouponInstanceId(o.getCouponInstanceId());
         vo.setUsedPoints(o.getUsedPoints());
         vo.setExpireTime(o.getExpireTime());
@@ -697,6 +700,20 @@ public class OrderService {
     @Scheduled(fixedDelayString = "${saas.trade.close-expired-interval-ms:60000}")
     public void closeExpiredJob() {
         if (!closeExpiredEnabled) return;
+        Runnable task = this::closeExpiredOnce;
+        if (distributedLock == null) {
+            task.run();
+            return;
+        }
+        if (!distributedLock.runWithLock("trade-order-close-expired", 120000L, task)) {
+            log.debug("订单超时关单任务未获取到分布式锁，跳过本轮");
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.restaurant.saas.framework.redis.DistributedLock distributedLock;
+
+    private void closeExpiredOnce() {
         try {
             LocalDateTime now = LocalDateTime.now();
             List<TradeOrder> expired = orderMapper.selectList(new LambdaQueryWrapper<TradeOrder>()
@@ -838,18 +855,28 @@ public class OrderService {
 
     // ===================== 退款（P1，模拟） / 评价（P1） =====================
 
+    /** 退款（支持部分退款与多次退款）：累计退款不超过实付；全额退完（剩余可退为 0）置 REFUNDED 并释放库存/抵扣积分，部分退款保持原状态。 */
     public TradeDtos.RefundResultVO refund(UserContext ctx, String orderNo, TradeDtos.RefundReq req) {
         TradeOrder o = support.requireOrderByNo(ctx.getTenantId(), orderNo);
         support.checkAccess(ctx, o);
         String status = o.getStatus();
         if (!"PAID".equals(status) && !"COMPLETED".equals(status)) {
-            throw new BizException(ErrorCode.STATE_CHANGED, "仅已支付订单可退款，当前状态: " + status);
+            throw new BizException(ErrorCode.STATE_CHANGED, "仅已支付/已完成订单可退款，当前状态: " + status);
         }
         BigDecimal paid = TradeSupport.scale2(o.getPaidAmount());
-        BigDecimal amount = req == null || req.getAmount() == null ? paid : TradeSupport.scale2(req.getAmount());
-        if (amount.signum() <= 0 || amount.compareTo(paid) != 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "仅支持全额退款，退款金额须等于实付金额 " + paid.toPlainString());
+        BigDecimal refunded = TradeSupport.scale2(o.getRefundedAmount());
+        BigDecimal remaining = paid.subtract(refunded);
+        if (remaining.signum() <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "订单已全额退款");
         }
+        BigDecimal amount = req == null || req.getAmount() == null ? remaining : TradeSupport.scale2(req.getAmount());
+        if (amount.signum() <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "退款金额必须大于 0");
+        }
+        if (amount.compareTo(remaining) > 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "退款金额超过可退金额（可退 " + remaining.toPlainString() + "）");
+        }
+        boolean full = amount.compareTo(remaining) == 0;
         String reason = req == null || req.getReason() == null ? "" : req.getReason().trim();
         if (reason.length() > 128) reason = reason.substring(0, 128);
         int rows = orderMapper.markRefunding(o.getTenantId(), orderNo);
@@ -860,7 +887,7 @@ public class OrderService {
             preq.setTenantId(o.getTenantId());
             preq.setPayNo(support.payNoOf(orderNo));
             preq.setBizNo(orderNo);
-            preq.setAmount(paid);
+            preq.setAmount(amount);
             preq.setReason(reason);
             rv = payFeignClient.refund(preq);
         } catch (Exception e) {
@@ -871,17 +898,53 @@ public class OrderService {
             orderMapper.revertRefunding(o.getTenantId(), orderNo, status);
             throw new BizException(ErrorCode.SERVICE_BUSY, "退款未成功，请稍后重试");
         }
-        orderMapper.markRefunded(o.getTenantId(), orderNo, LocalDateTime.now());
-        TradeOrder refunded = support.requireOrderByNo(o.getTenantId(), orderNo);
-        releaseRefunded(refunded);
+        BigDecimal newRefunded = refunded.add(amount);
+        String newStatus = full ? "REFUNDED" : status;
+        int applied = orderMapper.applyRefund(o.getTenantId(), orderNo, newRefunded, newStatus, LocalDateTime.now());
+        if (applied == 0) {
+            log.warn("退款落库状态更新失败（可能出现并发状态变更）orderNo={}", orderNo);
+        }
+        TradeOrder refundedOrder = support.requireOrderByNo(o.getTenantId(), orderNo);
+        if (full) {
+            // 全额退完：回补库存 + 返还抵扣积分（release_done 幂等）；部分退款不释放资源
+            releaseRefunded(refundedOrder);
+        }
+        revokeOrderRewards(refundedOrder, rv, amount, newRefunded, paid, full);
         TradeDtos.RefundResultVO vo = new TradeDtos.RefundResultVO();
         vo.setOrderNo(orderNo);
-        vo.setOrderStatus("REFUNDED");
+        vo.setOrderStatus(newStatus);
         vo.setRefundNo(rv.getRefundNo());
         vo.setRefundStatus(rv.getStatus());
         vo.setAmount(rv.getAmount());
         vo.setReason(reason);
+        vo.setRefundedAmount(newRefunded);
+        vo.setRemainingRefundable(paid.subtract(newRefunded));
+        vo.setFullRefund(full);
         return vo;
+    }
+
+    /** 退款后追回订单支付奖励（积分/成长值，营销内部接口按累计退款比例增量追回；失败只告警不阻断退款）。 */
+    private void revokeOrderRewards(TradeOrder o, PayApiDtos.RefundVO rv, BigDecimal amount,
+                                    BigDecimal refundedTotal, BigDecimal paid, boolean full) {
+        if (o.getMemberId() == null || o.getMemberId() <= 0) return;
+        try {
+            MarketingApiDtos.RevokeReq r = new MarketingApiDtos.RevokeReq();
+            r.setTenantId(o.getTenantId());
+            r.setMemberId(o.getMemberId());
+            r.setOrderNo(o.getOrderNo());
+            r.setRefundNo(rv.getRefundNo());
+            r.setRefundAmount(amount);
+            r.setRefundedTotal(refundedTotal);
+            r.setPaidAmount(paid);
+            r.setFullRefund(full);
+            MarketingApiDtos.RevokeResp resp = marketingFeignClient.revokeRewards(r);
+            log.info("退款追回奖励 orderNo={} refundNo={} full={} points={} growth={} msg={}",
+                    o.getOrderNo(), rv.getRefundNo(), full,
+                    resp == null ? 0 : resp.getPointsRevoked(), resp == null ? 0 : resp.getGrowthRevoked(),
+                    resp == null ? "" : resp.getMessage());
+        } catch (Exception e) {
+            log.warn("退款追回奖励失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
+        }
     }
 
     public TradeDtos.ReviewVO review(UserContext ctx, String orderNo, TradeDtos.ReviewReq req) {

@@ -450,6 +450,20 @@ public class CouponService {
 
     @Scheduled(fixedDelayString = "${saas.coupon.expire-interval-ms:300000}")
     public void expireJob() {
+        Runnable task = this::expireOnce;
+        if (distributedLock == null) {
+            task.run();
+            return;
+        }
+        if (!distributedLock.runWithLock("coupon-expire", 180000L, task)) {
+            log.debug("coupon expireJob 未获取到分布式锁，跳过本轮");
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.restaurant.saas.framework.redis.DistributedLock distributedLock;
+
+    private void expireOnce() {
         try {
             int expired = instanceMapper.expireAllUnused();
             int unlocked = instanceMapper.unlockAllExpired();

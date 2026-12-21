@@ -344,6 +344,46 @@ public class MemberService {
         return vo;
     }
 
+    /**
+     * 成长值变动（退款追回奖励用）：delta 必须为负（扣减），实际扣减不超过当前成长值（最低扣到 0），不重算/不降级等级；
+     * 幂等：同一 (tenantId, bizNo, GROWTH_CHANGE) 只生效一次。
+     */
+    @Transactional
+    public InternalDtos.GrowthResultVO growthChange(InternalDtos.GrowthChangeReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null
+                || req.getDelta() == null || req.getDelta() >= 0 || !StringUtils.hasText(req.getBizNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/bizNo 必填且 delta 必须为负数");
+        }
+        MemMember before = requireMember(req.getTenantId(), req.getMemberId());
+        InternalDtos.GrowthResultVO vo = new InternalDtos.GrowthResultVO();
+        vo.setMemberId(before.getId());
+        vo.setGrowth(before.getGrowth());
+        vo.setTierNo(before.getTierNo());
+        vo.setLevelUp(false);
+        if (findPointLog(req.getTenantId(), req.getBizNo(), "GROWTH_CHANGE") != null) return vo;
+        int cur = before.getGrowth() == null ? 0 : before.getGrowth();
+        int applied = Math.max(req.getDelta(), -cur);
+        if (applied != 0) {
+            int rows = memberMapper.addGrowth(req.getTenantId(), req.getMemberId(), applied);
+            if (rows == 0) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+            MemMember after = requireMember(req.getTenantId(), req.getMemberId());
+            MemPointLog log = new MemPointLog();
+            log.setTenantId(req.getTenantId());
+            log.setMemberId(req.getMemberId());
+            log.setBizType("GROWTH_CHANGE");
+            log.setBizNo(req.getBizNo());
+            log.setPointsDelta(0);
+            log.setGrowthDelta(applied);
+            log.setPointsAfter(after.getPoints());
+            log.setGrowthAfter(after.getGrowth());
+            log.setRemark(req.getRemark() == null ? "成长值扣减" : req.getRemark());
+            log.setCreatedAt(LocalDateTime.now());
+            pointLogMapper.insert(log);
+            vo.setGrowth(after.getGrowth());
+        }
+        return vo;
+    }
+
     /** 储值入账/赠送：幂等键 (tenant_id, biz_no, biz_type)。 */
     @Transactional
     public InternalDtos.BalanceResultVO balanceAdd(InternalDtos.BalanceReq req) {

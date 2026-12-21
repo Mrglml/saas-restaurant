@@ -3,9 +3,13 @@ package com.restaurant.saas.member.service;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.mq.MemberEventMessage;
+import com.restaurant.saas.api.mq.MqTopics;
 import com.restaurant.saas.common.util.JsonUtil;
+import com.restaurant.saas.framework.mq.MqProducer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -16,11 +20,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 会员事件同步中继（M2 无 RocketMQ 的过渡实现）。
- * <p>1. 记录事件日志；2. 对营销发奖类事件（REGISTER / OPEN_CARD / JOIN_MEMBER / SIGN_IN / INVITE_REGISTER）
- * 在<b>事务提交后</b>同步调用 saas-marketing 内部接口 {@code /internal/marketing/rewards/dispatch}，
- * 避免营销回调会员服务（发积分/成长值）时读到未提交的会员行；失败仅告警，不阻塞会员主流程。
- * <p>TODO(M3)：替换为 RocketMQ 生产者，由 saas-marketing 消费 MEMBER_EVENT 后异步发奖。
+ * 会员事件发布器（M3）：事务提交后优先发送 RocketMQ Topic {@code MEMBER_EVENT}（saas.mq.enabled=true），
+ * 由 saas-marketing 消费后异步发奖；MQ 未启用或发送失败时降级为原有同步 Feign 调用 {@code /internal/marketing/rewards/dispatch}，
+ * 保证单机/无 MQ 环境行为不变且不阻塞会员主流程。
  */
 @Component
 public class MemberEventRelayPublisher implements MemberEventPublisher {
@@ -32,6 +34,12 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
             "REGISTER", "OPEN_CARD", "JOIN_MEMBER", "SIGN_IN", "INVITE_REGISTER"));
 
     private final MarketingFeignClient marketingFeignClient;
+
+    @Autowired(required = false)
+    private MqProducer mqProducer;
+
+    @Value("${saas.mq.enabled:false}")
+    private boolean mqEnabled;
 
     public MemberEventRelayPublisher(MarketingFeignClient marketingFeignClient) {
         this.marketingFeignClient = marketingFeignClient;
@@ -56,6 +64,28 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
     }
 
     private void dispatchQuietly(MemberEventMessage message) {
+        String bizKey = bizKeyOf(message);
+        if (mqEnabled && mqProducer != null) {
+            boolean sent;
+            try {
+                sent = mqProducer.send(MqTopics.MEMBER_EVENT, message.getEventType(), bizKey, message);
+            } catch (Exception e) {
+                log.warn("[MEMBER_EVENT] MQ 发送异常，降级同步发奖 event={} key={} err={}",
+                        message.getEventType(), bizKey, e.getMessage());
+                sent = false;
+            }
+            if (sent) {
+                log.info("[MEMBER_EVENT] MQ 已发送 topic={} tag={} key={} memberId={}",
+                        MqTopics.MEMBER_EVENT, message.getEventType(), bizKey, message.getMemberId());
+                return;
+            }
+            log.warn("[MEMBER_EVENT] MQ 未发送成功，降级同步发奖 event={} key={}", message.getEventType(), bizKey);
+        }
+        dispatchSync(message);
+    }
+
+    /** 同步降级路径：调用营销内部发奖接口（M2 行为，保持兼容）。 */
+    private void dispatchSync(MemberEventMessage message) {
         try {
             MarketingApiDtos.DispatchReq req = new MarketingApiDtos.DispatchReq();
             req.setTenantId(message.getTenantId());

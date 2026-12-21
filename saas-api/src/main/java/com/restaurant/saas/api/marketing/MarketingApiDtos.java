@@ -249,6 +249,32 @@ public class MarketingApiDtos {
         private List<SkuSnap> skus = new ArrayList<>();
     }
 
+    /** 退款追回奖励请求（trade 退款成功后调用，内部接口 /internal/marketing/rewards/revoke）：按累计退款比例追回积分/成长值。 */
+    @Data
+    public static class RevokeReq {
+        private Long tenantId;
+        private Long memberId;
+        private String orderNo;
+        private String refundNo;
+        /** 本次退款金额 */
+        private BigDecimal refundAmount;
+        /** 累计已退金额（含本次） */
+        private BigDecimal refundedTotal;
+        /** 订单实付金额 */
+        private BigDecimal paidAmount;
+        /** 本次退款后是否已全额退完 */
+        private Boolean fullRefund;
+    }
+
+    @Data
+    public static class RevokeResp {
+        private boolean revoked;
+        private int records;
+        private int pointsRevoked;
+        private int growthRevoked;
+        private String message = "";
+    }
+
     /** 会员券查询（AI 客服只读工具用，内部接口 /internal/marketing/members/{memberId}/coupons）。 */
     @Data
     public static class MemberCouponBrief {

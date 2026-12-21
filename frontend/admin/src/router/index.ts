@@ -128,6 +128,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '奖励与充值' }
       },
       {
+        path: 'trade/cart',
+        name: 'cart',
+        component: () => import('@/views/trade/CartView.vue'),
+        meta: { title: '购物车' }
+      },
+      {
         path: 'trade/orders',
         name: 'orders',
         component: () => import('@/views/trade/OrdersView.vue'),

@@ -239,6 +239,7 @@ export interface OrderSummaryVO {
   pointsAmount?: string
   payableAmount: string
   paidAmount?: string
+  refundedAmount?: string
   expireTime?: string
   paidTime?: string
   closedTime?: string
@@ -707,4 +708,63 @@ export interface AgentRunHistoryVO {
   segmentId?: number
   createdAt: string
   steps: AgentStepVO[]
+}
+
+/** 订单退款结果（支持部分退款/多次退款） */
+export interface RefundResultVO {
+  orderNo: string
+  orderStatus: string
+  refundNo: string
+  refundStatus: string
+  amount: string
+  reason?: string
+  refundedAmount?: string
+  remainingRefundable?: string
+  fullRefund?: boolean
+}
+
+export interface OrderCreateVO {
+  orderNo: string
+  payNo?: string
+  status: string
+  totalAmount?: string
+  promoAmount?: string
+  couponAmount?: string
+  pointsAmount?: string
+  payableAmount: string
+  usedPoints?: number
+}
+
+export interface CalculateResultVO {
+  totalAmount: string
+  promoAmount?: string
+  couponAmount?: string
+  pointsAmount?: string
+  payableAmount: string
+  usedPoints?: number
+  calcHash?: string
+}
+
+/** 购物车条目（含实时算价） */
+export interface CartItemVO {
+  id: number
+  storeId: number
+  productId: number
+  skuId?: number
+  qty: number
+  productName?: string
+  spec?: string
+  unit?: string
+  price?: string
+  saleable?: boolean
+  amount?: string
+}
+
+export interface CartVO {
+  storeId: number
+  memberId: number
+  totalQty: number
+  totalAmount: string
+  allSaleable: boolean
+  items: CartItemVO[]
 }

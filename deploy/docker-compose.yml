@@ -9,7 +9,17 @@
 name: saas-restaurant
 
 x-service-env: &common-env
-  NACOS_ENABLED: "false"
+  # ---- M3 中间件开关（本地演示默认全关：Caffeine + 同步 Feign + 直连 URL；云上按需开启） ----
+  NACOS_ENABLED: "${NACOS_ENABLED:-false}"
+  NACOS_ADDR: "${NACOS_ADDR:-127.0.0.1:8848}"
+  # Redis（member/product/marketing/trade 生效：两级缓存 + 分布式锁）
+  SAAS_REDIS_ENABLED: "${SAAS_REDIS_ENABLED:-false}"
+  REDIS_HOST: "${REDIS_HOST:-127.0.0.1}"
+  REDIS_PORT: "${REDIS_PORT:-6379}"
+  REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+  # RocketMQ（member 发 MEMBER_EVENT / marketing 消费发奖；关闭或发送失败自动降级同步 Feign）
+  SAAS_MQ_ENABLED: "${SAAS_MQ_ENABLED:-false}"
+  ROCKETMQ_NAMESERVER: "${ROCKETMQ_NAMESERVER:-127.0.0.1:9876}"
   # 均可通过 deploy/.env（见 deploy/.env.example）覆盖
   JWT_SECRET: "${JWT_SECRET:-saas-docker-demo-jwt-secret-change-me-0123456789}"
   CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-*}"

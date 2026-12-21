@@ -40,6 +40,7 @@
           <template #default="{ row }">
             <span class="money">¥{{ row.payableAmount }}</span>
             <div class="muted">实付 ¥{{ row.paidAmount ?? '0.00' }}</div>
+            <div v-if="Number(row.refundedAmount || 0) > 0" class="muted">已退 ¥{{ row.refundedAmount }}</div>
           </template>
         </el-table-column>
         <el-table-column label="优惠" width="120">
@@ -95,7 +96,7 @@
                 size="small"
                 type="danger"
                 @click="refundDetail"
-              >全额退款</el-button>
+              >退款</el-button>
             </div>
           </div>
 
@@ -109,6 +110,8 @@
             <el-descriptions-item label="积分抵扣">¥{{ detail.pointsAmount ?? '0.00' }}</el-descriptions-item>
             <el-descriptions-item label="应付金额">¥{{ detail.payableAmount }}</el-descriptions-item>
             <el-descriptions-item label="实付金额">¥{{ detail.paidAmount ?? '0.00' }}</el-descriptions-item>
+            <el-descriptions-item label="已退金额">¥{{ detail.refundedAmount ?? '0.00' }}</el-descriptions-item>
+            <el-descriptions-item label="剩余可退">¥{{ (Number(detail.paidAmount || 0) - Number(detail.refundedAmount || 0)).toFixed(2) }}</el-descriptions-item>
             <el-descriptions-item label="使用积分">{{ detail.usedPoints ?? 0 }}</el-descriptions-item>
             <el-descriptions-item label="券实例">{{ detail.couponInstanceId ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="释放完成">{{ detail.releaseDone === 1 ? '是' : '否' }}</el-descriptions-item>
@@ -183,6 +186,33 @@
         </template>
       </div>
     </el-drawer>
+
+    <!-- 退款弹窗：支持部分退款（可多次），不填金额默认退剩余可退 -->
+    <el-dialog v-model="refundVisible" title="订单退款" width="480px">
+      <el-form label-width="90px">
+        <el-form-item label="订单号">
+          <span class="mono">{{ refundOrderNo }}</span>
+        </el-form-item>
+        <el-form-item label="剩余可退">
+          <span class="money">¥{{ refundRemaining }}</span>
+          <span class="muted" style="margin-left: 8px">（已退 ¥{{ refundedSoFar }} / 实付 ¥{{ paidTotal }}）</span>
+        </el-form-item>
+        <el-form-item label="退款金额">
+          <el-input v-model="refundForm.amount" placeholder="留空默认退剩余可退金额；支持部分退款" clearable />
+        </el-form-item>
+        <el-form-item label="退款原因">
+          <el-input v-model="refundForm.reason" placeholder="选填（≤128 字）" maxlength="128" clearable />
+        </el-form-item>
+      </el-form>
+      <div class="muted" style="line-height: 1.7">
+        说明：部分退款后订单保持原状态，可多次退款直至退完（自动置为已退款并回补库存/抵扣积分）；
+        每次退款按累计比例追回已发放的活动积分/成长值（券不退回）。
+      </div>
+      <template #footer>
+        <el-button @click="refundVisible = false">取消</el-button>
+        <el-button type="danger" :loading="refunding" @click="submitRefund">确认退款</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -319,21 +349,51 @@ async function doCancel(orderNo: string) {
   }
 }
 
-async function doRefund(orderNo: string) {
-  try {
-    await ElMessageBox.confirm('将发起全额退款（模拟通道），券不退回、已发奖励不追回，确认？', '退款确认', {
-      type: 'warning',
-      confirmButtonText: '确认退款'
-    })
-  } catch {
+const refundVisible = ref(false)
+const refunding = ref(false)
+const refundOrderNo = ref('')
+const refundRemaining = ref('0.00')
+const refundedSoFar = ref('0.00')
+const paidTotal = ref('0.00')
+const refundForm = reactive({ amount: '', reason: '' })
+
+function openRefundDialog(orderNo: string, paid?: string | number, refunded?: string | number) {
+  refundOrderNo.value = orderNo
+  const p = Number(paid || 0)
+  const r = Number(refunded || 0)
+  paidTotal.value = p.toFixed(2)
+  refundedSoFar.value = r.toFixed(2)
+  refundRemaining.value = Math.max(0, p - r).toFixed(2)
+  refundForm.amount = ''
+  refundForm.reason = ''
+  refundVisible.value = true
+}
+
+async function submitRefund() {
+  const amt = refundForm.amount.trim()
+  if (amt && !(Number(amt) > 0)) {
+    ElMessage.warning('退款金额必须大于 0')
     return
   }
+  if (amt && Number(amt) > Number(refundRemaining.value)) {
+    ElMessage.warning(`退款金额不能超过剩余可退 ¥${refundRemaining.value}`)
+    return
+  }
+  refunding.value = true
   try {
-    const r = await refundOrder(orderNo, { reason: '门店后台退款' })
-    ElMessage.success(`退款成功：退款单 ${r.refundNo ?? '-'}，状态 ${r.refundStatus ?? 'SUCCESS'}`)
+    const data: { amount?: string; reason?: string } = { reason: refundForm.reason.trim() || '门店后台退款' }
+    if (amt) data.amount = amt
+    const r = await refundOrder(refundOrderNo.value, data)
+    ElMessage.success(
+      `退款成功：本次 ¥${r.amount}，退款单 ${r.refundNo}；累计已退 ¥${r.refundedAmount}，剩余可退 ¥${r.remainingRefundable}` +
+        (r.fullRefund ? '（已全额退款，状态 REFUNDED）' : '（部分退款）')
+    )
+    refundVisible.value = false
     refreshAfterChange()
   } catch (e) {
     ElMessage.error(errMsg(e))
+  } finally {
+    refunding.value = false
   }
 }
 
@@ -350,10 +410,10 @@ function cancelDetail() {
   if (detail.value) doCancel(detail.value.orderNo)
 }
 function refund(row: OrderSummaryVO) {
-  doRefund(row.orderNo)
+  openRefundDialog(row.orderNo, row.paidAmount, row.refundedAmount)
 }
 function refundDetail() {
-  if (detail.value) doRefund(detail.value.orderNo)
+  if (detail.value) openRefundDialog(detail.value.orderNo, detail.value.paidAmount, detail.value.refundedAmount)
 }
 
 onMounted(load)

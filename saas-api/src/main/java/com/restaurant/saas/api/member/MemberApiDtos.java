@@ -77,6 +77,16 @@ public class MemberApiDtos {
         private String bizNo;
     }
 
+    /** 成长值变动（退款追回奖励等：delta 为负表示扣减，最低扣到 0，不降级）。 */
+    @Data
+    public static class GrowthChangeReq {
+        private Long tenantId;
+        private Long memberId;
+        private Integer delta;
+        private String bizNo;
+        private String remark;
+    }
+
     @Data
     public static class GrowthResult {
         private Long memberId;
