@@ -40,10 +40,10 @@
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
 
-              <!-- ============ 智能问答结果 ============ -->
-              <template v-if="m.data">
-                <div v-if="m.data.recommendations && m.data.recommendations.length" class="rec-list">
-                  <div v-for="r in m.data.recommendations" :key="r.productId" class="rec-item">
+              <!-- ============ 推荐 / 试算结果（智能问答与 Agent 共用） ============ -->
+              <template v-if="recommendationsOf(m).length">
+                <div class="rec-list">
+                  <div v-for="r in recommendationsOf(m)" :key="r.productId" class="rec-item">
                     <div class="rec-main">
                       <span class="rec-name">{{ r.name }}</span>
                       <el-tag size="small" effect="plain">{{ r.categoryName || '菜品' }}</el-tag>
@@ -56,10 +56,36 @@
                     </div>
                   </div>
                   <div class="rec-total">
-                    <span class="muted">合计（{{ m.data.recommendations.length }} 项）</span>
-                    <span class="total-amount">¥{{ money(m.data.totalAmount) }}</span>
+                    <span class="muted">合计（{{ recommendationsOf(m).length }} 项）</span>
+                    <span class="total-amount">¥{{ money(totalOf(m)) }}</span>
+                  </div>
+                  <div class="order-action-row">
+                    <el-button
+                      type="primary"
+                      size="small"
+                      :loading="busyIdx === i && busyAction === 'add'"
+                      :disabled="addedIdx[i] || (busyIdx === i && busyAction === 'order')"
+                      @click="addAllToCart(m, i)"
+                    >
+                      {{ addedIdx[i] ? '已加入购物车' : '加入购物车' }}
+                    </el-button>
+                    <el-button
+                      type="success"
+                      size="small"
+                      plain
+                      :loading="busyIdx === i && busyAction === 'order'"
+                      :disabled="busyIdx === i && busyAction === 'add'"
+                      @click="goOrder(m, i)"
+                    >
+                      去购物车下单
+                    </el-button>
+                    <span class="muted order-action-hint">{{ cartHint(m) }}</span>
                   </div>
                 </div>
+              </template>
+
+              <!-- ============ 智能问答来源 ============ -->
+              <template v-if="m.data">
                 <div v-if="m.data.sourceLabel" class="msg-meta">
                   <el-tag size="small" :type="m.data.source === 'LLM' ? 'success' : 'info'" effect="plain">
                     {{ m.data.sourceLabel }}
@@ -68,26 +94,8 @@
                 </div>
               </template>
 
-              <!-- ============ Agent 执行结果与轨迹 ============ -->
+              <!-- ============ Agent 执行轨迹 ============ -->
               <template v-if="m.agent">
-                <div v-if="m.agent.recommendations && m.agent.recommendations.length" class="rec-list">
-                  <div v-for="r in m.agent.recommendations" :key="r.productId" class="rec-item">
-                    <div class="rec-main">
-                      <span class="rec-name">{{ r.name }}</span>
-                      <el-tag size="small" effect="plain">{{ r.categoryName || '菜品' }}</el-tag>
-                      <el-tag v-if="r.joinMemberDiscount" size="small" type="warning" effect="plain">会员折扣</el-tag>
-                      <span class="rec-reason muted">{{ r.reason }}</span>
-                    </div>
-                    <div class="rec-nums">
-                      <span class="muted">¥{{ money(r.unitPrice) }} × {{ r.qty }}</span>
-                      <span class="money">¥{{ money(r.subtotal) }}</span>
-                    </div>
-                  </div>
-                  <div class="rec-total">
-                    <span class="muted">合计（{{ m.agent.recommendations.length }} 项）</span>
-                    <span class="total-amount">¥{{ money(m.agent.totalAmount) }}</span>
-                  </div>
-                </div>
                 <div class="agent-card">
                   <div class="agent-head">
                     <el-tag size="small" :type="m.agent.success ? 'success' : 'warning'" effect="dark">
@@ -234,6 +242,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listStores } from '@/api/org'
 import {
@@ -242,9 +251,11 @@ import {
   listOrderAgentRuns,
   runOrderAgent
 } from '@/api/ai'
+import { addCartItem } from '@/api/trade'
 import { errMsg } from '@/api/request'
 import type {
   AiChatTurn,
+  AiRecommendationVO,
   OrderAgentHistoryVO,
   OrderAgentVO,
   OrderAssistantVO,
@@ -260,6 +271,7 @@ interface ChatMsg {
   agent?: OrderAgentVO
 }
 
+const router = useRouter()
 const stores = ref<StoreVO[]>([])
 const storeId = ref<number | undefined>(undefined)
 const mode = ref<Mode>('agent')
@@ -268,6 +280,107 @@ const input = ref('')
 const sending = ref(false)
 const messages = ref<ChatMsg[]>([])
 const listRef = ref<HTMLElement>()
+
+// ===== 推荐结果一键加购 / 去购物车下单 =====
+/** 未填写会员ID时与购物车页默认会员保持一致（演示态 #1001） */
+const DEFAULT_CART_MEMBER_ID = 1001
+const busyIdx = ref<number | null>(null)
+const busyAction = ref<'add' | 'order' | null>(null)
+const addedIdx = ref<Record<number, boolean>>({})
+
+
+function recommendationsOf(m: ChatMsg): AiRecommendationVO[] {
+  if (m.agent && Array.isArray(m.agent.recommendations)) return m.agent.recommendations
+  if (m.data && Array.isArray(m.data.recommendations)) return m.data.recommendations
+  return []
+}
+
+function totalOf(m: ChatMsg): string | number {
+  if (m.agent) return m.agent.totalAmount
+  if (m.data) return m.data.totalAmount
+  return 0
+}
+
+function storeIdOf(m: ChatMsg): number | undefined {
+  return m.agent?.storeId || m.data?.storeId || storeId.value
+}
+
+function cartMemberId(): number {
+  const mid = parseMemberId()
+  return typeof mid === 'number' && mid > 0 ? mid : DEFAULT_CART_MEMBER_ID
+}
+
+function cartHint(m: ChatMsg): string {
+  const sid = storeIdOf(m)
+  return `将按门店 #${sid ?? '-'} · 会员 #${cartMemberId()} 带入购物车，可调整数量后提交订单`
+}
+
+async function addItemsToCart(m: ChatMsg): Promise<{ ok: number; errors: string[] }> {
+  const sid = storeIdOf(m)
+  const recs = recommendationsOf(m).filter((r) => r.productId && (r.qty || 0) > 0)
+  if (!sid || !recs.length) return { ok: 0, errors: ['暂无可加入购物车的商品'] }
+  const memberId = cartMemberId()
+  let ok = 0
+  const errors: string[] = []
+  for (const r of recs) {
+    try {
+      await addCartItem({ storeId: sid, productId: r.productId, qty: r.qty || 1, memberId })
+      ok++
+    } catch (e) {
+      errors.push(`${r.name}：${errMsg(e)}`)
+    }
+  }
+  return { ok, errors }
+}
+
+async function addAllToCart(m: ChatMsg, idx: number) {
+  if (busyIdx.value !== null) return
+  busyIdx.value = idx
+  busyAction.value = 'add'
+  try {
+    const { ok, errors } = await addItemsToCart(m)
+    if (ok > 0) {
+      addedIdx.value = { ...addedIdx.value, [idx]: true }
+      if (errors.length) ElMessage.warning(`已加入 ${ok} 项，${errors.length} 项失败：${errors[0]}`)
+      else ElMessage.success(`已加入购物车（${ok} 项），可继续「去购物车下单」`)
+    } else {
+      ElMessage.error('加入购物车失败：' + (errors[0] || '无可加购商品'))
+    }
+  } finally {
+    busyIdx.value = null
+    busyAction.value = null
+  }
+}
+
+async function goOrder(m: ChatMsg, idx: number) {
+  if (busyIdx.value !== null) return
+  const sid = storeIdOf(m)
+  if (!sid) {
+    ElMessage.warning('请先选择门店')
+    return
+  }
+  busyIdx.value = idx
+  busyAction.value = 'order'
+  try {
+    // 未加购过则先按推荐清单加购，再跳购物车（自动加载并试算）
+    if (!addedIdx.value[idx]) {
+      const { ok, errors } = await addItemsToCart(m)
+      if (ok <= 0) {
+        ElMessage.error('加入购物车失败：' + (errors[0] || '无可加购商品'))
+        return
+      }
+      addedIdx.value = { ...addedIdx.value, [idx]: true }
+      if (errors.length) ElMessage.warning(`已加入 ${ok} 项，${errors.length} 项失败：${errors[0]}`)
+    }
+    await router.push({
+      path: '/trade/cart',
+      query: { storeId: String(sid), memberId: String(cartMemberId()), auto: '1' }
+    })
+  } finally {
+    busyIdx.value = null
+    busyAction.value = null
+  }
+}
 
 const askQuestions = [
   '两个人吃，预算100以内有什么推荐？',
@@ -334,6 +447,9 @@ function resetChat() {
     ]
   }
   input.value = ''
+  busyIdx.value = null
+  busyAction.value = null
+  addedIdx.value = {}
 }
 
 function switchMode(m: Mode) {
@@ -599,6 +715,21 @@ onMounted(async () => {
   font-weight: 700;
   color: var(--app-danger-text);
   font-variant-numeric: tabular-nums;
+}
+.order-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--app-border);
+}
+.order-action-row .el-button + .el-button {
+  margin-left: 0;
+}
+.order-action-hint {
+  font-size: 12px;
 }
 
 /* ===== Agent 轨迹 ===== */

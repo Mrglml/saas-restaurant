@@ -109,6 +109,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   addCartItem,
@@ -123,6 +124,7 @@ import { listStoreProducts } from '@/api/product'
 import { errMsg } from '@/api/request'
 import type { CalculateResultVO, CartItemVO, CartVO, OrderCreateVO, StoreProductVO } from '@/types'
 
+const route = useRoute()
 const storeId = ref('101')
 const memberId = ref('1001')
 const loading = ref(false)
@@ -293,9 +295,17 @@ async function doCreateOrder() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  // 支持从 AI 客服推荐结果跳转带入门店/会员，并自动试算
+  const q = route.query
+  if (typeof q.storeId === 'string' && q.storeId.trim()) storeId.value = q.storeId.trim()
+  if (typeof q.memberId === 'string' && q.memberId.trim()) memberId.value = q.memberId.trim()
+  await loadCart()
+  if (q.auto === '1' && cart.value.items.length) {
+    const calc = await doCalculate()
+    if (calc) ElMessage.success('已带入 AI 推荐商品，请核对后点击「提交订单」')
+  }
   loadProducts()
-  loadCart()
 })
 </script>
 
