@@ -15,6 +15,7 @@ public class LoginResponse {
     private String dataScope;
     private Long brandId;
     private List<Long> storeIds = new ArrayList<>();
+    private List<String> permissions = new ArrayList<>();
 
     public String getAccessToken() { return accessToken; }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
@@ -38,4 +39,6 @@ public class LoginResponse {
     public void setBrandId(Long brandId) { this.brandId = brandId; }
     public List<Long> getStoreIds() { return storeIds; }
     public void setStoreIds(List<Long> storeIds) { this.storeIds = storeIds == null ? new ArrayList<>() : storeIds; }
+    public List<String> getPermissions() { return permissions; }
+    public void setPermissions(List<String> permissions) { this.permissions = permissions == null ? new ArrayList<>() : permissions; }
 }

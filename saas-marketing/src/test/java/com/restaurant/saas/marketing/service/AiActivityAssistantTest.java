@@ -403,7 +403,7 @@ class AiActivityAssistantTest {
     @DisplayName("接口：POST /api/marketing/ai/activity/draft 与 /create；无登录上下文 401/40101")
     void endpoints() throws Exception {
         String draftJson = mockMvc.perform(post("/api/marketing/ai/activity/draft")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"满100减20，明天开始，持续7天\"}"))
                 .andExpect(status().isOk())
@@ -426,7 +426,7 @@ class AiActivityAssistantTest {
         confirm.put("endTime", d.path("endTime").asText());
         confirm.put("enable", false);
         mockMvc.perform(post("/api/marketing/ai/activity/create")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(MAPPER.writeValueAsString(confirm)))
                 .andExpect(status().isOk())

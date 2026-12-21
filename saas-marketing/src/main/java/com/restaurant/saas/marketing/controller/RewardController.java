@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 奖励规则（mkt_activity 中奖励类玩法）与发奖记录。 */
 @RestController
@@ -43,6 +44,7 @@ public class RewardController {
     }
 
     @GetMapping("/reward-rules")
+@RequiresPermission("marketing:reward:list")
     public R<PageResult<ActivityDtos.ActivityVO>> page(@RequestParam(defaultValue = "1") long pageNum,
                                                        @RequestParam(defaultValue = "10") long pageSize,
                                                        @RequestParam(required = false) String status,
@@ -52,6 +54,7 @@ public class RewardController {
     }
 
     @PostMapping("/reward-rules")
+@RequiresPermission("marketing:reward:write")
     public R<ActivityDtos.ActivityVO> create(@RequestBody ActivityDtos.ActivityReq req) {
         if (req == null || !ActivitySchemaValidator.isRewardType(req.getActivityType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "reward-rules 的 activityType 必须为奖励类玩法");
@@ -60,6 +63,7 @@ public class RewardController {
     }
 
     @PutMapping("/reward-rules/{id}")
+@RequiresPermission("marketing:reward:write")
     public R<ActivityDtos.ActivityVO> update(@PathVariable("id") Long id, @RequestBody ActivityDtos.ActivityReq req) {
         UserContext ctx = UserContextHolder.require();
         ActivityDtos.ActivityVO existing = activityService.get(ctx, id);
@@ -70,6 +74,7 @@ public class RewardController {
     }
 
     @GetMapping("/reward-records")
+@RequiresPermission("marketing:reward:list")
     public R<PageResult<MktRewardRecord>> records(@RequestParam(defaultValue = "1") long pageNum,
                                                   @RequestParam(defaultValue = "10") long pageSize,
                                                   @RequestParam(required = false) Long memberId,
@@ -80,6 +85,7 @@ public class RewardController {
     }
 
     @PostMapping("/reward-records/{id}/retry")
+@RequiresPermission("marketing:reward:write")
     public R<MktRewardRecord> retry(@PathVariable("id") Long id) {
         return R.ok(rewardService.retry(UserContextHolder.require(), id));
     }

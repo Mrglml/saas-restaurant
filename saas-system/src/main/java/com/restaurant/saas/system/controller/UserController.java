@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/system/users")
@@ -21,6 +22,7 @@ public class UserController {
     }
 
     @GetMapping
+@RequiresPermission("system:user:list")
     public R<PageResult<UserVO>> page(@RequestParam(defaultValue = "1") long pageNum,
                                       @RequestParam(defaultValue = "10") long pageSize,
                                       @RequestParam(required = false) String keyword) {

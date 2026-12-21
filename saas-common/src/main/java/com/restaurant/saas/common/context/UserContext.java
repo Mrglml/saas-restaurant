@@ -13,6 +13,8 @@ public class UserContext implements Serializable {
     private Long brandId;
     private List<Long> storeIds = new ArrayList<>();
     private String dataScope;
+    /** 权限点集合（登录时按角色菜单聚合；`*` 表示全部）。 */
+    private List<String> permissions = new ArrayList<>();
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
@@ -28,4 +30,6 @@ public class UserContext implements Serializable {
     public void setStoreIds(List<Long> storeIds) { this.storeIds = storeIds == null ? new ArrayList<>() : storeIds; }
     public String getDataScope() { return dataScope; }
     public void setDataScope(String dataScope) { this.dataScope = dataScope; }
+    public List<String> getPermissions() { return permissions; }
+    public void setPermissions(List<String> permissions) { this.permissions = permissions == null ? new ArrayList<>() : permissions; }
 }

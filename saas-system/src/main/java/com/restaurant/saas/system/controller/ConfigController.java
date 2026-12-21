@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/system/configs")
@@ -24,6 +25,7 @@ public class ConfigController {
 
     /** 取值顺序：租户配置优先，其次平台默认（tenant_id=0）。 */
     @GetMapping("/{key}")
+@RequiresPermission("system:config:list")
     public R<String> get(@PathVariable("key") String key) {
         Long tenantId = UserContextHolder.getTenantId();
         SysConfig cfg = configMapper.selectOne(new LambdaQueryWrapper<SysConfig>()

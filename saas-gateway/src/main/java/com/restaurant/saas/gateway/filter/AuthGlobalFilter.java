@@ -77,6 +77,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             if (ctx.getBrandId() != null) h.set(HeaderNames.BRAND_ID, String.valueOf(ctx.getBrandId()));
             h.set(HeaderNames.STORE_IDS, joinLongs(ctx.getStoreIds()));
             if (ctx.getDataScope() != null) h.set(HeaderNames.DATA_SCOPE, ctx.getDataScope());
+            h.set(HeaderNames.PERMISSIONS, String.join(",", ctx.getPermissions()));
         }).build();
         return chain.filter(exchange.mutate().request(mutated).build());
     }
@@ -95,6 +96,8 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         h.remove(HeaderNames.BRAND_ID);
         h.remove(HeaderNames.STORE_IDS);
         h.remove(HeaderNames.DATA_SCOPE);
+        // 外部请求一律剥离权限点：仅由网关按 JWT claim 重新注入
+        h.remove(HeaderNames.PERMISSIONS);
         // 外部请求一律剥离内部令牌：仅服务间 Feign/网关内部调用可使用 X-Internal-Token
         h.remove(HeaderNames.INTERNAL_TOKEN);
     }

@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/system/roles")
@@ -22,6 +23,7 @@ public class RoleController {
     }
 
     @GetMapping
+@RequiresPermission("system:role:list")
     public R<List<SysRole>> list() {
         Long tenantId = UserContextHolder.getTenantId();
         return R.ok(roleMapper.selectList(new LambdaQueryWrapper<SysRole>()

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/product/categories")
@@ -27,21 +28,25 @@ public class CategoryController {
     }
 
     @GetMapping
+@RequiresPermission("product:category:list")
     public R<List<ProductDtos.CategoryNode>> tree() {
         return R.ok(categoryService.tree(UserContextHolder.require()));
     }
 
     @PostMapping
+@RequiresPermission("product:category:write")
     public R<ProdCategory> create(@RequestBody ProdCategory req) {
         return R.ok(categoryService.create(UserContextHolder.require(), req));
     }
 
     @PutMapping("/{id}")
+@RequiresPermission("product:category:write")
     public R<ProdCategory> update(@PathVariable("id") Long id, @RequestBody ProdCategory req) {
         return R.ok(categoryService.update(UserContextHolder.require(), id, req));
     }
 
     @DeleteMapping("/{id}")
+@RequiresPermission("product:category:write")
     public R<Boolean> delete(@PathVariable("id") Long id) {
         categoryService.delete(UserContextHolder.require(), id);
         return R.ok(true);

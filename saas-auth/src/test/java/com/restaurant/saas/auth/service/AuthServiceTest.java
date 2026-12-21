@@ -70,6 +70,7 @@ class AuthServiceTest {
         u.setDataScope("ALL");
         u.setBrandId(11L);
         u.setStoreIds(Arrays.asList(101L, 102L));
+        u.setPermissions(Arrays.asList("member:member:list", "trade:order:list"));
         return u;
     }
 
@@ -96,6 +97,11 @@ class AuthServiceTest {
         assertThat(resp.getBrandId()).isEqualTo(11L);
         assertThat(resp.getStoreIds()).containsExactly(101L, 102L);
         assertThat(resp.getRoleCodes()).containsExactly("ADMIN", "STORE_MANAGER");
+        // 权限点随登录响应返回并写入 JWT claim，供网关透传与接口级 RBAC 校验
+        assertThat(resp.getPermissions()).containsExactly("member:member:list", "trade:order:list");
+        com.restaurant.saas.common.context.UserContext parsed =
+                com.restaurant.saas.common.util.JwtUtil.parse(SECRET, resp.getAccessToken());
+        assertThat(parsed.getPermissions()).containsExactly("member:member:list", "trade:order:list");
         verify(systemAuthClient).touchLoginSuccess(1001L);
 
         InfraLogDtos.LoginLogDTO log = captureLoginLog();

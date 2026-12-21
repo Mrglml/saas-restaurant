@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 交易对外接口（/api/trade/**，经网关鉴权并注入 X-User-* 头）。 */
 @RestController
@@ -41,22 +42,26 @@ public class TradeController {
 
     /** 订单统计（数据报表）：按当前用户数据范围聚合。 */
     @GetMapping("/stats/orders")
+@RequiresPermission("trade:stats:read")
     public R<TradeDtos.OrderStatsVO> orderStats() {
         return R.ok(statsService.stats(UserContextHolder.require()));
     }
 
     @PostMapping("/calculate")
+@RequiresPermission("trade:calculate:use")
     public R<TradeDtos.CalculateVO> calculate(@RequestBody TradeDtos.CalculateReq req) {
         return R.ok(orderService.calculate(UserContextHolder.require(), req));
     }
 
     @PostMapping("/orders")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.OrderCreateVO> create(@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                              @RequestBody TradeDtos.OrderCreateReq req) {
         return R.ok(orderService.create(UserContextHolder.require(), idempotencyKey, req));
     }
 
     @GetMapping("/orders")
+@RequiresPermission("trade:order:list")
     public R<PageResult<TradeDtos.OrderSummaryVO>> page(@RequestParam(defaultValue = "1") long pageNum,
                                                         @RequestParam(defaultValue = "10") long pageSize,
                                                         @RequestParam(required = false) String status,
@@ -67,29 +72,34 @@ public class TradeController {
     }
 
     @GetMapping("/orders/{orderNo}")
+@RequiresPermission("trade:order:list")
     public R<TradeDtos.OrderVO> get(@PathVariable("orderNo") String orderNo) {
         return R.ok(orderService.get(UserContextHolder.require(), orderNo));
     }
 
     @PostMapping("/orders/{orderNo}/cancel")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.OrderVO> cancel(@PathVariable("orderNo") String orderNo,
                                        @RequestBody(required = false) TradeDtos.CancelReq req) {
         return R.ok(orderService.cancel(UserContextHolder.require(), orderNo, req == null ? null : req.getReason()));
     }
 
     @PostMapping("/orders/{orderNo}/refund")
+@RequiresPermission("trade:order:refund")
     public R<TradeDtos.RefundResultVO> refund(@PathVariable("orderNo") String orderNo,
                                               @RequestBody(required = false) TradeDtos.RefundReq req) {
         return R.ok(orderService.refund(UserContextHolder.require(), orderNo, req));
     }
 
     @PostMapping("/orders/{orderNo}/review")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.ReviewVO> review(@PathVariable("orderNo") String orderNo,
                                         @RequestBody TradeDtos.ReviewReq req) {
         return R.ok(orderService.review(UserContextHolder.require(), orderNo, req));
     }
 
     @PostMapping("/seckill-orders")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.SeckillOrderVO> seckillOrder(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody TradeDtos.SeckillOrderReq req) {
@@ -97,22 +107,26 @@ public class TradeController {
     }
 
     @PostMapping("/group-buy/groups")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.GroupBuyGroupVO> createGroup(@RequestBody TradeDtos.GroupBuyCreateReq req) {
         return R.ok(groupBuyService.createGroup(UserContextHolder.require(), req));
     }
 
     @PostMapping("/group-buy/groups/{id}/join")
+@RequiresPermission("trade:order:write")
     public R<TradeDtos.GroupBuyGroupVO> joinGroup(@PathVariable("id") Long id,
                                                   @RequestBody(required = false) TradeDtos.GroupBuyJoinReq req) {
         return R.ok(groupBuyService.joinGroup(UserContextHolder.require(), id, req));
     }
 
     @GetMapping("/group-buy/groups/{id}")
+@RequiresPermission("trade:order:list")
     public R<TradeDtos.GroupBuyGroupVO> getGroup(@PathVariable("id") Long id) {
         return R.ok(groupBuyService.getGroup(UserContextHolder.require(), id));
     }
 
     @PostMapping("/redeem-codes/{code}/verify")
+@RequiresPermission("trade:order:verify")
     public R<TradeDtos.RedeemCodeVO> verifyRedeemCode(@PathVariable("code") String code,
                                                       @RequestBody(required = false) TradeDtos.RedeemVerifyReq req) {
         return R.ok(redeemCodeService.verify(UserContextHolder.require(), code, req));

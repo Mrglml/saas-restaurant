@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 支付对外接口（/api/pay/**）；/mock-notify 为演示回调，需登录（网关白名单已移除），并受 PAY_MOCK_ENABLED 开关控制。 */
 @RestController
@@ -32,6 +33,7 @@ public class PayController {
 
     /** 充值支付单（普通订单支付单由 trade 下单时内部创建）。 */
     @PostMapping("/payments")
+@RequiresPermission("pay:payment:write")
     public R<PayApiDtos.PaymentVO> create(@RequestBody PayApiDtos.PaymentCreateReq req) {
         UserContext ctx = UserContextHolder.require();
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
@@ -58,11 +60,13 @@ public class PayController {
     }
 
     @GetMapping("/payments/{payNo}")
+@RequiresPermission("pay:payment:list")
     public R<PayApiDtos.PaymentVO> get(@PathVariable("payNo") String payNo) {
         return R.ok(payService.getPayment(UserContextHolder.require(), payNo));
     }
 
     @PostMapping("/mock-notify")
+@RequiresPermission("pay:payment:write")
     public R<PayDtos.NotifyVO> mockNotify(@RequestBody PayDtos.NotifyReq req) {
         UserContext ctx = UserContextHolder.require();
         if (!mockNotifyEnabled) {
@@ -75,6 +79,7 @@ public class PayController {
     }
 
     @PostMapping("/refunds")
+@RequiresPermission("pay:payment:refund")
     public R<PayApiDtos.RefundVO> refund(@RequestBody PayApiDtos.RefundReq req) {
         UserContext ctx = UserContextHolder.require();
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");

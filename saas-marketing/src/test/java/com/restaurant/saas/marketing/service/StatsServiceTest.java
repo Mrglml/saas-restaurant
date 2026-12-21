@@ -209,7 +209,7 @@ class StatsServiceTest {
     @DisplayName("报表接口：按网关租户上下文隔离（租户 2 只见自己的数据），缺上下文 401/40101")
     void reportEndpointTenantIsolation() throws Exception {
         mockMvc.perform(get("/api/marketing/stats/coupon-points")
-                        .header("X-User-Id", "1").header("X-Tenant-Id", "1"))
+                        .header("X-User-Id", "1").header("X-Tenant-Id", "1").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.coupon.total").value(5))
@@ -226,7 +226,7 @@ class StatsServiceTest {
                 .andExpect(jsonPath("$.data.pointsByBiz[0].bizType").value("REGISTER"));
 
         mockMvc.perform(get("/api/marketing/stats/coupon-points")
-                        .header("X-User-Id", "1").header("X-Tenant-Id", "2"))
+                        .header("X-User-Id", "1").header("X-Tenant-Id", "2").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.coupon.total").value(1))
                 .andExpect(jsonPath("$.data.points.rewardPointsIssued").value(999))

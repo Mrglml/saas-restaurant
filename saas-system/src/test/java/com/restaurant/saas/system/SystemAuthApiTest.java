@@ -64,7 +64,8 @@ class SystemAuthApiTest {
     }
 
     private MockHttpServletRequestBuilder hdr(MockHttpServletRequestBuilder req, long tenantId) {
-        return req.header("X-User-Id", "1").header("X-Tenant-Id", String.valueOf(tenantId));
+        return req.header("X-User-Id", "1").header("X-Tenant-Id", String.valueOf(tenantId))
+                .header("X-Permissions", "*");
     }
 
     // ===================== SystemAuthService =====================
@@ -84,6 +85,8 @@ class SystemAuthApiTest {
         assertThat(dto.getDataScope()).isEqualTo("ALL");
         assertThat(dto.getBrandId()).isZero();
         assertThat(dto.getStoreIds()).isEmpty();
+        // CHAIN_ADMIN 拥有全部权限点（*）
+        assertThat(dto.getPermissions()).containsExactly("*");
     }
 
     @Test
@@ -95,12 +98,28 @@ class SystemAuthApiTest {
         assertThat(brand.getDataScope()).isEqualTo("BRAND");
         assertThat(brand.getBrandId()).isEqualTo(1L);
         assertThat(brand.getStoreIds()).isEmpty();
+        // 品牌管理员：业务域读写权限齐全，不含系统管理/日志/品牌维护
+        assertThat(brand.getPermissions()).contains("marketing:activity:write", "marketing:coupon:grant",
+                "member:member:write", "member:rule:push", "product:product:write",
+                "trade:order:refund", "pay:payment:write", "marketing:reward:write");
+        assertThat(brand.getPermissions()).doesNotContain("system:user:list", "system:role:list",
+                "system:menu:list", "system:config:list", "infra:operlog:list", "infra:loginlog:list",
+                "org:brand:write", "*");
 
         SystemUserAuthDTO s101 = authService.getAuthUser("weiduoduo", "store_mgr_101");
         assertThat(s101.getUserId()).isEqualTo(3L);
         assertThat(s101.getRoleCodes()).containsExactly("STORE_MANAGER");
         assertThat(s101.getDataScope()).isEqualTo("STORE");
         assertThat(s101.getStoreIds()).containsExactly(101L);
+        // 门店店长：本店商品/活动/券/订单/会员只读 + 规则覆盖；无会员写、标签/分群维护、系统/日志/组织写
+        assertThat(s101.getPermissions()).contains("member:member:list", "member:rule:list", "member:rule:write",
+                "product:store:list", "product:store:write", "product:ai:use",
+                "marketing:activity:write", "marketing:coupon:grant", "marketing:campaign:execute",
+                "trade:order:list", "trade:order:refund", "trade:cart:write", "pay:payment:write");
+        assertThat(s101.getPermissions()).doesNotContain("member:member:write", "member:tag:write",
+                "member:segment:write", "member:rule:push", "member:level:write",
+                "product:product:write", "product:category:write", "org:store:write", "org:brand:write",
+                "system:user:list", "infra:operlog:list", "marketing:reward:write", "*");
 
         SystemUserAuthDTO s102 = authService.getAuthUser("weiduoduo", "store_mgr_102");
         assertThat(s102.getUserId()).isEqualTo(4L);
@@ -255,16 +274,16 @@ class SystemAuthApiTest {
                 .andExpect(jsonPath("$.data", hasSize(1)))
                 .andExpect(jsonPath("$.data[0].id").value(11));
 
-        mockMvc.perform(get("/api/system/menus"))
+        mockMvc.perform(hdr(get("/api/system/menus"), 1))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(16)))
+                .andExpect(jsonPath("$.data", hasSize(67)))
                 .andExpect(jsonPath("$.data[0].id").value(1))
-                .andExpect(jsonPath("$.data[15].id").value(10));
+                .andExpect(jsonPath("$.data[?(@.id == 10)]", hasSize(1)));
 
         jdbc.update("INSERT INTO sys_menu (id, parent_id, name, type, path, permission, sort, status) VALUES "
                 + "(100, 0, '停用菜单', 'MENU', '/disabled', 'x:y:z', 99, 0)");
-        mockMvc.perform(get("/api/system/menus"))
-                .andExpect(jsonPath("$.data", hasSize(16)))
+        mockMvc.perform(hdr(get("/api/system/menus"), 1))
+                .andExpect(jsonPath("$.data", hasSize(67)))
                 .andExpect(jsonPath("$.data[?(@.id == 100)]", hasSize(0)));
     }
 

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/member/levels")
@@ -25,16 +26,19 @@ public class MemberLevelController {
     }
 
     @GetMapping
+@RequiresPermission("member:level:list")
     public R<List<MemMemberLevel>> list() {
         return R.ok(levelService.list(UserContextHolder.require()));
     }
 
     @PostMapping
+@RequiresPermission("member:level:write")
     public R<MemMemberLevel> create(@RequestBody MemMemberLevel req) {
         return R.ok(levelService.create(UserContextHolder.require(), req));
     }
 
     @PutMapping("/{id}")
+@RequiresPermission("member:level:write")
     public R<MemMemberLevel> update(@PathVariable("id") Long id, @RequestBody MemMemberLevel req) {
         return R.ok(levelService.update(UserContextHolder.require(), id, req));
     }

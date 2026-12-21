@@ -11,6 +11,7 @@ public final class HeaderNames {
     public static final String BRAND_ID = "X-Brand-Id";
     public static final String STORE_IDS = "X-Store-Ids";
     public static final String DATA_SCOPE = "X-Data-Scope";
+    public static final String PERMISSIONS = "X-Permissions";
     public static final String INTERNAL_TOKEN = "X-Internal-Token";
     public static final String BEARER_PREFIX = "Bearer ";
 

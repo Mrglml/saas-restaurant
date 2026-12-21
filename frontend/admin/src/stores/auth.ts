@@ -27,7 +27,8 @@ export const useAuthStore = defineStore('auth', () => {
       roleCodes: r.roleCodes || [],
       dataScope: r.dataScope,
       brandId: r.brandId,
-      storeIds: r.storeIds || []
+      storeIds: r.storeIds || [],
+      permissions: r.permissions || []
     }
     profile.value = p
     setProfile(p)
@@ -45,7 +46,8 @@ export const useAuthStore = defineStore('auth', () => {
         roleCodes: me.roleCodes || [],
         dataScope: me.dataScope,
         brandId: me.brandId,
-        storeIds: me.storeIds || []
+        storeIds: me.storeIds || [],
+        permissions: me.permissions || []
       }
       profile.value = p
       setProfile(p)

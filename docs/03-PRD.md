@@ -40,6 +40,8 @@
 | `STORE_MANAGER` | 会员规则覆盖/商品改价/自建/本店活动/发券/订单/会员只读 | `STORE` |
 
 > 所有服务收到请求后由 `saas-framework` 重建 `UserContext{userId, tenantId, roleCodes, brandId, storeIds, dataScope}`；带 `storeId/brandId` 的业务接口必须调 `DataScopeService.check(tenantId, scope, targetId)`，不在范围返回 `40301`。
+>
+> **接口级 RBAC（2026-12-21 落地）**：对外 Controller 接口以 `@RequiresPermission("<模块>:<资源>:<动作>")` 标注权限点，`saas-framework` `PermissionInterceptor` 在进入业务前校验；登录时由 `saas-system` 聚合 `sys_user_role → sys_role_menu → sys_menu.permission` 写入 JWT `permissions` claim（`CHAIN_ADMIN` 为 `*`），网关透传 `X-Permissions` 并剥离外部伪造头。缺失权限返回 403/`40301`、未登录 401/`40101`；权限点支持 `*` 与前缀通配（`member:*`）。内置角色权限点以 `saas-system/src/main/resources/db/migration/V3__rbac_permissions.sql` 为准：`BRAND_ADMIN` 无 `system:*`/`infra:*`/`org:brand:write`；`STORE_MANAGER` 本店业务读写 + 会员/等级/标签/分群只读 + 会员规则覆盖（`member:rule:write`），无会员写（`member:member:write`）与规则强制下发（`member:rule:push`）。
 
 ### 2.4 功能权限矩阵（后台页面 × 角色）
 

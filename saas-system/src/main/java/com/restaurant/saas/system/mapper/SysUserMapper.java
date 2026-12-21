@@ -18,6 +18,15 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     @Select("SELECT store_id FROM sys_user_store WHERE tenant_id = #{tenantId} AND user_id = #{userId}")
     List<Long> selectStoreIds(@Param("tenantId") Long tenantId, @Param("userId") Long userId);
 
+    /** 登录聚合同户角色菜单上的权限点（去重；空权限行忽略）。 */
+    @Select("SELECT DISTINCT m.permission FROM sys_menu m "
+            + "JOIN sys_role_menu rm ON rm.menu_id = m.id AND rm.tenant_id = #{tenantId} "
+            + "JOIN sys_role r ON r.id = rm.role_id AND r.tenant_id = rm.tenant_id "
+            + "JOIN sys_user_role ur ON ur.role_id = r.id AND ur.tenant_id = r.tenant_id "
+            + "WHERE ur.tenant_id = #{tenantId} AND ur.user_id = #{userId} "
+            + "AND r.status = 1 AND m.status = 1 AND m.permission <> ''")
+    List<String> selectPermissions(@Param("tenantId") Long tenantId, @Param("userId") Long userId);
+
     class RoleBrief {
         private String code;
         private String dataScope;

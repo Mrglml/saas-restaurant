@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/org/brands")
@@ -25,6 +26,7 @@ public class BrandController {
     }
 
     @GetMapping
+@RequiresPermission("org:brand:list")
     public R<List<OrgBrand>> list() {
         LambdaQueryWrapper<OrgBrand> qw = new LambdaQueryWrapper<OrgBrand>().orderByAsc(OrgBrand::getId);
         dataScopeService.applyBrandScope(qw, UserContextHolder.require());

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 交易型活动配置入口（内部统一转 mkt_activity + 子表）：秒杀 / 拼团。 */
 @RestController
@@ -31,6 +32,7 @@ public class SpecialActivityController {
     // ===== 秒杀 =====
 
     @GetMapping("/seckill")
+@RequiresPermission("marketing:seckill:list")
     public R<PageResult<ActivityDtos.ActivityVO>> seckillPage(@RequestParam(defaultValue = "1") long pageNum,
                                                               @RequestParam(defaultValue = "10") long pageSize,
                                                               @RequestParam(required = false) String status) {
@@ -38,11 +40,13 @@ public class SpecialActivityController {
     }
 
     @PostMapping("/seckill")
+@RequiresPermission("marketing:seckill:write")
     public R<ActivityDtos.ActivityVO> seckillCreate(@RequestBody ActivityDtos.ActivityReq req) {
         return R.ok(activityService.create(UserContextHolder.require(), req, "SECKILL"));
     }
 
     @PutMapping("/seckill/{id}")
+@RequiresPermission("marketing:seckill:write")
     public R<ActivityDtos.ActivityVO> seckillUpdate(@PathVariable("id") Long id, @RequestBody ActivityDtos.ActivityReq req) {
         return R.ok(updateTyped(id, req, "SECKILL"));
     }
@@ -50,6 +54,7 @@ public class SpecialActivityController {
     // ===== 拼团 =====
 
     @GetMapping("/group-buy")
+@RequiresPermission("marketing:groupbuy:list")
     public R<PageResult<ActivityDtos.ActivityVO>> groupBuyPage(@RequestParam(defaultValue = "1") long pageNum,
                                                                @RequestParam(defaultValue = "10") long pageSize,
                                                                @RequestParam(required = false) String status) {
@@ -57,11 +62,13 @@ public class SpecialActivityController {
     }
 
     @PostMapping("/group-buy")
+@RequiresPermission("marketing:groupbuy:write")
     public R<ActivityDtos.ActivityVO> groupBuyCreate(@RequestBody ActivityDtos.ActivityReq req) {
         return R.ok(activityService.create(UserContextHolder.require(), req, "GROUP_BUY"));
     }
 
     @PutMapping("/group-buy/{id}")
+@RequiresPermission("marketing:groupbuy:write")
     public R<ActivityDtos.ActivityVO> groupBuyUpdate(@PathVariable("id") Long id, @RequestBody ActivityDtos.ActivityReq req) {
         return R.ok(updateTyped(id, req, "GROUP_BUY"));
     }

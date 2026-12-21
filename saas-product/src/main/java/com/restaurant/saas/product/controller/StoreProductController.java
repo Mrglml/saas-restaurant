@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 门店商品：列表（生效价/来源/库存）、改价、上下架、自建商品、库存。 */
 @RestController
@@ -27,6 +28,7 @@ public class StoreProductController {
     }
 
     @GetMapping("/products")
+@RequiresPermission("product:store:list")
     public R<List<ProductDtos.StoreProductVO>> list(@PathVariable("storeId") Long storeId,
                                                     @RequestParam(required = false) String keyword,
                                                     @RequestParam(required = false) Long categoryId,
@@ -35,12 +37,14 @@ public class StoreProductController {
     }
 
     @PostMapping("/products")
+@RequiresPermission("product:store:write")
     public R<ProductDtos.StoreProductVO> createSelf(@PathVariable("storeId") Long storeId,
                                                     @RequestBody ProductDtos.ProductReq req) {
         return R.ok(storeProductService.createSelf(UserContextHolder.require(), storeId, req));
     }
 
     @PutMapping("/products/{productId}/price")
+@RequiresPermission("product:store:write")
     public R<ProductDtos.StoreProductVO> updatePrice(@PathVariable("storeId") Long storeId,
                                                      @PathVariable("productId") Long productId,
                                                      @RequestBody ProductDtos.PriceReq req) {
@@ -48,6 +52,7 @@ public class StoreProductController {
     }
 
     @PutMapping("/products/{productId}/status")
+@RequiresPermission("product:store:write")
     public R<ProductDtos.StoreProductVO> updateStatus(@PathVariable("storeId") Long storeId,
                                                       @PathVariable("productId") Long productId,
                                                       @RequestBody ProductDtos.StatusReq req) {
@@ -55,6 +60,7 @@ public class StoreProductController {
     }
 
     @GetMapping("/stock")
+@RequiresPermission("product:store:list")
     public R<ProductDtos.StockVO> getStock(@PathVariable("storeId") Long storeId,
                                            @RequestParam Long productId,
                                            @RequestParam(required = false) Long skuId) {
@@ -62,6 +68,7 @@ public class StoreProductController {
     }
 
     @PutMapping("/stock")
+@RequiresPermission("product:store:write")
     public R<ProductDtos.StockVO> setStock(@PathVariable("storeId") Long storeId,
                                            @RequestParam Long productId,
                                            @RequestParam(required = false) Long skuId,

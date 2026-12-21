@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/system/menus")
@@ -21,6 +22,7 @@ public class MenuController {
     }
 
     @GetMapping
+@RequiresPermission("system:menu:list")
     public R<List<SysMenu>> list() {
         return R.ok(menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
                 .eq(SysMenu::getStatus, 1).orderByAsc(SysMenu::getParentId, SysMenu::getSort)));

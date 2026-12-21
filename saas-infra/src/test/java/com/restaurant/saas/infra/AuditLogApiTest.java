@@ -157,7 +157,7 @@ class AuditLogApiTest {
         insertOper(1L, "member", "PUT", "/api/member/tags/100");
         insertOper(2L, "trade", "POST", "/api/trade/refund");
 
-        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001"))
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.total").value(3))
@@ -166,25 +166,25 @@ class AuditLogApiTest {
                 .andExpect(jsonPath("$.data.list[0].tenantId").value(1));
 
         // module 精确筛选
-        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001")
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*")
                         .param("module", "member"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].module").value("member"));
 
         // method 忽略大小写归一为大写
-        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001")
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*")
                         .param("method", "post"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].uri").value("/api/trade/orders"));
 
         // uri 模糊匹配
-        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001")
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*")
                         .param("uri", "tags"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].method").value("PUT"));
 
         // 租户 2 只看到自己的记录
-        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "2").header(USER, "2001"))
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "2").header(USER, "2001").header("X-Permissions", "*"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].uri").value("/api/trade/refund"));
     }
@@ -197,23 +197,23 @@ class AuditLogApiTest {
         insertLogin(1L, "store_admin", 1, "");
         insertLogin(2L, "chain_admin", 1, "");
 
-        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001"))
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.total").value(3))
                 .andExpect(jsonPath("$.data.list", hasSize(3)));
 
-        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001")
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*")
                         .param("success", "0"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].success").value(0))
                 .andExpect(jsonPath("$.data.list[0].failReason").value("账号或密码错误"));
 
-        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001")
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001").header("X-Permissions", "*")
                         .param("username", "chain"))
                 .andExpect(jsonPath("$.data.total").value(2));
 
-        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "2").header(USER, "2001"))
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "2").header(USER, "2001").header("X-Permissions", "*"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].tenantId").value(2));
     }

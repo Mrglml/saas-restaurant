@@ -368,7 +368,7 @@ class AiMarketingAgentTest {
     @DisplayName("MockMvc：POST /api/marketing/ai/agent/run 返回轨迹与结果；无登录上下文 401/40101")
     void mockMvcEndpoint() throws Exception {
         mockMvc.perform(post("/api/marketing/ai/agent/run")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"goal\":\"创建一个满100减20的活动并启用\"}"))
                 .andExpect(status().isOk())

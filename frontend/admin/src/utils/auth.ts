@@ -10,6 +10,8 @@ export interface UserProfile {
   dataScope: string
   brandId?: number
   storeIds: number[]
+  /** 接口级 RBAC 权限点（`*` 表示全部），仅用于界面提示，真实校验在后端。 */
+  permissions?: string[]
 }
 
 /**

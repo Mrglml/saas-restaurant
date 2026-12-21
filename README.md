@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`19` 全链路测试报告、`20`/`21` 缺陷单 DEF-001/DEF-002、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（357 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（372 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -34,6 +34,8 @@
 > **全链路测试（2026-12-21，`docs/19`）**：本机 H2 环境独立复测——后端自动化 **337/337**（39 份 surefire，含 `saas-infra` 7）、前端类型检查+构建通过、经网关端到端冒烟 **22/22**（`scripts/e2e_smoke_test.py`）、越权与并发专项通过（门店越权 40301、同券并发 6 单 1 成功+5 个 40905）；未发现新功能缺陷；生产上线仍缺压测/人工浏览器与语音/K8s/内部接口鉴权等门禁项（见 `docs/19` §5）。
 >
 > **DEF-001/DEF-002 修复与安全加固（2026-12-21 20:50，`docs/20`/`docs/21`）**：① DEF-001（P0）：会员列表/详情/改资料/调积分/流水/打标、活动与券模板/券实例、精准营销按 `ALL/BRAND/STORE/CUSTOM` 收敛（跨店 40301、列表与详情一致）；分群人数/预览按范围计算、门店不可管理租户分群。② DEF-002（P1）：营销创建表单与 AI 助手/Agent 按角色默认合法范围（门店自动 `STORE+本店`、品牌 `BRAND+本品牌`）。③ 安全：`/internal/**` 校验 `X-Internal-Token`（Feign 自动附头、网关剥离伪造头）；`mock-notify` 移出白名单（需登录+数据范围，`PAY_MOCK_ENABLED` 可关闭）。全量 `mvn test` **357/357**、前端构建通过、云端 10 服务重建实测通过（公网门店会员只含本店、跨店 403/40301、活动/模板/券实例/精准营销收敛、内部无令牌 403/正确令牌 200、mock 匿名 401）。
+
+> **接口级 RBAC 注解鉴权（2026-12-21 21:15）**：`saas-framework` 新增 `@RequiresPermission` + `PermissionInterceptor`（精确 / `前缀:*` / `*`、OR/AND、OPTIONS 放行；未登录 401/40101、无权限 403/40301），对 31 个对外 Controller **139 个接口**生成权限校验；登录聚合 `sys_user_role→sys_role_menu→sys_menu.permission` 写入 JWT `permissions`（CHAIN_ADMIN=`*`），网关注入并剥离外部伪造 `X-Permissions`；`saas-system` `V3__rbac_permissions.sql` 扩展 51 个权限点并授权 BRAND_ADMIN/STORE_MANAGER（BRAND 无 `system:*`/`infra:*`/`org:brand:write`；STORE 本店业务读写 + 会员/标签/分群只读 + 规则覆盖）。全量 `mvn test` **372/372**（+`PermissionTest` 6、`AuthGlobalFilterTest` 3、`MemberRbacApiTest` 3、`MarketingRbacApiTest` 3），前端构建通过；阿里云 10 服务重建、Flyway V3 执行（sys_menu 67 / role_menu 1:16、2:59、3:48）、公网 RBAC 实测 **24/24**（权限聚合、角色边界 40301、伪造头无效、未登录 401）。记录见 `docs/16` B34/R9。
 
 ### 文档包（`docs/`，00~21 共 22 篇 + `v1/` 归档）
 

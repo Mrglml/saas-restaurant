@@ -61,6 +61,15 @@ public class SystemAuthService {
         dto.setDataScope(dataScope);
         dto.setBrandId(brandId);
         dto.setStoreIds(userMapper.selectStoreIds(tenant.getId(), user.getId()));
+        // 接口级 RBAC：CHAIN_ADMIN 拥有全部权限点（*），其余按角色菜单权限点聚合
+        List<String> permissions = new ArrayList<>();
+        if (roleCodes.contains("CHAIN_ADMIN")) {
+            permissions.add("*");
+        } else {
+            List<String> dbPerms = userMapper.selectPermissions(tenant.getId(), user.getId());
+            if (dbPerms != null) permissions.addAll(dbPerms);
+        }
+        dto.setPermissions(permissions);
         return dto;
     }
 

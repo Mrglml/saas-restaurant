@@ -120,7 +120,7 @@ class AiAgentRunLogTest {
         // 列表接口：只返回摘要（不含 steps）
         mockMvc.perform(get("/api/marketing/ai/agent/runs")
                         .param("pageNum", "1").param("pageSize", "10")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.total").isNumber())
@@ -133,7 +133,7 @@ class AiAgentRunLogTest {
 
         // 详情接口：返回完整轨迹
         mockMvc.perform(get("/api/marketing/ai/agent/runs/" + vo.getRunId())
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(vo.getRunId()))
                 .andExpect(jsonPath("$.data.steps.length()").value(vo.getSteps().size()))

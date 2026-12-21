@@ -470,7 +470,7 @@ class AiOrderAgentTest {
     @DisplayName("MockMvc：POST order-agent 返回轨迹与结果；GET runs/详情可查；无登录上下文 401/40101")
     void mockMvcEndpointsAndRunHistory() throws Exception {
         mockMvc.perform(post("/api/product/ai/order-agent")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"storeId\":101,\"message\":\"两个人吃，预算100以内推荐一下\"}"))
                 .andExpect(status().isOk())
@@ -487,7 +487,7 @@ class AiOrderAgentTest {
 
         mockMvc.perform(get("/api/product/ai/order-agent/runs")
                         .param("pageNum", "1").param("pageSize", "5")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.total").value(1))
@@ -497,7 +497,7 @@ class AiOrderAgentTest {
 
         Long runId = jdbc.queryForObject("SELECT id FROM ai_agent_run ORDER BY id DESC LIMIT 1", Long.class);
         mockMvc.perform(get("/api/product/ai/order-agent/runs/" + runId)
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL"))
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(runId))
                 .andExpect(jsonPath("$.data.steps[1].tool").value("recommend_combo"))

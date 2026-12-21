@@ -399,6 +399,8 @@ Authorization: Bearer <token>
 
 - 当前为演示版 v2.0.0-SNAPSHOT，无版本前缀（`/api/...`）；破坏性变更需同步更新 `frontend/admin/src/api/*.ts`、`docs/08` 与本文档。
 - 新增接口遵循：路径 `/api/<域复数>/<资源>`（kebab-case）、统一返回 `R<T>`、分页 `PageResult`、金额字符串、时间 `yyyy-MM-dd HH:mm:ss`；内部接口放 `/internal/<服务>/...` 不得经网关暴露。
+> **接口级权限（2026-12-21）**：所有 `/api/**` 业务接口按 `@RequiresPermission` 校验权限点（如 `member:member:list`、`marketing:coupon:grant`、`trade:order:refund`、`pay:payment:write`）；无权限返回 HTTP 403 + `code=40301`（`message` 含缺失权限点），未登录 401 + `40101`；登录响应与 `GET /api/auth/me` 返回 `permissions`（`*` 为全部权限）；`/api/auth/login` 白名单、`/api/auth/me` 仅需登录、`/internal/**` 由 `X-Internal-Token` 保护不经网关。
+
 - 外部压测/联调请使用测试租户 `weiduoduo` / `xiaochen` 与演示账号（`chain_admin` 等，口令 `123456`）；`POST /api/pay/mock-notify` 须登录（经网关带 Bearer token，已不在白名单），按租户+数据范围校验支付单，`PAY_MOCK_ENABLED=false` 可关闭（生产替换真实渠道验签）；`/internal/**` 须带 `X-Internal-Token`（仅服务间 Feign 自动附加，网关不转发）。
 
 ### AI 助手接口（2026-12-18）

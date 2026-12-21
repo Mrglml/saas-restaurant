@@ -1,6 +1,7 @@
 org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
 com.restaurant.saas.framework.autoconfigure.SaasWebAutoConfiguration,\
 com.restaurant.saas.framework.autoconfigure.SaasInternalSecurityAutoConfiguration,\
+com.restaurant.saas.framework.autoconfigure.SaasPermissionAutoConfiguration,\
 com.restaurant.saas.framework.autoconfigure.SaasAiAutoConfiguration,\
 com.restaurant.saas.framework.autoconfigure.SaasRedisAutoConfiguration,\
 com.restaurant.saas.framework.autoconfigure.SaasMqAutoConfiguration

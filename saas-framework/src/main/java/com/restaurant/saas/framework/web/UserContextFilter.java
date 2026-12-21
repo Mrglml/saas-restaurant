@@ -33,6 +33,7 @@ public class UserContextFilter implements Filter {
                 if (StringUtils.hasText(brandId)) ctx.setBrandId(Long.valueOf(brandId));
                 ctx.setStoreIds(splitLongs(req.getHeader(HeaderNames.STORE_IDS)));
                 ctx.setDataScope(req.getHeader(HeaderNames.DATA_SCOPE));
+                ctx.setPermissions(splitStrings(req.getHeader(HeaderNames.PERMISSIONS)));
                 UserContextHolder.set(ctx);
             }
             chain.doFilter(request, response);

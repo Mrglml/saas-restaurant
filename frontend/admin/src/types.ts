@@ -15,6 +15,7 @@ export interface LoginResult {
   dataScope: string
   brandId?: number
   storeIds: number[]
+  permissions?: string[]
 }
 
 export interface StoreVO {

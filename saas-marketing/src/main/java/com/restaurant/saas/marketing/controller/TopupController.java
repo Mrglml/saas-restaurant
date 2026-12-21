@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Arrays;
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 储值充值优惠规则（mkt_activity TOPUP_FIXED_GIFT / TOPUP_FULL_GIFT）。 */
 @RestController
@@ -33,6 +34,7 @@ public class TopupController {
     }
 
     @GetMapping
+@RequiresPermission("marketing:topup:list")
     public R<PageResult<ActivityDtos.ActivityVO>> page(@RequestParam(defaultValue = "1") long pageNum,
                                                        @RequestParam(defaultValue = "10") long pageSize,
                                                        @RequestParam(required = false) String status) {
@@ -40,6 +42,7 @@ public class TopupController {
     }
 
     @PostMapping
+@RequiresPermission("marketing:topup:write")
     public R<ActivityDtos.ActivityVO> create(@RequestBody ActivityDtos.ActivityReq req) {
         String type = req == null ? null : req.getActivityType();
         if (type == null || !TYPES.contains(type)) {
@@ -49,6 +52,7 @@ public class TopupController {
     }
 
     @PutMapping("/{id}")
+@RequiresPermission("marketing:topup:write")
     public R<ActivityDtos.ActivityVO> update(@PathVariable("id") Long id, @RequestBody ActivityDtos.ActivityReq req) {
         UserContext ctx = UserContextHolder.require();
         ActivityDtos.ActivityVO existing = activityService.get(ctx, id);

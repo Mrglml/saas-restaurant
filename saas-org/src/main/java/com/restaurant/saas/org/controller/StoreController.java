@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 @RestController
 @RequestMapping("/api/org/stores")
@@ -31,6 +32,7 @@ public class StoreController {
     }
 
     @GetMapping
+@RequiresPermission("org:store:list")
     public R<List<OrgStore>> list(@RequestParam(required = false) Long brandId,
                                   @RequestParam(required = false) String keyword) {
         UserContext ctx = UserContextHolder.require();
@@ -44,6 +46,7 @@ public class StoreController {
     }
 
     @GetMapping("/{id}")
+@RequiresPermission("org:store:list")
     public R<OrgStore> detail(@PathVariable("id") Long id) {
         UserContext ctx = UserContextHolder.require();
         OrgStore store = storeMapper.selectById(id);

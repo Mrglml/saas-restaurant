@@ -73,6 +73,7 @@ public class AuthService {
         ctx.setBrandId(user.getBrandId());
         ctx.setStoreIds(user.getStoreIds());
         ctx.setDataScope(user.getDataScope());
+        ctx.setPermissions(user.getPermissions());
 
         String token = JwtUtil.createAccessToken(jwtSecret, accessExpireMinutes, ctx);
         try {
@@ -93,6 +94,7 @@ public class AuthService {
         resp.setDataScope(user.getDataScope());
         resp.setBrandId(user.getBrandId());
         resp.setStoreIds(user.getStoreIds());
+        resp.setPermissions(user.getPermissions());
         return resp;
     }
 

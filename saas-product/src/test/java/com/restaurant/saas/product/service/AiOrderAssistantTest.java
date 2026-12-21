@@ -312,7 +312,7 @@ class AiOrderAssistantTest {
     void mockMvcEndpoint() throws Exception {
         String body = "{\"storeId\":101,\"message\":\"两个人吃，预算100以内推荐一下\"}";
         mockMvc.perform(post("/api/product/ai/order-assistant")
-                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-User-Id", "9001").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL").header("X-Permissions", "*")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))

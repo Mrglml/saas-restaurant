@@ -42,7 +42,7 @@ class OrgDataScopeApiTest {
 
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder req, long tenantId, String scope,
                                              Long brandId, String storeIds) {
-        req.header("X-User-Id", "1").header("X-Tenant-Id", String.valueOf(tenantId)).header("X-Data-Scope", scope);
+        req.header("X-User-Id", "1").header("X-Tenant-Id", String.valueOf(tenantId)).header("X-Data-Scope", scope).header("X-Permissions", "*");
         if (brandId != null) req.header("X-Brand-Id", String.valueOf(brandId));
         if (storeIds != null) req.header("X-Store-Ids", storeIds);
         return req;

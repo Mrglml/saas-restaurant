@@ -17,6 +17,8 @@ public class SystemUserAuthDTO implements Serializable {
     private String dataScope;
     private Long brandId;
     private List<Long> storeIds = new ArrayList<>();
+    /** 接口级 RBAC 权限点（按角色菜单聚合；`*` 全部）。 */
+    private List<String> permissions = new ArrayList<>();
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
@@ -40,4 +42,6 @@ public class SystemUserAuthDTO implements Serializable {
     public void setBrandId(Long brandId) { this.brandId = brandId; }
     public List<Long> getStoreIds() { return storeIds; }
     public void setStoreIds(List<Long> storeIds) { this.storeIds = storeIds == null ? new ArrayList<>() : storeIds; }
+    public List<String> getPermissions() { return permissions; }
+    public void setPermissions(List<String> permissions) { this.permissions = permissions == null ? new ArrayList<>() : permissions; }
 }

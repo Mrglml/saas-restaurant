@@ -30,6 +30,7 @@ public final class JwtUtil {
                 .claim("brandId", ctx.getBrandId())
                 .claim("storeIds", ctx.getStoreIds())
                 .claim("dataScope", ctx.getDataScope())
+                .claim("permissions", ctx.getPermissions())
                 .setIssuedAt(new Date(now))
                 .setExpiration(new Date(now + expireMinutes * 60_000L))
                 .signWith(key(secret), SignatureAlgorithm.HS256)
@@ -48,6 +49,7 @@ public final class JwtUtil {
         ctx.setBrandId(toLong(claims.get("brandId")));
         ctx.setStoreIds(toLongList(claims.get("storeIds")));
         ctx.setDataScope(claims.get("dataScope", String.class));
+        ctx.setPermissions(toStringList(claims.get("permissions")));
         return ctx;
     }
 

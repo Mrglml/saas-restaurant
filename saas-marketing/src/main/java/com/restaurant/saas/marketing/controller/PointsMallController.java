@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 积分商城（mkt_activity type=POINTS_MALL）。 */
 @RestController
@@ -28,22 +29,26 @@ public class PointsMallController {
     }
 
     @GetMapping("/items")
+@RequiresPermission("marketing:points:list")
     public R<List<MktActivityItem>> list(@RequestParam(required = false) Long activityId) {
         return R.ok(pointsMallService.listItems(UserContextHolder.require(), activityId));
     }
 
     @PostMapping("/items")
+@RequiresPermission("marketing:points:write")
     public R<MktActivityItem> add(@RequestParam(required = false) Long activityId,
                                   @RequestBody OtherDtos.PointsItemReq req) {
         return R.ok(pointsMallService.addItem(UserContextHolder.require(), activityId, req));
     }
 
     @PutMapping("/items/{id}")
+@RequiresPermission("marketing:points:write")
     public R<MktActivityItem> update(@PathVariable("id") Long id, @RequestBody OtherDtos.PointsItemReq req) {
         return R.ok(pointsMallService.updateItem(UserContextHolder.require(), id, req));
     }
 
     @PostMapping("/exchanges")
+@RequiresPermission("marketing:points:write")
     public R<OtherDtos.ExchangeVO> exchange(@RequestBody OtherDtos.ExchangeReq req) {
         return R.ok(pointsMallService.exchange(UserContextHolder.require(), req));
     }

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.restaurant.saas.framework.security.RequiresPermission;
 
 /** 后台试算预览与活动效果统计。 */
 @RestController
@@ -44,6 +45,7 @@ public class TrialController {
 
     /** 后台试算：items 只需 {productId, skuId, qty}；未带 unitPrice 时自动经 product 取门店生效价。 */
     @PostMapping("/trial-calculate")
+@RequiresPermission("marketing:activity:list")
     public R<MarketingApiDtos.CalculateResp> trial(@RequestBody MarketingApiDtos.CalculateReq req) {
         if (req == null || req.getStoreId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
@@ -112,12 +114,14 @@ public class TrialController {
     }
 
     @GetMapping("/stats/activity")
+@RequiresPermission("marketing:stats:list")
     public R<List<OtherDtos.ActivityStatsVO>> stats(@RequestParam(required = false) Long activityId) {
         return R.ok(statsService.stats(UserContextHolder.require(), activityId));
     }
 
     /** 券与积分报表（券状态/发放渠道/近 7 日趋势 + 发奖积分与积分兑换）。 */
     @GetMapping("/stats/coupon-points")
+@RequiresPermission("marketing:stats:list")
     public R<OtherDtos.CouponPointsReportVO> couponPointsReport() {
         return R.ok(statsService.couponPointsReport(UserContextHolder.require()));
     }
