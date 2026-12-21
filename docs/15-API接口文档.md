@@ -399,7 +399,7 @@ Authorization: Bearer <token>
 
 - 当前为演示版 v2.0.0-SNAPSHOT，无版本前缀（`/api/...`）；破坏性变更需同步更新 `frontend/admin/src/api/*.ts`、`docs/08` 与本文档。
 - 新增接口遵循：路径 `/api/<域复数>/<资源>`（kebab-case）、统一返回 `R<T>`、分页 `PageResult`、金额字符串、时间 `yyyy-MM-dd HH:mm:ss`；内部接口放 `/internal/<服务>/...` 不得经网关暴露。
-- 外部压测/联调请使用测试租户 `weiduoduo` / `xiaochen` 与演示账号（`chain_admin` 等，口令 `123456`）；`POST /api/pay/mock-notify` 在 M2 为演示用无需鉴权（生产必须验签，见文档 17 安全基线）。
+- 外部压测/联调请使用测试租户 `weiduoduo` / `xiaochen` 与演示账号（`chain_admin` 等，口令 `123456`）；`POST /api/pay/mock-notify` 须登录（经网关带 Bearer token，已不在白名单），按租户+数据范围校验支付单，`PAY_MOCK_ENABLED=false` 可关闭（生产替换真实渠道验签）；`/internal/**` 须带 `X-Internal-Token`（仅服务间 Feign 自动附加，网关不转发）。
 
 ### AI 助手接口（2026-12-18）
 

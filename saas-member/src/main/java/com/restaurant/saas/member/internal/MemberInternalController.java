@@ -100,6 +100,14 @@ public class MemberInternalController {
         return memberService.allMemberIds(tenantId, limit);
     }
 
+    @GetMapping("/members/scope-ids")
+    public List<Long> scopeMemberIds(@RequestParam Long tenantId,
+                                     @RequestParam(required = false) Long brandId,
+                                     @RequestParam(required = false) List<Long> storeIds,
+                                     @RequestParam(defaultValue = "5000") int limit) {
+        return memberService.idsByScope(tenantId, brandId, storeIds, limit);
+    }
+
     @PostMapping("/growth/add")
     public InternalDtos.GrowthResultVO growthAdd(@RequestBody InternalDtos.GrowthReq req) {
         return memberService.growthAdd(req);
@@ -121,6 +129,7 @@ public class MemberInternalController {
         com.restaurant.saas.common.context.UserContext ctx = new com.restaurant.saas.common.context.UserContext();
         ctx.setTenantId(req.getTenantId());
         ctx.setUserId(0L);
+        ctx.setDataScope("ALL");
         com.restaurant.saas.member.dto.SegmentDtos.PreviewReq pr = new com.restaurant.saas.member.dto.SegmentDtos.PreviewReq();
         pr.setSegmentId(req.getSegmentId());
         pr.setRuleJson(req.getRuleJson());

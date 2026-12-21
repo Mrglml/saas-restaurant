@@ -192,6 +192,9 @@ public class ActivityService {
         if (StringUtils.hasText(status)) qw.eq(MktActivity::getStatus, status);
         if (StringUtils.hasText(scopeType)) qw.eq(MktActivity::getScopeType, scopeType);
         if (StringUtils.hasText(keyword)) qw.like(MktActivity::getName, keyword);
+        if (!applyListDataScope(ctx, qw)) {
+            return PageResult.of(0, new ArrayList<>());
+        }
         Page<MktActivity> page = activityMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         List<ActivityDtos.ActivityVO> list = new ArrayList<>();
         for (MktActivity a : page.getRecords()) list.add(toVO(a, false));
@@ -207,10 +210,41 @@ public class ActivityService {
                 .orderByDesc(MktActivity::getId);
         if (StringUtils.hasText(status)) qw.eq(MktActivity::getStatus, status);
         if (StringUtils.hasText(keyword)) qw.like(MktActivity::getName, keyword);
+        if (!applyListDataScope(ctx, qw)) {
+            return PageResult.of(0, new ArrayList<>());
+        }
         Page<MktActivity> page = activityMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         List<ActivityDtos.ActivityVO> list = new ArrayList<>();
         for (MktActivity a : page.getRecords()) list.add(toVO(a, false));
         return PageResult.of(page.getTotal(), list);
+    }
+
+    /**
+     * 列表数据范围收敛（与详情/写校验 checkScopeWritable 保持一致，避免「列表可见、详情 40301」）：
+     * ALL 不限；STORE/CUSTOM 仅 scope_type=STORE 且 scope_id ∈ 本店；BRAND 仅本品牌 + 本品牌门店；其他返回空。
+     */
+    private boolean applyListDataScope(UserContext ctx, LambdaQueryWrapper<MktActivity> qw) {
+        String ds = ctx.getDataScope() == null ? "" : ctx.getDataScope();
+        if ("ALL".equals(ds)) return true;
+        if ("BRAND".equals(ds)) {
+            Long brandId = ctx.getBrandId();
+            if (brandId == null) return false;
+            List<Long> brandStoreIds = orgLookup.storeIdsOfBrand(ctx.getTenantId(), brandId);
+            qw.and(w -> {
+                w.nested(x -> x.eq(MktActivity::getScopeType, "BRAND").eq(MktActivity::getScopeId, brandId));
+                if (!brandStoreIds.isEmpty()) {
+                    w.or(x -> x.eq(MktActivity::getScopeType, "STORE").in(MktActivity::getScopeId, brandStoreIds));
+                }
+            });
+            return true;
+        }
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            List<Long> storeIds = ctx.getStoreIds();
+            if (storeIds == null || storeIds.isEmpty()) return false;
+            qw.eq(MktActivity::getScopeType, "STORE").in(MktActivity::getScopeId, storeIds);
+            return true;
+        }
+        return false;
     }
 
     @Transactional
@@ -437,7 +471,8 @@ public class ActivityService {
         }
     }
 
-    private MktActivity requireAccessible(UserContext ctx, Long id) {
+    /** 租户匹配 + 数据范围（ALL/BRAND/STORE/CUSTOM）校验；越权 40301。供本类与同包 CampaignService 复用。 */
+    MktActivity requireAccessible(UserContext ctx, Long id) {
         MktActivity a = activityMapper.selectById(id);
         if (a == null || !ctx.getTenantId().equals(a.getTenantId())) {
             throw new BizException(ErrorCode.NOT_FOUND, "活动不存在: " + id);
@@ -470,7 +505,7 @@ public class ActivityService {
         if ("ALL".equals(ds)) return;
         if ("BRAND".equals(ds)) {
             if ("TENANT".equals(scopeType)) throw new BizException(ErrorCode.FORBIDDEN, "品牌管理员不可配置租户级活动");
-            if ("BRAND".equals(scopeType) && !ctx.getBrandId().equals(scopeId)) {
+            if ("BRAND".equals(scopeType) && scopeId != null && scopeId > 0 && !ctx.getBrandId().equals(scopeId)) {
                 throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
             }
             if ("STORE".equals(scopeType)) {

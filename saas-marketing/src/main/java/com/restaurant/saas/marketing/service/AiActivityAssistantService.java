@@ -76,10 +76,18 @@ public class AiActivityAssistantService {
             source = "RULE";
             sourceLabel = "内置规则解析（未配置 AI_API_KEY）";
         }
-        return toVO(d, source, sourceLabel);
+        return toVO(d, source, sourceLabel, defaultScopeType(ctx));
     }
 
-    private AiDtos.ActivityDraftVO toVO(ActivityTextRules.Draft d, String source, String sourceLabel) {
+    /** 草案默认范围按当前用户数据范围收敛（与 ActivityService.checkScopeWritable 一致），避免门店/品牌账号创建被 40301 拒绝。 */
+    private String defaultScopeType(UserContext ctx) {
+        String ds = ctx == null || ctx.getDataScope() == null ? "STORE" : ctx.getDataScope();
+        if ("ALL".equals(ds)) return "TENANT";
+        if ("BRAND".equals(ds)) return "BRAND";
+        return "STORE";
+    }
+
+    private AiDtos.ActivityDraftVO toVO(ActivityTextRules.Draft d, String source, String sourceLabel, String scopeType) {
         AiDtos.ActivityDraftVO vo = new AiDtos.ActivityDraftVO();
         vo.setSource(source);
         vo.setSourceLabel(sourceLabel);
@@ -87,7 +95,7 @@ public class AiActivityAssistantService {
         vo.setActivityTypeName(d.activityType == null ? null : ActivityTextRules.typeName(d.activityType));
         vo.setName(d.name);
         vo.setDescription(d.description);
-        vo.setScopeType("TENANT");
+        vo.setScopeType(scopeType);
         vo.setRuleJson(d.ruleJson);
         vo.setStartTime(d.startTime);
         vo.setEndTime(d.endTime);
@@ -277,7 +285,13 @@ public class AiActivityAssistantService {
         ActivityDtos.ActivityReq ar = new ActivityDtos.ActivityReq();
         ar.setName(name);
         ar.setActivityType(type);
-        ar.setScopeType(StringUtils.hasText(req.getScopeType()) ? req.getScopeType().trim() : "TENANT");
+        ar.setScopeType(StringUtils.hasText(req.getScopeType()) ? req.getScopeType().trim() : defaultScopeType(ctx));
+        if ("STORE".equalsIgnoreCase(ar.getScopeType()) && ctx.getStoreIds() != null && !ctx.getStoreIds().isEmpty()) {
+            ar.setScopeId(ctx.getStoreIds().get(0));
+        }
+        if ("BRAND".equalsIgnoreCase(ar.getScopeType()) && ctx.getBrandId() != null && ctx.getBrandId() > 0) {
+            ar.setScopeId(ctx.getBrandId());
+        }
         ar.setRuleJson(req.getRuleJson());
         ar.setStartTime(req.getStartTime());
         ar.setEndTime(req.getEndTime());

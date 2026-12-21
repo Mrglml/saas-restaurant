@@ -88,8 +88,19 @@ public class MemberService {
         }
         if (tierNo != null) qw.eq(MemMember::getTierNo, tierNo);
         if (status != null) qw.eq(MemMember::getStatus, status);
-        if ("BRAND".equals(ctx.getDataScope()) && ctx.getBrandId() != null) {
+        // 数据范围收敛（docs/03 §2.2）：ALL=租户全部；BRAND=本品牌会员；STORE/CUSTOM=本店会员
+        String dataScope = ctx.getDataScope();
+        if ("ALL".equals(dataScope)) {
+            // 不限
+        } else if ("BRAND".equals(dataScope)) {
+            if (ctx.getBrandId() == null) return PageResult.of(0, new ArrayList<>());
             qw.eq(MemMember::getBrandId, ctx.getBrandId());
+        } else if ("STORE".equals(dataScope) || "CUSTOM".equals(dataScope)) {
+            List<Long> storeIds = ctx.getStoreIds();
+            if (storeIds == null || storeIds.isEmpty()) return PageResult.of(0, new ArrayList<>());
+            qw.in(MemMember::getRegisterStoreId, storeIds);
+        } else {
+            return PageResult.of(0, new ArrayList<>());
         }
         Page<MemMember> page = memberMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         List<MemberDtos.MemberVO> list = new ArrayList<>();
@@ -97,14 +108,30 @@ public class MemberService {
         return PageResult.of(page.getTotal(), list);
     }
 
+    /** 按数据范围过滤后的会员 ID 列表（供营销按门店/品牌收敛券实例等跨服务查询）。 */
+    public List<Long> idsByScope(Long tenantId, Long brandId, List<Long> storeIds, int limit) {
+        if (tenantId == null) throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 不能为空");
+        int lim = Math.min(Math.max(limit, 1), 5000);
+        LambdaQueryWrapper<MemMember> qw = new LambdaQueryWrapper<MemMember>()
+                .select(MemMember::getId)
+                .eq(MemMember::getTenantId, tenantId);
+        if (storeIds != null && !storeIds.isEmpty()) qw.in(MemMember::getRegisterStoreId, storeIds);
+        if (brandId != null) qw.eq(MemMember::getBrandId, brandId);
+        qw.orderByAsc(MemMember::getId).last("LIMIT " + lim);
+        List<MemMember> rows = memberMapper.selectList(qw);
+        List<Long> ids = new ArrayList<>();
+        for (MemMember m : rows) ids.add(m.getId());
+        return ids;
+    }
+
     public MemberDtos.MemberDetailVO detail(UserContext ctx, Long id) {
-        return toDetail(requireMember(ctx.getTenantId(), id));
+        return toDetail(requireAccessible(ctx, id));
     }
 
     @Transactional
     public MemberDtos.MemberDetailVO update(UserContext ctx, Long id, MemberDtos.UpdateMemberReq req) {
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
-        MemMember m = requireMember(ctx.getTenantId(), id);
+        MemMember m = requireAccessible(ctx, id);
         if (req.getName() != null) m.setName(req.getName().trim());
         if (req.getNickname() != null) m.setNickname(req.getNickname().trim());
         if (req.getGender() != null) {
@@ -129,7 +156,7 @@ public class MemberService {
         if (req == null || req.getDelta() == null || req.getDelta() == 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "delta 不能为空且不能为 0");
         }
-        requireMember(ctx.getTenantId(), id);
+        requireAccessible(ctx, id);
         String bizNo = "ADJ-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
         String remark = req.getRemark() == null ? "" : req.getRemark();
         InternalDtos.PointsResultVO result = changePoints(ctx.getTenantId(), id, req.getDelta(),
@@ -138,7 +165,7 @@ public class MemberService {
     }
 
     public PageResult<MemPointLog> pointLogs(UserContext ctx, Long memberId, long pageNum, long pageSize) {
-        requireMember(ctx.getTenantId(), memberId);
+        requireAccessible(ctx, memberId);
         long size = Math.min(Math.max(pageSize, 1), 100);
         Page<MemPointLog> page = pointLogMapper.selectPage(new Page<>(Math.max(pageNum, 1), size),
                 new LambdaQueryWrapper<MemPointLog>()
@@ -149,7 +176,7 @@ public class MemberService {
     }
 
     public PageResult<MemBalanceLog> balanceLogs(UserContext ctx, Long memberId, long pageNum, long pageSize) {
-        requireMember(ctx.getTenantId(), memberId);
+        requireAccessible(ctx, memberId);
         long size = Math.min(Math.max(pageSize, 1), 100);
         Page<MemBalanceLog> page = balanceLogMapper.selectPage(new Page<>(Math.max(pageNum, 1), size),
                 new LambdaQueryWrapper<MemBalanceLog>()
@@ -639,6 +666,27 @@ public class MemberService {
                 .eq(MemPointLog::getBizNo, bizNo)
                 .eq(MemPointLog::getBizType, bizType));
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 前台会员访问校验：租户匹配 + 数据范围（ALL 全部 / BRAND 本品牌 / STORE|CUSTOM 本店），越权 40301。 */
+    public MemMember requireAccessible(UserContext ctx, Long id) {
+        if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
+        MemMember m = requireMember(ctx.getTenantId(), id);
+        if (!inDataScope(ctx, m)) throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        return m;
+    }
+
+    private boolean inDataScope(UserContext ctx, MemMember m) {
+        String scope = ctx.getDataScope();
+        if ("ALL".equals(scope)) return true;
+        if ("BRAND".equals(scope)) {
+            return ctx.getBrandId() != null && ctx.getBrandId().equals(m.getBrandId());
+        }
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            return m.getRegisterStoreId() != null && ctx.getStoreIds() != null
+                    && ctx.getStoreIds().contains(m.getRegisterStoreId());
+        }
+        return false;
     }
 
     private MemMember requireMember(Long tenantId, Long id) {

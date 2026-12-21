@@ -281,7 +281,18 @@ public class MarketingAgentTools {
         ActivityDtos.ActivityReq req = new ActivityDtos.ActivityReq();
         req.setName(name);
         req.setActivityType(type);
-        req.setScopeType("TENANT");
+        String ds = ctx.getDataScope() == null ? "STORE" : ctx.getDataScope();
+        if ("ALL".equals(ds)) {
+            req.setScopeType("TENANT");
+        } else if ("BRAND".equals(ds)) {
+            req.setScopeType("BRAND");
+            if (ctx.getBrandId() != null && ctx.getBrandId() > 0) req.setScopeId(ctx.getBrandId());
+        } else {
+            req.setScopeType("STORE");
+            if (ctx.getStoreIds() != null && !ctx.getStoreIds().isEmpty()) {
+                req.setScopeId(ctx.getStoreIds().get(0));
+            }
+        }
         req.setRuleJson(rule);
         req.setStartTime(start);
         req.setEndTime(end);

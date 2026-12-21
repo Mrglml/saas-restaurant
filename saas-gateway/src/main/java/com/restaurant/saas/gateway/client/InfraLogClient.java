@@ -1,5 +1,6 @@
 package com.restaurant.saas.gateway.client;
 
+import com.restaurant.saas.common.constant.HeaderNames;
 import com.restaurant.saas.common.util.JsonUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,14 +18,18 @@ public class InfraLogClient {
     private static final Logger log = LoggerFactory.getLogger(InfraLogClient.class);
 
     private final WebClient webClient;
+    private final String internalToken;
 
-    public InfraLogClient(@Value("${saas.infra.url:http://localhost:8103}") String infraUrl) {
+    public InfraLogClient(@Value("${saas.infra.url:http://localhost:8103}") String infraUrl,
+                          @Value("${saas.internal.token:${INTERNAL_TOKEN:saas-internal-demo-token}}") String internalToken) {
         this.webClient = WebClient.builder().baseUrl(infraUrl).build();
+        this.internalToken = internalToken;
     }
 
     public void recordOperLog(Map<String, Object> payload) {
         webClient.post()
                 .uri("/internal/infra/oper-logs")
+                .header(HeaderNames.INTERNAL_TOKEN, internalToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(JsonUtil.toJson(payload))
                 .retrieve()

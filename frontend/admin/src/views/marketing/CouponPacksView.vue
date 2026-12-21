@@ -101,15 +101,22 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="范围">
-              <el-select v-model="form.scopeType" style="width: 46%">
-                <el-option label="TENANT" value="TENANT" />
-                <el-option label="BRAND" value="BRAND" />
-                <el-option label="STORE" value="STORE" />
+              <el-select v-model="form.scopeType" style="width: 46%" :disabled="scopeOptions.length <= 1">
+                <el-option v-for="s in scopeOptions" :key="s.value" :label="s.label" :value="s.value" />
+              </el-select>
+              <el-select
+                v-if="form.scopeType === 'STORE' && storeIds.length"
+                v-model="form.scopeId"
+                style="width: 50%; margin-left: 4%"
+                :disabled="storeIds.length <= 1"
+              >
+                <el-option v-for="id in storeIds" :key="id" :label="`门店 ${id}`" :value="id" />
               </el-select>
               <el-input-number
-                v-if="form.scopeType !== 'TENANT'"
+                v-else-if="form.scopeType !== 'TENANT'"
                 v-model="form.scopeId"
                 :min="1"
+                :disabled="form.scopeType === 'BRAND' && brandLocked"
                 style="width: 50%; margin-left: 4%"
               />
             </el-form-item>
@@ -241,7 +248,14 @@ import {
   updateCouponPack
 } from '@/api/marketing'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { allowedScopes, defaultScope, isBrandScopeLocked, ownStoreIds } from '@/utils/scope'
 import type { ActivityItemVO, ActivityVO } from '@/types'
+
+const auth = useAuthStore()
+const scopeOptions = computed(() => allowedScopes(auth.profile))
+const storeIds = computed(() => ownStoreIds(auth.profile))
+const brandLocked = computed(() => isBrandScopeLocked(auth.profile))
 
 const STATUSES = ['DRAFT', 'ENABLED', 'DISABLED', 'EXPIRED']
 
@@ -366,8 +380,9 @@ function openCreate() {
   const end = new Date(now.getTime() + 90 * 24 * 3600 * 1000)
   editingId.value = null
   form.name = ''
-  form.scopeType = 'TENANT'
-  form.scopeId = undefined
+  const def = defaultScope(auth.profile)
+  form.scopeType = def.scopeType
+  form.scopeId = def.scopeId
   form.startTime = fmt(now)
   form.endTime = fmt(end)
   form.perMemberLimit = 0

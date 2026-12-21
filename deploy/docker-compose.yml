@@ -22,6 +22,8 @@ x-service-env: &common-env
   ROCKETMQ_NAMESERVER: "${ROCKETMQ_NAMESERVER:-127.0.0.1:9876}"
   # 均可通过 deploy/.env（见 deploy/.env.example）覆盖
   JWT_SECRET: "${JWT_SECRET:-saas-docker-demo-jwt-secret-change-me-0123456789}"
+  INTERNAL_TOKEN: "${INTERNAL_TOKEN:-saas-internal-demo-token}"
+  PAY_MOCK_ENABLED: "${PAY_MOCK_ENABLED:-true}"
   CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-*}"
   LOGGING_LEVEL_COM_RESTAURANT_SAAS: "${LOG_LEVEL:-INFO}"
   # AI 大模型（可选，OpenAI 兼容协议）：不启用时智能客服/营销助手走内置规则解析

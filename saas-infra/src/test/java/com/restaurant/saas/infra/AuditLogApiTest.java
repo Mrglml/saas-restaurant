@@ -65,7 +65,8 @@ class AuditLogApiTest {
         String body = "{\"tenantId\":1,\"userId\":1001,\"username\":\"" + repeat("u", 100) + "\",\"success\":1,"
                 + "\"failReason\":\"" + repeat("r", 100) + "\",\"ip\":\"::1\",\"ua\":\"" + repeat("a", 300) + "\"}";
 
-        mockMvc.perform(post("/internal/infra/login-logs").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(post("/internal/infra/login-logs").header("X-Internal-Token", "saas-internal-demo-token")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
 
@@ -85,7 +86,8 @@ class AuditLogApiTest {
     @Test
     @DisplayName("写登录日志：缺失字段按默认值落库（租户/用户归 0、success=0、reason/ip/ua 为空串）")
     void recordLoginLogDefaultsForNulls() throws Exception {
-        mockMvc.perform(post("/internal/infra/login-logs").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/internal/infra/login-logs").header("X-Internal-Token", "saas-internal-demo-token")
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"u\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
@@ -107,7 +109,8 @@ class AuditLogApiTest {
                 + "\"responseCode\":200,\"costMs\":35,\"traceId\":\"" + repeat("t", 100) + "\","
                 + "\"ip\":\"0:0:0:0:0:0:0:1\"}";
 
-        mockMvc.perform(post("/internal/infra/oper-logs").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(post("/internal/infra/oper-logs").header("X-Internal-Token", "saas-internal-demo-token")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
 
@@ -128,7 +131,8 @@ class AuditLogApiTest {
     @Test
     @DisplayName("写操作日志：缺失字段按默认值落库（用户/状态码/耗时归 0，字符串为空串）")
     void recordOperLogDefaultsForNulls() throws Exception {
-        mockMvc.perform(post("/internal/infra/oper-logs").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/internal/infra/oper-logs").header("X-Internal-Token", "saas-internal-demo-token")
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"tenantId\":1}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));

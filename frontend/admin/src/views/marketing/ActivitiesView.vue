@@ -108,16 +108,28 @@
         <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="作用范围">
-              <el-select v-model="form.scopeType" style="width: 100%">
-                <el-option label="TENANT 租户级" value="TENANT" />
-                <el-option label="BRAND 品牌级" value="BRAND" />
-                <el-option label="STORE 门店级" value="STORE" />
+              <el-select v-model="form.scopeType" style="width: 100%" :disabled="scopeOptions.length <= 1">
+                <el-option v-for="s in scopeOptions" :key="s.value" :label="s.label" :value="s.value" />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="范围对象 ID" v-if="form.scopeType !== 'TENANT'">
-              <el-input-number v-model="form.scopeId" :min="1" style="width: 100%" />
+              <el-select
+                v-if="form.scopeType === 'STORE' && storeIds.length"
+                v-model="form.scopeId"
+                style="width: 100%"
+                :disabled="storeIds.length <= 1"
+              >
+                <el-option v-for="id in storeIds" :key="id" :label="`门店 ${id}`" :value="id" />
+              </el-select>
+              <el-input-number
+                v-else
+                v-model="form.scopeId"
+                :min="1"
+                :disabled="form.scopeType === 'BRAND' && brandLocked"
+                style="width: 100%"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -180,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   activityTypes,
@@ -190,7 +202,14 @@ import {
   updateActivityStatus
 } from '@/api/marketing'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { allowedScopes, defaultScope, isBrandScopeLocked, ownStoreIds } from '@/utils/scope'
 import type { ActivityTypeVO, ActivityVO } from '@/types'
+
+const auth = useAuthStore()
+const scopeOptions = computed(() => allowedScopes(auth.profile))
+const storeIds = computed(() => ownStoreIds(auth.profile))
+const brandLocked = computed(() => isBrandScopeLocked(auth.profile))
 
 const STATUSES = ['DRAFT', 'ENABLED', 'DISABLED', 'EXPIRED']
 const types = ref<ActivityTypeVO[]>([])
@@ -300,8 +319,9 @@ function openCreate() {
   const first = types.value.find((t) => t.implemented) || types.value[0]
   form.name = ''
   form.activityType = first?.code || ''
-  form.scopeType = 'TENANT'
-  form.scopeId = undefined
+  const def = defaultScope(auth.profile)
+  form.scopeType = def.scopeType
+  form.scopeId = def.scopeId
   form.startTime = fmt(now)
   form.endTime = fmt(end)
   form.priority = 0

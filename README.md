@@ -1,9 +1,9 @@
 # 食刻云 · 餐饮连锁/单店 SaaS（restaurant-saas）
 
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
-需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`19` 全链路测试报告、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
+需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`19` 全链路测试报告、`20`/`21` 缺陷单 DEF-001/DEF-002、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（337 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（357 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -32,8 +32,10 @@
 > **移动端 390px 响应式（2026-12-21）**：`<760px` 侧栏折叠为抽屉（顶栏菜单按钮 + 遮罩，跳转自动收起）、顶栏仅留头像、看板能力网格单列、`.page` 内边距 12px；公网 Playwright 回归 **36/36 通过**（390px `scrollWidth=390` 无横向溢出、1440px 桌面端回归通过、登录守卫/token 存 sessionStorage/11 API 2xx/零 JS 错误与失败请求）；规范见 `docs/13` §4.3，记录见 `docs/16` B31。
 >
 > **全链路测试（2026-12-21，`docs/19`）**：本机 H2 环境独立复测——后端自动化 **337/337**（39 份 surefire，含 `saas-infra` 7）、前端类型检查+构建通过、经网关端到端冒烟 **22/22**（`scripts/e2e_smoke_test.py`）、越权与并发专项通过（门店越权 40301、同券并发 6 单 1 成功+5 个 40905）；未发现新功能缺陷；生产上线仍缺压测/人工浏览器与语音/K8s/内部接口鉴权等门禁项（见 `docs/19` §5）。
+>
+> **DEF-001/DEF-002 修复与安全加固（2026-12-21 20:50，`docs/20`/`docs/21`）**：① DEF-001（P0）：会员列表/详情/改资料/调积分/流水/打标、活动与券模板/券实例、精准营销按 `ALL/BRAND/STORE/CUSTOM` 收敛（跨店 40301、列表与详情一致）；分群人数/预览按范围计算、门店不可管理租户分群。② DEF-002（P1）：营销创建表单与 AI 助手/Agent 按角色默认合法范围（门店自动 `STORE+本店`、品牌 `BRAND+本品牌`）。③ 安全：`/internal/**` 校验 `X-Internal-Token`（Feign 自动附头、网关剥离伪造头）；`mock-notify` 移出白名单（需登录+数据范围，`PAY_MOCK_ENABLED` 可关闭）。全量 `mvn test` **357/357**、前端构建通过、云端 10 服务重建实测通过（公网门店会员只含本店、跨店 403/40301、活动/模板/券实例/精准营销收敛、内部无令牌 403/正确令牌 200、mock 匿名 401）。
 
-### 文档包（`docs/`，00~19 共 20 篇 + `v1/` 归档）
+### 文档包（`docs/`，00~21 共 22 篇 + `v1/` 归档）
 
 | 编号 | 文档 | 内容 |
 |---|---|---|
@@ -46,6 +48,8 @@
 | 17 | 部署与运维手册 | 拓扑、环境要求、配置清单、本地/Compose/K8s 部署、扩缩容与回滚、故障排查、压测方法、M3 中间件替换指引、发布清单、安全基线 |
 | 18 | 迭代维护协议 | 上下文继承顺序、真源优先级、红线、已知坑、变更 SOP、常见任务指南、文档维护地图、状态快照（配套根 `AGENTS.md`） |
 | 19 | 全链路测试报告（2026-12-21 实测） | 独立复测证据：自动化 337/337（含 `saas-infra` 7 例）、前端构建、端到端冒烟 22/22、越权与并发专项、遗留风险与准入建议 |
+| 20 | 缺陷单 DEF-001（数据范围未收敛，2026-12-21） | P0 越权缺陷复现证据、根因定位、修复方案、TC-DS-001~011 回归与 §7 修复记录/357 例全量回归/公网实测 |
+| 21 | 缺陷单 DEF-002（门店账号创建活动失败，2026-12-21） | P1 门店/品牌账号前端默认 TENANT & AI 硬编码 TENANT 的范围默认修复、复测与 §7 全量回归上线记录 |
 
 ## 构建与运行
 
@@ -152,8 +156,8 @@ curl -X POST http://localhost:8100/api/trade/calculate -H "Authorization: Bearer
 curl -X POST http://localhost:8100/api/trade/orders -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
   -H "Idempotency-Key: ord-demo-001" \
   -d '{"storeId":101,"memberId":1001,"items":[{"productId":501,"qty":2},{"productId":502,"qty":1}],"couponInstanceId":3001,"usePoints":50,"calcHash":"<calcHash>"}'
-# 模拟支付回调（网关白名单外：直连 pay）
-curl -X POST http://localhost:8109/api/pay/mock-notify -H "Content-Type: application/json" \
+# 模拟支付回调（需登录：已移出网关白名单；自动校验租户/数据范围，PAY_MOCK_ENABLED=false 可关闭）
+curl -X POST http://localhost:8100/api/pay/mock-notify -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
   -d '{"payNo":"P<订单号去掉O>","amount":"46.50","success":true}'
 # 订单查询 / 取消 / 全额退款 / 评价
 curl "http://localhost:8100/api/trade/orders?pageNum=1&pageSize=10" -H "Authorization: Bearer <accessToken>"
@@ -163,7 +167,7 @@ curl -X POST http://localhost:8100/api/trade/orders/<orderNo>/review -H "Authori
 # 充值（会员端下单 + 模拟回调）
 curl -X POST http://localhost:8100/api/pay/payments -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
   -d '{"bizType":"TOPUP","amount":100,"storeId":101}'
-curl -X POST http://localhost:8109/api/pay/mock-notify -H "Content-Type: application/json" \
+curl -X POST http://localhost:8100/api/pay/mock-notify -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
   -d '{"payNo":"<PT 开头的 payNo>","amount":"100.00","success":true}'
 # 精准营销：分群预览 / 执行（活动 8 种子里已有，ruleJson 可按需更新）
 curl -X POST http://localhost:8100/api/marketing/campaigns/preview -H "Authorization: Bearer <accessToken>" -H "Content-Type: application/json" \
@@ -245,7 +249,7 @@ curl -X POST http://localhost:8100/api/trade/redeem-codes/<code>/verify -H "Auth
 
 ## 自动化测试与 CI
 
-- **测试用例（337 例，全部通过，无外部中间件依赖）**：
+- **测试用例（357 例，全部通过，无外部中间件依赖）**：
 
 | 测试类 | 模块 | 数量 | 覆盖点 |
 |---|---|---|---|

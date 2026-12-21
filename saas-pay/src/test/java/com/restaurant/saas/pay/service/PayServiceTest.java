@@ -6,9 +6,11 @@ import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.api.trade.TradeApiDtos;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.pay.dto.PayDtos;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,7 @@ class PayServiceTest {
 
     @BeforeEach
     void setUp() {
+        UserContextHolder.set(ctx("ALL", 1L));
         jdbc.update("DELETE FROM pay_notify_log");
         jdbc.update("DELETE FROM pay_refund");
         jdbc.update("DELETE FROM pay_payment");
@@ -76,6 +79,11 @@ class PayServiceTest {
         settle.setBalance(new BigDecimal("300.00"));
         settle.setCouponInstanceIds(Arrays.asList(11L, 12L));
         when(marketingFeignClient.settleTopup(any())).thenReturn(settle);
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContextHolder.clear();
     }
 
     // ===================== 工具 =====================
@@ -359,6 +367,35 @@ class PayServiceTest {
         paid.setChanged(true);
         paid.setStatus("PAID");
         return paid;
+    }
+
+    @Test
+    @DisplayName("回调鉴权：未登录 40101；跨租户 40401；门店范围不匹配 40301；同门店范围可回调")
+    void notifyRequiresLoginAndScope() {
+        String payNo = newPayment("ORDER", "O202612170099", "25.00");
+        PayDtos.NotifyReq req = notifyReq(payNo, "25.00", true);
+
+        UserContextHolder.clear();
+        assertThat(catchThrowableOfType(() -> payService.mockNotify(req), BizException.class).getCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED.getCode());
+        assertThat(payStatus(payNo)).isEqualTo("INIT");
+
+        UserContext otherTenant = ctx("ALL", 1L);
+        otherTenant.setTenantId(2L);
+        UserContextHolder.set(otherTenant);
+        assertThat(catchThrowableOfType(() -> payService.mockNotify(req), BizException.class).getCode())
+                .isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(payStatus(payNo)).isEqualTo("INIT");
+
+        UserContextHolder.set(ctx("STORE", 1L, 102L));
+        assertThat(catchThrowableOfType(() -> payService.mockNotify(req), BizException.class).getCode())
+                .isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(payStatus(payNo)).isEqualTo("INIT");
+
+        UserContextHolder.set(ctx("STORE", 1L, 101L));
+        PayDtos.NotifyVO ok = payService.mockNotify(req);
+        assertThat(ok.getStatus()).isEqualTo("SUCCESS");
+        assertThat(ok.getChanged()).isTrue();
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.restaurant.saas.api.support.FeignErrorUtil;
 import com.restaurant.saas.api.trade.TradeApiDtos;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.common.util.JsonUtil;
@@ -149,12 +150,22 @@ public class PayService {
 
     // ===================== 模拟渠道回调（白名单） =====================
 
+    /** 模拟回调前的支付单归属校验：未登录 40101；不存在/跨租户 40401；超出数据范围 40301。 */
+    public void assertNotifyAccess(UserContext ctx, String payNo) {
+        if (!StringUtils.hasText(payNo)) return;
+        PayPayment p = find(ctx.getTenantId(), payNo.trim());
+        if (p == null) return; // 由 mockNotify 统一返回 40401
+        checkAccess(ctx, p);
+    }
+
     public PayDtos.NotifyVO mockNotify(PayDtos.NotifyReq req) {
+        UserContext ctx = UserContextHolder.require();
         if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "payNo/amount 必填");
         }
-        PayPayment p = findByNo(req.getPayNo().trim());
+        PayPayment p = find(ctx.getTenantId(), req.getPayNo().trim());
         if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
+        checkAccess(ctx, p);
         boolean success = req.getSuccess() == null || req.getSuccess();
         try {
             if (scale2(req.getAmount()).compareTo(scale2(p.getAmount())) != 0) {
@@ -315,14 +326,6 @@ public class PayService {
     private PayPayment find(Long tenantId, String payNo) {
         return paymentMapper.selectList(new LambdaQueryWrapper<PayPayment>()
                         .eq(PayPayment::getTenantId, tenantId).eq(PayPayment::getPayNo, payNo)
-                        .orderByDesc(PayPayment::getId).last("LIMIT 1"))
-                .stream().findFirst().orElse(null);
-    }
-
-    /** 回调不带租户：按 payNo 全局查（payNo 由 trade 派生或 pay 生成，含时间戳+序号）。 */
-    private PayPayment findByNo(String payNo) {
-        return paymentMapper.selectList(new LambdaQueryWrapper<PayPayment>()
-                        .eq(PayPayment::getPayNo, payNo)
                         .orderByDesc(PayPayment::getId).last("LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }

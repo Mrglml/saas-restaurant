@@ -155,14 +155,13 @@ class OperLogGlobalFilterTest {
     }
 
     @Test
-    @DisplayName("跳过不记录：GET/HEAD/OPTIONS 与登录、支付模拟回调、actuator、internal 路径")
+    @DisplayName("跳过不记录：GET/HEAD/OPTIONS 与登录、actuator、internal 路径")
     void skippedRequestsAreNotRecorded() {
         MockServerHttpRequest[] requests = {
                 MockServerHttpRequest.get("/api/trade/orders").build(),
                 MockServerHttpRequest.head("/api/trade/orders").build(),
                 MockServerHttpRequest.options("/api/trade/orders").build(),
                 MockServerHttpRequest.post("/api/auth/login").build(),
-                MockServerHttpRequest.post("/api/pay/mock-notify/ali").build(),
                 MockServerHttpRequest.post("/actuator/refresh").build(),
                 MockServerHttpRequest.post("/internal/infra/oper-logs").build()
         };

@@ -2,18 +2,24 @@ package com.restaurant.saas.marketing.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.restaurant.saas.api.org.OrgFeignClient;
+import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.marketing.dto.AiDtos;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.Mockito.when;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -53,6 +59,19 @@ class AiActivityAssistantTest {
     private JdbcTemplate jdbc;
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private OrgFeignClient orgFeignClient;
+
+    @BeforeEach
+    void stubOrg() {
+        OrgStoreDTO store101 = new OrgStoreDTO();
+        store101.setId(101L);
+        store101.setTenantId(1L);
+        store101.setBrandId(1L);
+        store101.setName("西湖店");
+        when(orgFeignClient.getStore(101L)).thenReturn(store101);
+    }
 
     private UserContext ctx() {
         UserContext c = new UserContext();
@@ -419,5 +438,24 @@ class AiActivityAssistantTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"满100减20\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    @DisplayName("门店账号（STORE）：草案默认范围为本店，确认创建落 STORE+本店 storeId（修复 DEF-002）")
+    void storeManagerScopeDefaults() {
+        UserContext store = new UserContext();
+        store.setTenantId(1L);
+        store.setUserId(3L);
+        store.setUsername("store_mgr_101");
+        store.setDataScope("STORE");
+        store.setStoreIds(java.util.Collections.singletonList(101L));
+        AiDtos.ActivityAssistantReq req = new AiDtos.ActivityAssistantReq();
+        req.setText("满100减20，明天开始，持续7天");
+        AiDtos.ActivityDraftVO d = assistantService.draft(store, req);
+        assertThat(d.isValid()).isTrue();
+        assertThat(d.getScopeType()).isEqualTo("STORE");
+        AiDtos.ActivityCreateResultVO res = assistantService.create(store, confirmReq(d, false));
+        assertThat(res.getActivity().getScopeType()).isEqualTo("STORE");
+        assertThat(res.getActivity().getScopeId()).isEqualTo(101L);
     }
 }

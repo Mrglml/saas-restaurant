@@ -288,10 +288,16 @@ class SystemAuthApiTest {
                 .andExpect(jsonPath("$.data.list[0].username").value("boss"));
     }
 
+    private static final String INTERNAL_TOKEN = "saas-internal-demo-token";
+
+    private MockHttpServletRequestBuilder internal(MockHttpServletRequestBuilder req) {
+        return req.header("X-Internal-Token", INTERNAL_TOKEN);
+    }
+
     @Test
     @DisplayName("内部接口：账号鉴权聚合契约（角色/数据范围）、租户解析返回纯数字、登录成功回写、失败 401/40101")
     void internalEndpoints() throws Exception {
-        mockMvc.perform(get("/internal/system/users/auth").param("tenantCode", "weiduoduo").param("username", "chain_admin"))
+        mockMvc.perform(internal(get("/internal/system/users/auth")).param("tenantCode", "weiduoduo").param("username", "chain_admin"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(1))
                 .andExpect(jsonPath("$.tenantId").value(1))
@@ -300,16 +306,21 @@ class SystemAuthApiTest {
                 .andExpect(jsonPath("$.roleCodes[0]").value("CHAIN_ADMIN"))
                 .andExpect(jsonPath("$.dataScope").value("ALL"));
 
-        mockMvc.perform(get("/internal/system/users/auth").param("tenantCode", "weiduoduo").param("username", "nobody"))
+        mockMvc.perform(internal(get("/internal/system/users/auth")).param("tenantCode", "weiduoduo").param("username", "nobody"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
 
-        mockMvc.perform(get("/internal/system/tenants/resolve").param("tenantCode", "weiduoduo"))
+        mockMvc.perform(internal(get("/internal/system/tenants/resolve")).param("tenantCode", "weiduoduo"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("1"));
 
-        mockMvc.perform(post("/internal/system/users/1/login-success"))
+        mockMvc.perform(internal(post("/internal/system/users/1/login-success")))
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT last_login_at FROM sys_user WHERE id = 1", Timestamp.class)).isNotNull();
+
+        // 无内部令牌：403/40301
+        mockMvc.perform(get("/internal/system/users/auth").param("tenantCode", "weiduoduo").param("username", "chain_admin"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
     }
 }

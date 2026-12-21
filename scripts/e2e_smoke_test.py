@@ -144,26 +144,29 @@ def main():
                       headers={"Idempotency-Key": "e2e-bad-" + uuid.uuid4().hex[:10]})
         check("calcHash 不一致拦截(40904)", code_of(r3) == 40904, "code=%s" % code_of(r3))
 
-        # 支付回调（直连 pay 8109，网关白名单外）
+        # 支付回调鉴权：网关已移除 mock-notify 白名单，未登录必须 401
         pay_no = "P" + order_no[1:]
         payable = str((calc or {}).get("payableAmount", "0"))
+        st, r401 = call("POST", "/api/pay/mock-notify",
+                        {"payNo": pay_no, "amount": payable, "success": True})
+        check("未登录模拟支付回调被拒绝(401)", st == 401 and code_of(r401) == 40101,
+              "http=%s code=%s" % (st, code_of(r401)))
+
+        # 已登录经网关回调成功
         st, r4 = call("POST", "/api/pay/mock-notify",
-                      {"payNo": pay_no, "amount": payable, "success": True},
-                      direct="http://127.0.0.1:8109")
+                      {"payNo": pay_no, "amount": payable, "success": True}, token=token)
         check("模拟支付回调成功", st == 200 and code_of(r4) == 0,
               "code=%s payNo=%s amt=%s" % (code_of(r4), pay_no, payable))
 
         # 重复回调幂等
         st, r5 = call("POST", "/api/pay/mock-notify",
-                      {"payNo": pay_no, "amount": payable, "success": True},
-                      direct="http://127.0.0.1:8109")
+                      {"payNo": pay_no, "amount": payable, "success": True}, token=token)
         check("重复支付回调幂等", st == 200 and code_of(r5) == 0,
               "code=%s changed=%s" % (code_of(r5), (r5.get("data") or {}).get("changed")))
 
         # 金额不符 40903
         st, r6 = call("POST", "/api/pay/mock-notify",
-                      {"payNo": pay_no, "amount": "0.01", "success": True},
-                      direct="http://127.0.0.1:8109")
+                      {"payNo": pay_no, "amount": "0.01", "success": True}, token=token)
         check("支付金额不符拦截(40903/40904)", code_of(r6) in (40903, 40904),
               "code=%s" % code_of(r6))
 

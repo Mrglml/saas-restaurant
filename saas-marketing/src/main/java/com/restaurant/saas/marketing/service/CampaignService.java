@@ -58,12 +58,12 @@ public class CampaignService {
     }
 
     public ActivityDtos.ActivityVO update(UserContext ctx, Long id, ActivityDtos.ActivityReq req) {
-        requireCampaign(ctx.getTenantId(), id);
+        requireCampaign(ctx, id);
         return activityService.update(ctx, id, req);
     }
 
     public ActivityDtos.ActivityVO get(UserContext ctx, Long id) {
-        requireCampaign(ctx.getTenantId(), id);
+        requireCampaign(ctx, id);
         return activityService.get(ctx, id);
     }
 
@@ -115,7 +115,7 @@ public class CampaignService {
 
     private CampaignDtos.ExecuteVO doExecute(UserContext ctx, Long id) {
         Long tenantId = ctx.getTenantId();
-        MktActivity a = requireCampaign(tenantId, id);
+        MktActivity a = requireCampaign(ctx, id);
         if ("DISABLED".equals(a.getStatus()) || "EXPIRED".equals(a.getStatus())) {
             throw new BizException(ErrorCode.ACTIVITY_NOT_IN_TIME, "活动已停用/过期，无法执行");
         }
@@ -208,7 +208,7 @@ public class CampaignService {
     }
 
     public PageResult<MktActivityJoin> members(UserContext ctx, Long id, long pageNum, long pageSize, String status) {
-        requireCampaign(ctx.getTenantId(), id);
+        requireCampaign(ctx, id);
         long size = Math.min(Math.max(pageSize, 1), 100);
         LambdaQueryWrapper<MktActivityJoin> qw = new LambdaQueryWrapper<MktActivityJoin>()
                 .eq(MktActivityJoin::getTenantId, ctx.getTenantId())
@@ -221,8 +221,8 @@ public class CampaignService {
 
     // ===================== 工具 =====================
 
-    private MktActivity requireCampaign(Long tenantId, Long id) {
-        MktActivity a = activityService.requireActivity(tenantId, id);
+    private MktActivity requireCampaign(UserContext ctx, Long id) {
+        MktActivity a = activityService.requireAccessible(ctx, id);
         if (!"COUPON_DIRECTED".equals(a.getActivityType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "不是精准营销活动: " + id);
         }

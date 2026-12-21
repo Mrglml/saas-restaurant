@@ -142,7 +142,7 @@ def main():
                 unpaid += 1
             else:
                 n = c.call('/api/pay/mock-notify', 'POST',
-                           {'payNo': pay_no, 'amount': amount, 'success': True}, auth=False)
+                           {'payNo': pay_no, 'amount': amount, 'success': True})
                 if ok(n):
                     paid += 1
                 else:
@@ -172,7 +172,7 @@ def main():
                 continue
             pd = p['data']
             n = c.call('/api/pay/mock-notify', 'POST',
-                       {'payNo': pd.get('payNo'), 'amount': pd.get('amount', '100.00'), 'success': True}, auth=False)
+                       {'payNo': pd.get('payNo'), 'amount': pd.get('amount', '100.00'), 'success': True})
             if ok(n):
                 top_ok += 1
             else:

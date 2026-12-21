@@ -165,32 +165,52 @@ class OrgDataScopeApiTest {
                 .andExpect(jsonPath("$.data", hasSize(0)));
     }
 
+    private static final String INTERNAL_TOKEN = "saas-internal-demo-token";
+
+    private MockHttpServletRequestBuilder internal(MockHttpServletRequestBuilder req) {
+        return req.header("X-Internal-Token", INTERNAL_TOKEN);
+    }
+
     @Test
     @DisplayName("内部接口：门店详情返回原始实体、缺失 404；列表支持 ids / brandId / 全量，按 id 升序")
     void internalStoreEndpoints() throws Exception {
-        mockMvc.perform(get("/internal/org/stores/101"))
+        mockMvc.perform(internal(get("/internal/org/stores/101")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(101))
                 .andExpect(jsonPath("$.tenantId").value(1))
                 .andExpect(jsonPath("$.brandId").value(1))
                 .andExpect(jsonPath("$.name").value("味多多·西湖店"));
 
-        mockMvc.perform(get("/internal/org/stores/9999"))
+        mockMvc.perform(internal(get("/internal/org/stores/9999")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(40401));
 
-        mockMvc.perform(get("/internal/org/stores"))
+        mockMvc.perform(internal(get("/internal/org/stores")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(3)))
                 .andExpect(jsonPath("$[*].id", contains(101, 102, 201)));
-        mockMvc.perform(get("/internal/org/stores?brandId=1"))
+        mockMvc.perform(internal(get("/internal/org/stores?brandId=1")))
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[*].id", contains(101, 102)));
-        mockMvc.perform(get("/internal/org/stores?ids=102,201"))
+        mockMvc.perform(internal(get("/internal/org/stores?ids=102,201")))
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[*].id", contains(102, 201)));
-        mockMvc.perform(get("/internal/org/stores?ids=101,102&brandId=1"))
+        mockMvc.perform(internal(get("/internal/org/stores?ids=101,102&brandId=1")))
                 .andExpect(jsonPath("$", hasSize(2)));
+    }
+
+    @Test
+    @DisplayName("内部接口缺少/错误令牌：403/40301，即使携带伪造网关上下文也不放行")
+    void internalEndpointsRequireToken() throws Exception {
+        mockMvc.perform(get("/internal/org/stores/101"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(get("/internal/org/stores/101").header("X-Internal-Token", "wrong-token"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(as(internal(get("/internal/org/stores/101")), 1, "ALL", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(101));
     }
 
     @Test

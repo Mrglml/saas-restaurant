@@ -64,4 +64,22 @@ public class OrgLookupService {
             throw new BizException(ErrorCode.SERVICE_BUSY, "组织服务不可用");
         }
     }
+
+    /** 品牌下门店 ID（列表数据范围收敛用；org 异常时返回空，仅保留品牌级活动，避免越权）。 */
+    public List<Long> storeIdsOfBrand(Long tenantId, Long brandId) {
+        if (brandId == null) return java.util.Collections.emptyList();
+        try {
+            List<OrgStoreDTO> list = orgFeignClient.listStores(null, brandId);
+            List<Long> ids = new java.util.ArrayList<>();
+            if (list != null) {
+                for (OrgStoreDTO s : list) {
+                    if (s.getId() != null && (tenantId == null || tenantId.equals(s.getTenantId()))) ids.add(s.getId());
+                }
+            }
+            return ids;
+        } catch (Exception e) {
+            log.warn("查询品牌门店失败 brandId={} err={}", brandId, e.getMessage());
+            return java.util.Collections.emptyList();
+        }
+    }
 }

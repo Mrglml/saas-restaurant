@@ -119,7 +119,7 @@ public class CouponController {
         }
         String bizNo = req.getBizNo() == null || req.getBizNo().trim().isEmpty()
                 ? "PACK" + System.currentTimeMillis() : req.getBizNo().trim();
-        return R.ok(couponService.grantPack(UserContextHolder.require().getTenantId(), id, req.getMemberId(),
-                bizNo, UserContextHolder.require().getUserId()));
+        return R.ok(couponService.grantPack(UserContextHolder.require(), id, req.getMemberId(), bizNo,
+                UserContextHolder.require().getUserId()));
     }
 }

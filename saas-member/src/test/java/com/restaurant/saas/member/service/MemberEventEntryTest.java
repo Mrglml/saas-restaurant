@@ -74,6 +74,7 @@ class MemberEventEntryTest {
         c.setTenantId(TENANT);
         c.setUserId(1L);
         c.setUsername("chain_admin");
+        c.setDataScope("ALL");
         return c;
     }
 

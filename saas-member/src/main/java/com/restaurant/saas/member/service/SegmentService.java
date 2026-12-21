@@ -63,12 +63,29 @@ public class SegmentService {
     }
 
     public List<MemSegment> list(UserContext ctx) {
-        return segmentMapper.selectList(new LambdaQueryWrapper<MemSegment>()
+        String ds = ctx.getDataScope();
+        if (!"ALL".equals(ds) && !"BRAND".equals(ds) && !"STORE".equals(ds) && !"CUSTOM".equals(ds)) {
+            return new ArrayList<>();
+        }
+        List<MemSegment> rows = segmentMapper.selectList(new LambdaQueryWrapper<MemSegment>()
                 .eq(MemSegment::getTenantId, ctx.getTenantId())
                 .orderByDesc(MemSegment::getId));
+        if ("ALL".equals(ds)) return rows;
+        // 非 ALL：memberCount 按调用人数据范围实时计算（登记门店/品牌），不泄露跨店/跨品牌会员数
+        for (MemSegment seg : rows) {
+            JsonNode rule = com.restaurant.saas.common.util.JsonUtil.fromJson(seg.getRuleJson(), JsonNode.class);
+            if (rule == null) {
+                seg.setMemberCount(0);
+                continue;
+            }
+            checkRuleTree(rule);
+            seg.setMemberCount(evaluateScoped(ctx.getTenantId(), rule, ds, ctx.getBrandId(), ctx.getStoreIds()).size());
+        }
+        return rows;
     }
 
     public MemSegment create(UserContext ctx, SegmentDtos.SegmentReq req) {
+        requireSegmentManage(ctx);
         if (req == null || !StringUtils.hasText(req.getName())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "分群名称不能为空");
         }
@@ -88,6 +105,7 @@ public class SegmentService {
     }
 
     public MemSegment update(UserContext ctx, Long id, SegmentDtos.SegmentReq req) {
+        requireSegmentManage(ctx);
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         MemSegment seg = requireSegment(ctx.getTenantId(), id);
         if (req.getName() != null) {
@@ -107,6 +125,7 @@ public class SegmentService {
 
     @Transactional
     public void delete(UserContext ctx, Long id) {
+        requireSegmentManage(ctx);
         requireSegment(ctx.getTenantId(), id);
         segmentMemberMapper.delete(new LambdaQueryWrapper<MemSegmentMember>()
                 .eq(MemSegmentMember::getTenantId, ctx.getTenantId()).eq(MemSegmentMember::getSegmentId, id));
@@ -125,15 +144,19 @@ public class SegmentService {
         } else {
             throw new BizException(ErrorCode.BAD_REQUEST, "ruleJson 与 segmentId 至少传一个");
         }
-        List<Long> ids = evaluate(ctx.getTenantId(), rule);
+        List<Long> ids = evaluateScoped(ctx.getTenantId(), rule, ctx.getDataScope(), ctx.getBrandId(), ctx.getStoreIds());
         SegmentDtos.PreviewVO vo = new SegmentDtos.PreviewVO();
         vo.setCount(ids.size());
         vo.setSample(ids.size() > 20 ? new ArrayList<>(ids.subList(0, 20)) : ids);
         return vo;
     }
 
+    /** 分群成员快照为租户级（供精准营销圈人），仅 ALL 连锁管理员可刷新，避免用单个门店范围覆盖全量快照。 */
     @Transactional
     public int refresh(UserContext ctx, Long id) {
+        if (!"ALL".equals(ctx.getDataScope())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅连锁管理员可刷新租户分群快照");
+        }
         MemSegment seg = requireSegment(ctx.getTenantId(), id);
         JsonNode rule = com.restaurant.saas.common.util.JsonUtil.fromJson(seg.getRuleJson(), JsonNode.class);
         checkRuleTree(rule);
@@ -231,9 +254,36 @@ public class SegmentService {
         throw new BizException(ErrorCode.BAD_REQUEST, "ruleJson 条件节点需包含 field/op/value");
     }
 
+    private void requireSegmentManage(UserContext ctx) {
+        String ds = ctx == null ? null : ctx.getDataScope();
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "门店店长不可管理租户级分群");
+        }
+    }
+
+    private List<Long> evaluateScoped(Long tenantId, JsonNode rule, String ds, Long brandId, List<Long> storeIds) {
+        if ("ALL".equals(ds)) return evaluate(tenantId, rule);
+        if ("BRAND".equals(ds)) {
+            if (brandId == null) return new ArrayList<>();
+            return evaluateFiltered(tenantId, rule, w -> w.eq(MemMember::getBrandId, brandId));
+        }
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            if (storeIds == null || storeIds.isEmpty()) return new ArrayList<>();
+            return evaluateFiltered(tenantId, rule, w -> w.in(MemMember::getRegisterStoreId, storeIds));
+        }
+        return new ArrayList<>();
+    }
+
     private List<Long> evaluate(Long tenantId, JsonNode rule) {
-        List<MemMember> members = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
-                .eq(MemMember::getTenantId, tenantId).eq(MemMember::getStatus, 1));
+        return evaluateFiltered(tenantId, rule, null);
+    }
+
+    private List<Long> evaluateFiltered(Long tenantId, JsonNode rule,
+                                        java.util.function.Consumer<LambdaQueryWrapper<MemMember>> extra) {
+        LambdaQueryWrapper<MemMember> mq = new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenantId).eq(MemMember::getStatus, 1);
+        if (extra != null) extra.accept(mq);
+        List<MemMember> members = memberMapper.selectList(mq);
         Map<Long, MemMemberStats> statsMap = new HashMap<>();
         for (MemMemberStats s : statsMapper.selectList(new LambdaQueryWrapper<MemMemberStats>()
                 .eq(MemMemberStats::getTenantId, tenantId))) {

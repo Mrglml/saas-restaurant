@@ -108,21 +108,60 @@ public class CouponService {
 
     public PageResult<MktCouponInstance> pageInstances(UserContext ctx, long pageNum, long pageSize,
                                                        Long memberId, Long activityId, String status) {
-        return pageInstancesByTenant(ctx.getTenantId(), pageNum, pageSize, memberId, activityId, status);
+        String ds = ctx.getDataScope();
+        if ("ALL".equals(ds)) {
+            return pageInstancesQuery(ctx.getTenantId(), pageNum, pageSize, null, memberId, activityId, status);
+        }
+        List<Long> allowed = scopedMemberIds(ctx, 5000);
+        if (allowed.isEmpty()) return PageResult.of(0, new ArrayList<>());
+        if (memberId != null && !allowed.contains(memberId)) return PageResult.of(0, new ArrayList<>());
+        return pageInstancesQuery(ctx.getTenantId(), pageNum, pageSize, allowed, memberId, activityId, status);
     }
 
     /** 按租户分页查询券实例（内部只读：无 UserContext 场景，如 AI 客服查会员券）。 */
     public PageResult<MktCouponInstance> pageInstancesByTenant(Long tenantId, long pageNum, long pageSize,
                                                                Long memberId, Long activityId, String status) {
+        return pageInstancesQuery(tenantId, pageNum, pageSize, null, memberId, activityId, status);
+    }
+
+    private PageResult<MktCouponInstance> pageInstancesQuery(Long tenantId, long pageNum, long pageSize,
+                                                             List<Long> allowedMemberIds, Long memberId,
+                                                             Long activityId, String status) {
         long size = Math.min(Math.max(pageSize, 1), 100);
         LambdaQueryWrapper<MktCouponInstance> qw = new LambdaQueryWrapper<MktCouponInstance>()
                 .eq(MktCouponInstance::getTenantId, tenantId)
                 .orderByDesc(MktCouponInstance::getId);
+        if (allowedMemberIds != null) qw.in(MktCouponInstance::getMemberId, allowedMemberIds);
         if (memberId != null) qw.eq(MktCouponInstance::getMemberId, memberId);
         if (activityId != null) qw.eq(MktCouponInstance::getActivityId, activityId);
         if (StringUtils.hasText(status)) qw.eq(MktCouponInstance::getStatus, status.trim().toUpperCase());
         Page<MktCouponInstance> page = instanceMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());
+    }
+
+    /** 当前数据范围内的会员 ID（ALL 返回 null 表示不限；BRAND 按品牌；STORE/CUSTOM 按注册门店；无范围返回空列表）。 */
+    private List<Long> scopedMemberIds(UserContext ctx, int limit) {
+        String ds = ctx.getDataScope();
+        if ("ALL".equals(ds)) return null;
+        if ("BRAND".equals(ds)) {
+            if (ctx.getBrandId() == null) return new ArrayList<>();
+            try {
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, limit);
+                return ids == null ? new ArrayList<>() : ids;
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+        }
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) return new ArrayList<>();
+            try {
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), limit);
+                return ids == null ? new ArrayList<>() : ids;
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+        }
+        return new ArrayList<>();
     }
 
     // ===================== 发券（统一入口，幂等键 grant_log(tenant, activity, member, bizNo)） =====================
@@ -133,13 +172,19 @@ public class CouponService {
             throw new BizException(ErrorCode.BAD_REQUEST, "templateId 必填");
         }
         Long tenantId = ctx.getTenantId();
-        MktActivity tpl = requireType(tenantId, req.getTemplateId(), "COUPON");
+        MktActivity tpl = requireTemplateAccessible(ctx, req.getTemplateId());
         String bizNo = StringUtils.hasText(req.getBizNo()) ? req.getBizNo().trim()
                 : "GRANT" + System.currentTimeMillis();
         List<Long> memberIds = new ArrayList<>();
         if (Boolean.TRUE.equals(req.getAll())) {
             try {
-                memberIds = memberFeignClient.allMemberIds(tenantId, 1000);
+                if ("ALL".equals(ctx.getDataScope())) {
+                    memberIds = memberFeignClient.allMemberIds(tenantId, 1000);
+                } else {
+                    memberIds = scopedMemberIds(ctx, 1000);
+                }
+            } catch (BizException e) {
+                throw e;
             } catch (Exception e) {
                 throw FeignErrorUtil.toBiz(e);
             }
@@ -151,6 +196,14 @@ public class CouponService {
                 throw new BizException(ErrorCode.BAD_REQUEST, "批量发券单次最多 500 个会员（超过请走异步任务）");
             }
             memberIds = req.getMemberIds();
+            if (!"ALL".equals(ctx.getDataScope())) {
+                List<Long> allowed = scopedMemberIds(ctx, 5000);
+                for (Long mid : memberIds) {
+                    if (mid != null && !allowed.contains(mid)) {
+                        throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围: 会员 " + mid);
+                    }
+                }
+            }
         }
         CouponDtos.GrantBatchVO vo = new CouponDtos.GrantBatchVO();
         for (Long memberId : memberIds) {
@@ -283,9 +336,30 @@ public class CouponService {
         return out;
     }
 
-    /** 券包发放：包内每张券模板各发 qty 张，整个包共用 bizNo（追加券模板 id 与序号保证幂等）。 */
+    /** 券包发放（带调用人上下文）：校验券包与目标会员是否在当前数据范围内。 */
+    public List<MarketingApiDtos.GrantResp> grantPack(UserContext ctx, Long packId, Long memberId,
+                                                      String bizNo, Long operatorId) {
+        MktActivity pack = activityService.requireAccessible(ctx, packId);
+        if (!"COUPON_PACK".equals(pack.getActivityType())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "不是券包活动: " + packId);
+        }
+        if (!"ALL".equals(ctx.getDataScope())) {
+            List<Long> allowed = scopedMemberIds(ctx, 5000);
+            if (memberId == null || !allowed.contains(memberId)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围: 会员 " + memberId);
+            }
+        }
+        return grantPackItems(ctx.getTenantId(), packId, memberId, bizNo, operatorId);
+    }
+
+    /** 券包发放（内部/受信任场景，按租户）。 */
     public List<MarketingApiDtos.GrantResp> grantPack(Long tenantId, Long packId, Long memberId,
                                                       String bizNo, Long operatorId) {
+        return grantPackItems(tenantId, packId, memberId, bizNo, operatorId);
+    }
+
+    private List<MarketingApiDtos.GrantResp> grantPackItems(Long tenantId, Long packId, Long memberId,
+                                                            String bizNo, Long operatorId) {
         MktActivity pack = activityService.requireActivity(tenantId, packId);
         if (!"COUPON_PACK".equals(pack.getActivityType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "不是券包活动: " + packId);
@@ -317,6 +391,12 @@ public class CouponService {
         }
         if (toMemberId.equals(inst.getMemberId())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "不能转赠给自己");
+        }
+        if (!"ALL".equals(ctx.getDataScope())) {
+            List<Long> allowed = scopedMemberIds(ctx, 5000);
+            if (!allowed.contains(inst.getMemberId()) || !allowed.contains(toMemberId)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+            }
         }
         try {
             MemberApiDtos.MemberBrief target = memberFeignClient.getMember(toMemberId, ctx.getTenantId());
@@ -476,6 +556,14 @@ public class CouponService {
     }
 
     // ===================== 工具 =====================
+
+    private MktActivity requireTemplateAccessible(UserContext ctx, Long activityId) {
+        MktActivity tpl = activityService.requireAccessible(ctx, activityId);
+        if (!"COUPON".equals(tpl.getActivityType())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "COUPON 活动不存在: " + activityId);
+        }
+        return tpl;
+    }
 
     private MktActivity requireType(Long tenantId, Long activityId, String type) {
         MktActivity a = activityMapper.selectById(activityId);

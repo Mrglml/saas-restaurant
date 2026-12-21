@@ -123,15 +123,22 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="范围">
-              <el-select v-model="tplForm.scopeType" style="width: 46%">
-                <el-option label="TENANT" value="TENANT" />
-                <el-option label="BRAND" value="BRAND" />
-                <el-option label="STORE" value="STORE" />
+              <el-select v-model="tplForm.scopeType" style="width: 46%" :disabled="scopeOptions.length <= 1">
+                <el-option v-for="s in scopeOptions" :key="s.value" :label="s.value" :value="s.value" />
+              </el-select>
+              <el-select
+                v-if="tplForm.scopeType === 'STORE' && storeIds.length"
+                v-model="tplForm.scopeId"
+                style="width: 50%; margin-left: 4%"
+                :disabled="storeIds.length <= 1"
+              >
+                <el-option v-for="id in storeIds" :key="id" :label="`门店 ${id}`" :value="id" />
               </el-select>
               <el-input-number
-                v-if="tplForm.scopeType !== 'TENANT'"
+                v-else-if="tplForm.scopeType !== 'TENANT'"
                 v-model="tplForm.scopeId"
                 :min="1"
+                :disabled="tplForm.scopeType === 'BRAND' && brandLocked"
                 style="width: 50%; margin-left: 4%"
               />
             </el-form-item>
@@ -254,7 +261,14 @@ import {
   updateCouponTemplateStatus
 } from '@/api/marketing'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { allowedScopes, defaultScope, isBrandScopeLocked, ownStoreIds } from '@/utils/scope'
 import type { ActivityVO, CouponInstanceVO, GrantBatchVO } from '@/types'
+
+const auth = useAuthStore()
+const scopeOptions = computed(() => allowedScopes(auth.profile))
+const storeIds = computed(() => ownStoreIds(auth.profile))
+const brandLocked = computed(() => isBrandScopeLocked(auth.profile))
 
 const STATUSES = ['DRAFT', 'ENABLED', 'DISABLED', 'EXPIRED']
 const INST_STATUSES = ['UNUSED', 'LOCKED', 'USED', 'EXPIRED']
@@ -376,8 +390,9 @@ function openCreate() {
   const now = new Date()
   const end = new Date(now.getTime() + 90 * 24 * 3600 * 1000)
   tplForm.name = ''
-  tplForm.scopeType = 'TENANT'
-  tplForm.scopeId = undefined
+  const def = defaultScope(auth.profile)
+  tplForm.scopeType = def.scopeType
+  tplForm.scopeId = def.scopeId
   tplForm.startTime = fmt(now)
   tplForm.endTime = fmt(end)
   tplForm.quotaTotal = 100

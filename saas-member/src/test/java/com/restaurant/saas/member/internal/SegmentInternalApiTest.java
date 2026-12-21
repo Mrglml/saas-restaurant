@@ -36,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SegmentInternalApiTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String INTERNAL_TOKEN = "saas-internal-demo-token";
 
     @Autowired
     private MockMvc mockMvc;
@@ -52,6 +53,7 @@ class SegmentInternalApiTest {
         String body = "{\"tenantId\":1,\"operatorId\":9001,\"name\":\"AI·内部建群测试\","
                 + "\"ruleJson\":{\"and\":[{\"field\":\"level\",\"op\":\">=\",\"value\":1}]}}";
         MvcResult res = mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.segmentId").isNumber())
@@ -70,7 +72,7 @@ class SegmentInternalApiTest {
 
         // 手动刷新：删除一行快照成员后再次刷新恢复为 2
         jdbc.update("DELETE FROM mem_segment_member WHERE segment_id = ? AND member_id = 1002", segmentId);
-        mockMvc.perform(post("/internal/member/segments/" + segmentId + "/refresh").param("tenantId", "1"))
+        mockMvc.perform(post("/internal/member/segments/" + segmentId + "/refresh").header("X-Internal-Token", INTERNAL_TOKEN).param("tenantId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").value(2));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mem_segment_member WHERE segment_id = ?", Integer.class, segmentId)).isEqualTo(2);
@@ -80,31 +82,38 @@ class SegmentInternalApiTest {
     @DisplayName("参数与规则校验：缺 tenantId / 空名称 / 非法规则字段 / 空规则 40001；刷新不存在分群 40401")
     void validationErrors() throws Exception {
         mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"缺租户\",\"ruleJson\":{\"and\":[]}}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001));
 
         mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"tenantId\":1,\"name\":\"\",\"ruleJson\":{\"and\":[]}}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001));
 
         mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"tenantId\":1,\"name\":\"非法字段\",\"ruleJson\":{\"and\":[{\"field\":\"nope\",\"op\":\">=\",\"value\":1}]}}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001));
 
         mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"tenantId\":1,\"name\":\"空规则\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(40001));
 
-        mockMvc.perform(post("/internal/member/segments/99999/refresh").param("tenantId", "1"))
+        mockMvc.perform(post("/internal/member/segments/99999/refresh").header("X-Internal-Token", INTERNAL_TOKEN).param("tenantId", "1"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(40401));
+        mockMvc.perform(post("/internal/member/segments/99999/refresh").param("tenantId", "1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
     }
 }

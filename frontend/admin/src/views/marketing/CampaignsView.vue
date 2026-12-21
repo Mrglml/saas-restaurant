@@ -188,12 +188,17 @@ import {
 } from '@/api/marketing'
 import { listSegments } from '@/api/member'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { defaultScope } from '@/utils/scope'
 import type {
   ActivityJoinVO,
   ActivityVO,
   CampaignPreviewVO,
   SegmentVO
 } from '@/types'
+
+const auth = useAuthStore()
+const editScope = ref<{ scopeType: string; scopeId?: number } | null>(null)
 
 const STATUSES = ['DRAFT', 'ENABLED', 'DISABLED', 'EXPIRED']
 
@@ -286,6 +291,7 @@ function fmt(d: Date) {
 
 function openCreate() {
   editingId.value = null
+  editScope.value = null
   const now = new Date()
   const end = new Date(now.getTime() + 30 * 24 * 3600 * 1000)
   form.name = ''
@@ -303,6 +309,7 @@ function openCreate() {
 function openEdit(row: ActivityVO) {
   const r = ruleOf(row)
   editingId.value = row.id
+  editScope.value = { scopeType: row.scopeType || 'TENANT', scopeId: row.scopeId }
   form.name = row.name
   form.segmentId = Number(r.segmentId) || undefined
   form.couponActivityId = Number(r.couponActivityId) || undefined
@@ -326,10 +333,12 @@ async function submit() {
   }
   submitting.value = true
   try {
+    const scope = editingId.value && editScope.value ? editScope.value : defaultScope(auth.profile)
     const payload = {
       name: form.name.trim(),
       activityType: 'COUPON_DIRECTED',
-      scopeType: 'TENANT',
+      scopeType: scope.scopeType,
+      scopeId: scope.scopeType === 'TENANT' ? undefined : scope.scopeId,
       ruleJson: JSON.parse(buildRule()),
       startTime: form.startTime || undefined,
       endTime: form.endTime || undefined,

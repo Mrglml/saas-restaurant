@@ -30,6 +30,13 @@ public interface MemberFeignClient {
     List<Long> allMemberIds(@RequestParam("tenantId") Long tenantId,
                             @RequestParam(value = "limit", defaultValue = "1000") Integer limit);
 
+    /** 按数据范围取会员 ID（storeIds 非空按注册门店；brandId 非空按品牌；均可选，供营销收敛券实例/发券对象）。 */
+    @GetMapping("/members/scope-ids")
+    List<Long> memberIdsByScope(@RequestParam("tenantId") Long tenantId,
+                                @RequestParam(value = "brandId", required = false) Long brandId,
+                                @RequestParam(value = "storeIds", required = false) List<Long> storeIds,
+                                @RequestParam(value = "limit", defaultValue = "5000") Integer limit);
+
     @PostMapping("/points/check")
     MemberApiDtos.PointsCheckResult pointsCheck(@RequestBody MemberApiDtos.PointsReq req);
 

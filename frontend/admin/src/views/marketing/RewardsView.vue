@@ -152,10 +152,8 @@
           </el-col>
         </el-row>
         <el-form-item label="作用范围">
-          <el-select v-model="topupForm.scopeType" style="width: 150px" :disabled="topupEditingEnabled">
-            <el-option label="TENANT 租户级" value="TENANT" />
-            <el-option label="BRAND 品牌级" value="BRAND" />
-            <el-option label="STORE 门店级" value="STORE" />
+          <el-select v-model="topupForm.scopeType" style="width: 150px" :disabled="topupEditingEnabled || scopeOptions.length <= 1">
+            <el-option v-for="s in scopeOptions" :key="s.value" :label="s.label" :value="s.value" />
           </el-select>
           <el-select
             v-if="topupForm.scopeType === 'STORE'"
@@ -217,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createTopupRule,
@@ -229,7 +227,12 @@ import {
 } from '@/api/marketing'
 import { listStores } from '@/api/org'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { allowedScopes, defaultScope } from '@/utils/scope'
 import type { ActivityVO, RewardRecordVO, StoreVO } from '@/types'
+
+const auth = useAuthStore()
+const scopeOptions = computed(() => allowedScopes(auth.profile))
 
 const STATUSES = ['DRAFT', 'ENABLED', 'DISABLED', 'EXPIRED']
 const TPL_FIXED = JSON.stringify(
@@ -331,11 +334,12 @@ function onTypeChange(t: string) {
 function openTopupCreate() {
   topupEditingId.value = null
   topupEditingEnabled.value = false
+  const def = defaultScope(auth.profile)
   Object.assign(topupForm, {
     name: '',
     activityType: 'TOPUP_FIXED_GIFT',
-    scopeType: 'TENANT',
-    scopeId: undefined,
+    scopeType: def.scopeType,
+    scopeId: def.scopeId,
     startTime: fmt(new Date()),
     endTime: fmt(new Date(Date.now() + 30 * 24 * 3600 * 1000)),
     description: '',

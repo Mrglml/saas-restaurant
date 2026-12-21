@@ -8,6 +8,7 @@ import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.common.result.R;
 import com.restaurant.saas.pay.dto.PayDtos;
 import com.restaurant.saas.pay.service.PayService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,15 +16,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 支付对外接口（/api/pay/**）；/mock-notify 在网关白名单内（模拟渠道异步回调）。 */
+/** 支付对外接口（/api/pay/**）；/mock-notify 为演示回调，需登录（网关白名单已移除），并受 PAY_MOCK_ENABLED 开关控制。 */
 @RestController
 @RequestMapping("/api/pay")
 public class PayController {
 
     private final PayService payService;
+    private final boolean mockNotifyEnabled;
 
-    public PayController(PayService payService) {
+    public PayController(PayService payService,
+                         @Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:true}}") boolean mockNotifyEnabled) {
         this.payService = payService;
+        this.mockNotifyEnabled = mockNotifyEnabled;
     }
 
     /** 充值支付单（普通订单支付单由 trade 下单时内部创建）。 */
@@ -60,6 +64,13 @@ public class PayController {
 
     @PostMapping("/mock-notify")
     public R<PayDtos.NotifyVO> mockNotify(@RequestBody PayDtos.NotifyReq req) {
+        UserContext ctx = UserContextHolder.require();
+        if (!mockNotifyEnabled) {
+            throw new BizException(ErrorCode.FORBIDDEN, "模拟支付回调已关闭（PAY_MOCK_ENABLED=false）");
+        }
+        if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        // 仅允许操作当前登录租户/数据范围内的支付单；越权由 PayService 统一校验（40301）
+        payService.assertNotifyAccess(ctx, req.getPayNo());
         return R.ok(payService.mockNotify(req));
     }
 

@@ -44,7 +44,7 @@ public class OperLogGlobalFilter implements GlobalFilter, Ordered {
         String path = req.getURI().getPath();
         HttpMethod method = req.getMethod();
         if (HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method) || HttpMethod.OPTIONS.equals(method)
-                || path.startsWith("/api/auth/login") || path.startsWith("/api/pay/mock-notify")
+                || path.startsWith("/api/auth/login")
                 || path.startsWith("/actuator") || path.startsWith("/internal/")) {
             return chain.filter(exchange);
         }

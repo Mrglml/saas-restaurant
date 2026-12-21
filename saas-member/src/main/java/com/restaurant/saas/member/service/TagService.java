@@ -32,14 +32,16 @@ public class TagService {
     private final MemMemberMapper memberMapper;
     private final SegmentService segmentService;
     private final TagAutoService tagAutoService;
+    private final MemberService memberService;
 
     public TagService(MemTagMapper tagMapper, MemMemberTagMapper memberTagMapper, MemMemberMapper memberMapper,
-                      SegmentService segmentService, TagAutoService tagAutoService) {
+                      SegmentService segmentService, TagAutoService tagAutoService, MemberService memberService) {
         this.tagMapper = tagMapper;
         this.memberTagMapper = memberTagMapper;
         this.memberMapper = memberMapper;
         this.segmentService = segmentService;
         this.tagAutoService = tagAutoService;
+        this.memberService = memberService;
     }
 
     /** 校验 AUTO 标签规则：非空合法 JSON 且符合分群条件 DSL（field/op/value 或 and/or/not）。 */
@@ -162,10 +164,7 @@ public class TagService {
     @Transactional
     public List<Long> bind(UserContext ctx, Long memberId, TagDtos.BindTagsReq req) {
         Long tenantId = ctx.getTenantId();
-        MemMember member = memberMapper.selectById(memberId);
-        if (member == null || !tenantId.equals(member.getTenantId())) {
-            throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
-        }
+        MemMember member = memberService.requireAccessible(ctx, memberId);
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         Set<Long> tagIds = new LinkedHashSet<>();
         if (req.getTagIds() != null) tagIds.addAll(req.getTagIds());

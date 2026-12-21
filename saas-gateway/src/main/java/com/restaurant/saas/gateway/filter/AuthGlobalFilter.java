@@ -29,13 +29,12 @@ import java.util.Set;
 
 /**
  * 网关鉴权：校验 JWT，剥离客户端伪造的身份头，再按 claim 注入 X-User-* 透传给下游。
- * 白名单：登录、actuator；/internal/** 一律不放行。
+ * 白名单：仅登录与 actuator；/internal/** 一律不放行；mock-notify 需登录（已移出白名单）。
  */
 @Component
 public class AuthGlobalFilter implements GlobalFilter, Ordered {
     private static final Set<String> WHITE_LIST = new HashSet<>(Arrays.asList(
-            "/api/auth/login",
-            "/api/pay/mock-notify"
+            "/api/auth/login"
     ));
 
     private final String jwtSecret;
@@ -96,6 +95,8 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         h.remove(HeaderNames.BRAND_ID);
         h.remove(HeaderNames.STORE_IDS);
         h.remove(HeaderNames.DATA_SCOPE);
+        // 外部请求一律剥离内部令牌：仅服务间 Feign/网关内部调用可使用 X-Internal-Token
+        h.remove(HeaderNames.INTERNAL_TOKEN);
     }
 
     private String joinLongs(List<Long> ids) {
