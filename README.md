@@ -283,7 +283,7 @@
 
 **登录 & 概览看板**
 
-[![登录](.image/login.png)](.image/login.png)
+[![登录](.image/login.jpg)](.image/login.jpg)
 [![概览看板](.image/dashboard.png)](.image/dashboard.png)
 
 **AI 智能客服 & 购物车自动算价**
