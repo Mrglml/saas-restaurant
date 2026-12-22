@@ -62,6 +62,16 @@ public class SeckillOrderService {
         long memberId = req.getMemberId() != null && req.getMemberId() > 0 ? req.getMemberId()
                 : (ctx.getUserId() == null ? 0L : ctx.getUserId());
         if (memberId <= 0) throw new BizException(ErrorCode.UNAUTHORIZED, "秒杀下单需登录会员");
+        // 数据范围（DEF-003）：会员、门店、活动适用门店三重校验（越权 40301）
+        support.assertMemberAccess(ctx, req.getMemberId());
+        MarketingApiDtos.ActivitySnapshot snap = requireSnapshot(tenantId, req.getActivityId());
+        long storeId = resolveStoreId(ctx, snap, req.getStoreId());
+        if (storeId > 0) {
+            support.assertStoreAccess(ctx, storeId);
+        } else if (!"ALL".equals(ctx.getDataScope())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        support.assertActivityCoversStore(snap, storeId);
         String token = StringUtils.hasText(idempotencyKey) ? idempotencyKey.trim()
                 : "SK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 24);
         if (token.length() > 64) throw new BizException(ErrorCode.BAD_REQUEST, "Idempotency-Key 长度不能超过 64");
@@ -97,7 +107,6 @@ public class SeckillOrderService {
         boolean paymentCreated = false;
         boolean inserted = false;
         try {
-            long storeId = req.getStoreId() != null ? req.getStoreId() : 0L;
             String productName = "秒杀商品#" + sr.getProductId();
             String spec = "";
             if (storeId > 0) {
@@ -234,6 +243,30 @@ public class SeckillOrderService {
             log.error("秒杀下单失败 orderNo={}", orderNo, e);
             throw new BizException(ErrorCode.INTERNAL_ERROR, "秒杀下单失败，请稍后重试");
         }
+    }
+
+    private MarketingApiDtos.ActivitySnapshot requireSnapshot(Long tenantId, Long activityId) {
+        MarketingApiDtos.ActivitySnapshot snap;
+        try {
+            snap = marketingFeignClient.activitySnapshot(activityId, tenantId);
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (snap == null || snap.getId() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "活动不存在: " + activityId);
+        }
+        return snap;
+    }
+
+    /** 门店解析：显式 storeId > 活动 STORE 范围 > 门店账号默认取本店第一个门店。 */
+    private long resolveStoreId(UserContext ctx, MarketingApiDtos.ActivitySnapshot snap, Long reqStoreId) {
+        if (reqStoreId != null && reqStoreId > 0) return reqStoreId;
+        if ("STORE".equals(snap.getScopeType()) && snap.getScopeId() != null) return snap.getScopeId();
+        String ds = ctx.getDataScope();
+        if (("STORE".equals(ds) || "CUSTOM".equals(ds)) && ctx.getStoreIds() != null && !ctx.getStoreIds().isEmpty()) {
+            return ctx.getStoreIds().get(0);
+        }
+        return 0L;
     }
 
     private TradeDtos.SeckillOrderVO replay(TradeOrder order, String reqHash) {

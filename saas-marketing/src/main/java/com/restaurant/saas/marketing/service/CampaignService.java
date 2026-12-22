@@ -20,6 +20,7 @@ import com.restaurant.saas.marketing.mapper.MktActivityJoinMapper;
 import com.restaurant.saas.marketing.mapper.MktCouponInstanceMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -27,6 +28,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** 精准营销（mkt_activity type=COUPON_DIRECTED）：圈人预览 → 分批发券 → mkt_activity_join 执行明细。 */
 @Service
@@ -128,33 +130,42 @@ public class CampaignService {
         if (segmentId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "精准营销执行需在 ruleJson 配置 segmentId");
         }
-        // 确认券模板存在
-        MktActivity tpl = activityService.requireActivity(tenantId, couponActivityId);
+        // 确认券模板存在且在当前操作人数据范围内
+        MktActivity tpl = activityService.requireAccessible(ctx, couponActivityId);
         if (!"COUPON".equals(tpl.getActivityType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "couponActivityId 必须指向 COUPON 券模板");
         }
-        String batchNo = "CMP" + id + "-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        // 批次号精确到毫秒+随机后缀，避免同一秒内重复执行触发 uk_join_member(activity_id, member_id, biz_no) 冲突（DEF-009）
+        String batchNo = "CMP" + id + "-"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
+                + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         CampaignDtos.ExecuteVO vo = new CampaignDtos.ExecuteVO();
         vo.setActivityId(id);
         List<Long> memberIds = fetchSegmentMembers(tenantId, segmentId, 2000);
         vo.setTotal(memberIds.size());
+        // 按操作人数据范围过滤分群快照成员（DEF-005）：超出范围的会员记 SKIPPED，不发放券
+        List<Long> allowedMemberIds = scopedMemberIds(ctx);
         for (Long memberId : memberIds) {
+            MktActivityJoin join = new MktActivityJoin();
+            join.setTenantId(tenantId);
+            join.setActivityId(id);
+            join.setMemberId(memberId);
+            join.setBizNo(batchNo);
+            join.setCouponInstanceId(0L);
+            join.setCreatedAt(LocalDateTime.now());
             try {
                 String skipReason = null;
-                if (skipGranted && hasGranted(tenantId, memberId, couponActivityId)) {
+                if (allowedMemberIds != null && !allowedMemberIds.contains(memberId)) {
+                    skipReason = "超出数据范围";
+                } else if (skipGranted && hasGranted(tenantId, memberId, couponActivityId)) {
                     skipReason = "已持有该券模板的券";
+                } else if (hasSentJoin(tenantId, id, memberId)) {
+                    skipReason = "已执行过该成员（幂等跳过）";
                 }
-                MktActivityJoin join = new MktActivityJoin();
-                join.setTenantId(tenantId);
-                join.setActivityId(id);
-                join.setMemberId(memberId);
-                join.setBizNo(batchNo);
-                join.setCouponInstanceId(0L);
-                join.setCreatedAt(LocalDateTime.now());
                 if (skipReason != null) {
                     join.setStatus("SKIPPED");
                     join.setReason(skipReason);
-                    joinMapper.insert(join);
+                    saveJoin(join);
                     vo.setSkipped(vo.getSkipped() + 1);
                     continue;
                 }
@@ -198,13 +209,57 @@ public class CampaignService {
                     join.setReason(truncate(e.getMessage(), 120));
                     vo.setFailed(vo.getFailed() + 1);
                 }
-                joinMapper.insert(join);
+                saveJoin(join);
             } catch (Exception e) {
                 log.error("campaign execute member error activityId={} memberId={}", id, memberId, e);
-                vo.setFailed(vo.getFailed() + 1);
+                join.setStatus("FAILED");
+                join.setReason(truncate(e.getMessage() == null ? "执行异常" : e.getMessage(), 120));
+                if (saveJoin(join)) vo.setFailed(vo.getFailed() + 1);
             }
         }
         return vo;
+    }
+
+    /** 当前操作人数据范围内的会员 ID（ALL 返回 null 表示不限）；用于过滤分群快照成员。 */
+    private List<Long> scopedMemberIds(UserContext ctx) {
+        String ds = ctx.getDataScope();
+        if (ds == null || "ALL".equals(ds)) return null;
+        try {
+            if ("BRAND".equals(ds)) {
+                if (ctx.getBrandId() == null) return new ArrayList<>();
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, 5000);
+                return ids == null ? new ArrayList<>() : ids;
+            }
+            if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+                if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) return new ArrayList<>();
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), 5000);
+                return ids == null ? new ArrayList<>() : ids;
+            }
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        return new ArrayList<>();
+    }
+
+    /** 明细落库：唯一键冲突（同批次同会员并发）按幂等跳过处理，不计失败、不中断批次。 */
+    private boolean saveJoin(MktActivityJoin join) {
+        try {
+            joinMapper.insert(join);
+            return true;
+        } catch (DuplicateKeyException dup) {
+            log.info("campaign join 明细已存在，幂等跳过 activityId={} memberId={} bizNo={}",
+                    join.getActivityId(), join.getMemberId(), join.getBizNo());
+            return false;
+        }
+    }
+
+    private boolean hasSentJoin(Long tenantId, Long activityId, Long memberId) {
+        Integer c = joinMapper.selectCount(new LambdaQueryWrapper<MktActivityJoin>()
+                .eq(MktActivityJoin::getTenantId, tenantId)
+                .eq(MktActivityJoin::getActivityId, activityId)
+                .eq(MktActivityJoin::getMemberId, memberId)
+                .eq(MktActivityJoin::getStatus, "SENT"));
+        return c != null && c > 0;
     }
 
     public PageResult<MktActivityJoin> members(UserContext ctx, Long id, long pageNum, long pageSize, String status) {

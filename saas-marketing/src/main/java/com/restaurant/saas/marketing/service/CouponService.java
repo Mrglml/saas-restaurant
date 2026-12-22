@@ -134,7 +134,18 @@ public class CouponService {
         if (allowedMemberIds != null) qw.in(MktCouponInstance::getMemberId, allowedMemberIds);
         if (memberId != null) qw.eq(MktCouponInstance::getMemberId, memberId);
         if (activityId != null) qw.eq(MktCouponInstance::getActivityId, activityId);
-        if (StringUtils.hasText(status)) qw.eq(MktCouponInstance::getStatus, status.trim().toUpperCase());
+        if (StringUtils.hasText(status)) {
+            String st = status.trim().toUpperCase();
+            if ("USABLE".equals(st)) {
+                // 可用券语义：未使用 + 当前在有效期内（库内状态枚举为 UNUSED/LOCKED/USED/EXPIRED，无 USABLE）
+                LocalDateTime now = LocalDateTime.now();
+                qw.eq(MktCouponInstance::getStatus, "UNUSED")
+                        .le(MktCouponInstance::getValidFrom, now)
+                        .ge(MktCouponInstance::getValidTo, now);
+            } else {
+                qw.eq(MktCouponInstance::getStatus, st);
+            }
+        }
         Page<MktCouponInstance> page = instanceMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());
     }

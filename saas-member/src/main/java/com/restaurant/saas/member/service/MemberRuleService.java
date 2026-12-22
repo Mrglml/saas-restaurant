@@ -210,15 +210,16 @@ public class MemberRuleService {
             for (RuleDtos.RuleItem item : items) {
                 String key = item.getRuleKey();
                 String value = item.getRuleValue().trim();
-                // 冲掉全租户门店层与品牌层覆盖
-                int removed = ruleMapper.delete(new LambdaQueryWrapper<MemMemberRule>()
+                // 冲掉全租户门店层与品牌层覆盖（两层删除条数都计入 removedOverrides 与审计）
+                int removedStore = ruleMapper.delete(new LambdaQueryWrapper<MemMemberRule>()
                         .eq(MemMemberRule::getTenantId, tenantId)
                         .eq(MemMemberRule::getScopeType, "STORE")
                         .eq(MemMemberRule::getRuleKey, key));
-                ruleMapper.delete(new LambdaQueryWrapper<MemMemberRule>()
+                int removedBrand = ruleMapper.delete(new LambdaQueryWrapper<MemMemberRule>()
                         .eq(MemMemberRule::getTenantId, tenantId)
                         .eq(MemMemberRule::getScopeType, "BRAND")
                         .eq(MemMemberRule::getRuleKey, key));
+                int removed = removedStore + removedBrand;
                 MemMemberRule existing = selectRule(tenantId, "TENANT", scopeId, key);
                 String oldValue = existing == null ? null : existing.getRuleValue();
                 int ver = upsert(tenantId, "TENANT", scopeId, key, value, operatorId);

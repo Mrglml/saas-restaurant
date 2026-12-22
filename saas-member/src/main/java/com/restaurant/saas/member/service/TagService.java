@@ -68,6 +68,7 @@ public class TagService {
     }
 
     public MemTag create(UserContext ctx, TagDtos.TagReq req) {
+        requireConfigManage(ctx);
         if (req == null || !StringUtils.hasText(req.getName())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "标签名称不能为空");
         }
@@ -102,6 +103,7 @@ public class TagService {
     }
 
     public MemTag update(UserContext ctx, Long id, TagDtos.TagReq req) {
+        requireConfigManage(ctx);
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         Long tenantId = ctx.getTenantId();
         MemTag tag = tagMapper.selectById(id);
@@ -150,6 +152,7 @@ public class TagService {
 
     @Transactional
     public void delete(UserContext ctx, Long id) {
+        requireConfigManage(ctx);
         Long tenantId = ctx.getTenantId();
         MemTag tag = tagMapper.selectById(id);
         if (tag == null || !tenantId.equals(tag.getTenantId())) {
@@ -187,5 +190,13 @@ public class TagService {
             memberTagMapper.insert(link);
         }
         return new ArrayList<>(tagIds);
+    }
+
+    /** 租户级标签仅连锁/品牌管理员可维护，门店账号只读（DEF-006）。 */
+    private void requireConfigManage(UserContext ctx) {
+        String ds = ctx == null ? null : ctx.getDataScope();
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "门店账号不可维护租户级标签");
+        }
     }
 }

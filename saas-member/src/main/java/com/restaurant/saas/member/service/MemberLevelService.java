@@ -30,6 +30,7 @@ public class MemberLevelService {
     }
 
     public MemMemberLevel create(UserContext ctx, MemMemberLevel req) {
+        requireConfigManage(ctx);
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         validate(req);
         Long tenantId = ctx.getTenantId();
@@ -56,6 +57,7 @@ public class MemberLevelService {
     }
 
     public MemMemberLevel update(UserContext ctx, Long id, MemMemberLevel req) {
+        requireConfigManage(ctx);
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         Long tenantId = ctx.getTenantId();
         MemMemberLevel row = levelMapper.selectById(id);
@@ -119,6 +121,14 @@ public class MemberLevelService {
     private void checkDiscount(BigDecimal d) {
         if (d.compareTo(BigDecimal.ZERO) < 0 || d.compareTo(BigDecimal.ONE) > 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "benefitDiscount 取值范围 0~1");
+        }
+    }
+
+    /** 租户级等级配置仅连锁/品牌管理员可维护，门店账号只读（DEF-006）。 */
+    private void requireConfigManage(UserContext ctx) {
+        String ds = ctx == null ? null : ctx.getDataScope();
+        if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "门店账号不可修改租户级会员等级");
         }
     }
 }

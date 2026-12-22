@@ -89,6 +89,7 @@ public class GroupBuyService {
             throw new BizException(ErrorCode.BAD_REQUEST, "activityId 必填");
         }
         Long tenantId = ctx.getTenantId();
+        support.assertMemberAccess(ctx, req.getMemberId());
         long memberId = resolveMember(ctx, req.getMemberId());
         int qty = req.getQty() == null ? 1 : req.getQty();
         if (qty <= 0 || qty > 999) throw new BizException(ErrorCode.BAD_REQUEST, "qty(1~999) 非法");
@@ -108,7 +109,8 @@ public class GroupBuyService {
 
         Pick pick = pickItem(snap, req.getProductId());
         if (pick == null) throw new BizException(ErrorCode.BAD_REQUEST, "拼团活动未配置商品或商品不在活动范围");
-        long storeId = resolveStoreId(snap, req.getStoreId());
+        long storeId = resolveStoreId(ctx, snap, req.getStoreId());
+        assertScopedStore(ctx, snap, storeId);
         if (storeId > 0) orgLookup.requireStore(tenantId, storeId);
         BigDecimal price = TradeSupport.scale2(pick.activityPrice);
         ProdInfo info = prodInfo(tenantId, storeId, pick.productId, qty);
@@ -180,6 +182,7 @@ public class GroupBuyService {
     public TradeDtos.GroupBuyGroupVO joinGroup(UserContext ctx, Long id, TradeDtos.GroupBuyJoinReq req) {
         if (id == null) throw new BizException(ErrorCode.BAD_REQUEST, "团 id 必填");
         Long tenantId = ctx.getTenantId();
+        support.assertMemberAccess(ctx, req == null ? null : req.getMemberId());
         long memberId = resolveMember(ctx, req == null ? null : req.getMemberId());
         int qty = req == null || req.getQty() == null ? 1 : req.getQty();
         if (qty <= 0 || qty > 999) throw new BizException(ErrorCode.BAD_REQUEST, "qty(1~999) 非法");
@@ -204,7 +207,7 @@ public class GroupBuyService {
         Integer joined = groupMemberMapper.selectCount(new LambdaQueryWrapper<TradeGroupBuyMember>()
                 .eq(TradeGroupBuyMember::getGroupId, id).eq(TradeGroupBuyMember::getMemberId, memberId));
         if (joined != null && joined > 0) {
-            throw new BizException(ErrorCode.STATE_CHANGED, "您已参加该团");
+            throw new BizException(ErrorCode.BAD_REQUEST, "您已参加该团");
         }
 
         MarketingApiDtos.ActivitySnapshot snap = snapshot(tenantId, group.getActivityId());
@@ -221,7 +224,8 @@ public class GroupBuyService {
 
         Pick pick = pickItem(snap, req == null ? null : req.getProductId());
         if (pick == null) throw new BizException(ErrorCode.BAD_REQUEST, "拼团活动未配置商品或商品不在活动范围");
-        long storeId = resolveStoreId(snap, req == null ? null : req.getStoreId());
+        long storeId = resolveStoreId(ctx, snap, req == null ? null : req.getStoreId());
+        assertScopedStore(ctx, snap, storeId);
         if (storeId > 0) orgLookup.requireStore(tenantId, storeId);
         BigDecimal price = TradeSupport.scale2(pick.activityPrice);
         ProdInfo info = prodInfo(tenantId, storeId, pick.productId, qty);
@@ -261,7 +265,7 @@ public class GroupBuyService {
             try {
                 txService.joinGroup(group, order, item, promo, member);
             } catch (DuplicateKeyException dup) {
-                throw new BizException(ErrorCode.STATE_CHANGED, "您已参加该团");
+                throw new BizException(ErrorCode.BAD_REQUEST, "您已参加该团");
             }
             TradeDtos.GroupBuyGroupVO vo = toGroupVO(groupMapper.selectById(id), snap, true);
             vo.setOrderNo(orderNo);
@@ -290,6 +294,14 @@ public class GroupBuyService {
             snap = marketingFeignClient.activitySnapshot(group.getActivityId(), group.getTenantId());
         } catch (Exception e) {
             log.warn("查询拼团活动快照失败 activityId={} err={}", group.getActivityId(), e.getMessage());
+        }
+        if (snap != null) {
+            if ("STORE".equals(snap.getScopeType())) {
+                if (snap.getScopeId() == null) throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+                support.assertStoreAccess(ctx, snap.getScopeId());
+            } else if ("BRAND".equals(snap.getScopeType())) {
+                support.assertBrandAccess(ctx, snap.getScopeId());
+            }
         }
         return toGroupVO(group, snap, true);
     }
@@ -403,9 +415,23 @@ public class GroupBuyService {
         return p;
     }
 
-    private long resolveStoreId(MarketingApiDtos.ActivitySnapshot snap, Long reqStoreId) {
-        if (reqStoreId != null) return reqStoreId;
+    /** 交易写路径门店范围：非 ALL 账号必须有可访问门店；活动适用门店必须覆盖下单门店；越权 40301。 */
+    private void assertScopedStore(UserContext ctx, MarketingApiDtos.ActivitySnapshot snap, long storeId) {
+        if (storeId > 0) {
+            support.assertStoreAccess(ctx, storeId);
+        } else if (!"ALL".equals(ctx.getDataScope())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        support.assertActivityCoversStore(snap, storeId);
+    }
+
+    private long resolveStoreId(UserContext ctx, MarketingApiDtos.ActivitySnapshot snap, Long reqStoreId) {
+        if (reqStoreId != null && reqStoreId > 0) return reqStoreId;
         if ("STORE".equals(snap.getScopeType()) && snap.getScopeId() != null) return snap.getScopeId();
+        String ds = ctx.getDataScope();
+        if (("STORE".equals(ds) || "CUSTOM".equals(ds)) && ctx.getStoreIds() != null && !ctx.getStoreIds().isEmpty()) {
+            return ctx.getStoreIds().get(0);
+        }
         return 0L;
     }
 

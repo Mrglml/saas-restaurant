@@ -424,14 +424,14 @@ class GroupBuyServiceTest {
     // ===================== 参团 =====================
 
     @Test
-    @DisplayName("参团：名额条件更新，第 3 人加入时团置 SUCCESS；重复参团 40904；满员后再参团 40910")
+    @DisplayName("参团：名额条件更新，第 3 人加入时团置 SUCCESS；重复参团 40001；满员后再参团 40910")
     void joinGroupUntilFull() {
         TradeDtos.GroupBuyGroupVO created = groupBuyService.createGroup(ctx(7L), createReq(null, 1));
         Long groupId = created.getId();
 
-        // 已参加者再参团 → 40904
+        // 已参加者再参团 → 40001（对齐 docs/15 §2.8）
         BizException dup = catchThrowableOfType(() -> groupBuyService.joinGroup(ctx(7L), groupId, joinReq(7L, 1)), BizException.class);
-        assertThat(dup.getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        assertThat(dup.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(dup.getMessage()).contains("已参加");
 
         TradeDtos.GroupBuyGroupVO second = groupBuyService.joinGroup(ctx(8L), groupId, joinReq(8L, 2));

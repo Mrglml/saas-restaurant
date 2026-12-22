@@ -36,16 +36,20 @@ public class CartService {
 
     private final TradeCartItemMapper cartMapper;
     private final ProductFeignClient productFeignClient;
+    private final TradeSupport support;
 
-    public CartService(TradeCartItemMapper cartMapper, ProductFeignClient productFeignClient) {
+    public CartService(TradeCartItemMapper cartMapper, ProductFeignClient productFeignClient, TradeSupport support) {
         this.cartMapper = cartMapper;
         this.productFeignClient = productFeignClient;
+        this.support = support;
     }
 
     /** 购物车列表（含实时价格/名称/可售状态/小计）。 */
     public TradeDtos.CartVO list(UserContext ctx, Long storeId, Long memberId) {
-        long mid = resolveMember(ctx, memberId);
         if (storeId == null) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
+        support.assertStoreAccess(ctx, storeId);
+        support.assertMemberAccess(ctx, memberId);
+        long mid = resolveMember(ctx, memberId);
         List<TradeCartItem> rows = cartMapper.selectList(new LambdaQueryWrapper<TradeCartItem>()
                 .eq(TradeCartItem::getTenantId, ctx.getTenantId())
                 .eq(TradeCartItem::getStoreId, storeId)
@@ -59,6 +63,8 @@ public class CartService {
         if (req == null || req.getStoreId() == null || req.getProductId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "storeId/productId 必填");
         }
+        support.assertStoreAccess(ctx, req.getStoreId());
+        support.assertMemberAccess(ctx, req.getMemberId());
         long qty = req.getQty() == null ? 1 : req.getQty();
         if (qty < 1 || qty > MAX_QTY) throw new BizException(ErrorCode.BAD_REQUEST, "qty 范围 1~99");
         long mid = resolveMember(ctx, req.getMemberId());
@@ -87,6 +93,7 @@ public class CartService {
     /** 修改数量：qty<=0 视为删除。 */
     public TradeDtos.CartVO updateQty(UserContext ctx, Long id, TradeDtos.CartQtyReq req) {
         TradeCartItem item = requireOwn(ctx, id);
+        support.assertStoreAccess(ctx, item.getStoreId());
         int qty = req == null || req.getQty() == null ? 0 : req.getQty();
         if (qty <= 0) {
             cartMapper.deleteById(item.getId());
@@ -100,13 +107,16 @@ public class CartService {
 
     public TradeDtos.CartVO remove(UserContext ctx, Long id) {
         TradeCartItem item = requireOwn(ctx, id);
+        support.assertStoreAccess(ctx, item.getStoreId());
         cartMapper.deleteById(item.getId());
         return list(ctx, item.getStoreId(), item.getMemberId());
     }
 
     public TradeDtos.CartVO clear(UserContext ctx, Long storeId, Long memberId) {
-        long mid = resolveMember(ctx, memberId);
         if (storeId == null) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
+        support.assertStoreAccess(ctx, storeId);
+        support.assertMemberAccess(ctx, memberId);
+        long mid = resolveMember(ctx, memberId);
         cartMapper.delete(new LambdaQueryWrapper<TradeCartItem>()
                 .eq(TradeCartItem::getTenantId, ctx.getTenantId())
                 .eq(TradeCartItem::getStoreId, storeId)

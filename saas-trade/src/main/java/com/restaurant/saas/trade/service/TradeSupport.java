@@ -8,6 +8,7 @@ import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.member.MemberApiDtos;
 import com.restaurant.saas.api.member.MemberFeignClient;
+import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.api.pay.PayFeignClient;
 import com.restaurant.saas.api.product.ProductApiDtos;
@@ -55,13 +56,15 @@ public class TradeSupport {
     private final MemberFeignClient memberFeignClient;
     private final MarketingFeignClient marketingFeignClient;
     private final PayFeignClient payFeignClient;
+    private final OrgLookupService orgLookup;
 
     @Value("${saas.trade.order-expire-minutes:15}")
     private int expireMinutes;
 
     public TradeSupport(TradeOrderMapper orderMapper, TradeOrderItemMapper itemMapper, TradeOrderPromoMapper promoMapper,
                         ProductFeignClient productFeignClient, MemberFeignClient memberFeignClient,
-                        MarketingFeignClient marketingFeignClient, PayFeignClient payFeignClient) {
+                        MarketingFeignClient marketingFeignClient, PayFeignClient payFeignClient,
+                        OrgLookupService orgLookup) {
         this.orderMapper = orderMapper;
         this.itemMapper = itemMapper;
         this.promoMapper = promoMapper;
@@ -69,6 +72,7 @@ public class TradeSupport {
         this.memberFeignClient = memberFeignClient;
         this.marketingFeignClient = marketingFeignClient;
         this.payFeignClient = payFeignClient;
+        this.orgLookup = orgLookup;
     }
 
     public int expireMinutes() {
@@ -165,7 +169,7 @@ public class TradeSupport {
                 .eq(TradeOrderPromo::getOrderId, orderId).orderByAsc(TradeOrderPromo::getId));
     }
 
-    /** 订单数据范围：ALL 不限；BRAND 按 brand_id；STORE 按 store_id 集合；其余按会员本人（userId == memberId）。 */
+    /** 订单数据范围：ALL 不限；BRAND 按 brand_id；STORE/CUSTOM 按 store_id 集合；其余按会员本人（userId == memberId）。 */
     public void checkAccess(UserContext ctx, TradeOrder o) {
         String scope = ctx.getDataScope();
         if ("ALL".equals(scope)) return;
@@ -173,7 +177,7 @@ public class TradeSupport {
             if (ctx.getBrandId() != null && ctx.getBrandId().equals(o.getBrandId())) return;
             throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
         }
-        if ("STORE".equals(scope)) {
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
             if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(o.getStoreId())) return;
             throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
         }
@@ -182,6 +186,89 @@ public class TradeSupport {
             return;
         }
         throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+    }
+
+    // ===================== 写路径数据范围（DEF-003） =====================
+
+    /** 门店写/试算范围：ALL 放行；STORE/CUSTOM 要求 storeId ∈ storeIds；BRAND 要求门店属本品牌。越权 40301。 */
+    public void assertStoreAccess(UserContext ctx, Long storeId) {
+        if (storeId == null || storeId <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
+        }
+        String scope = ctx == null ? null : ctx.getDataScope();
+        if ("ALL".equals(scope)) return;
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(storeId)) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        if ("BRAND".equals(scope)) {
+            OrgStoreDTO store = orgLookup.requireStore(ctx.getTenantId(), storeId);
+            if (ctx.getBrandId() != null && ctx.getBrandId().equals(store.getBrandId())) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+    }
+
+    /** 显式携带的 memberId 需在当前账号会员数据范围内（ALL 不限；BRAND 按品牌；STORE/CUSTOM 按注册门店）；缺省(<=0) 不做校验。 */
+    public void assertMemberAccess(UserContext ctx, Long memberId) {
+        if (memberId == null || memberId <= 0 || ctx == null) return;
+        String scope = ctx.getDataScope();
+        if (scope == null || "ALL".equals(scope)) return;
+        if ("BRAND".equals(scope)) {
+            if (ctx.getBrandId() == null) throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+            List<Long> allowed;
+            try {
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, 5000);
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+            if (allowed != null && allowed.contains(memberId)) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        }
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) {
+                throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+            }
+            List<Long> allowed;
+            try {
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), 5000);
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+            if (allowed != null && allowed.contains(memberId)) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+    }
+
+    /** 品牌范围校验（读取品牌维度资源如拼团快照时使用）。 */
+    public void assertBrandAccess(UserContext ctx, Long brandId) {
+        String scope = ctx == null ? null : ctx.getDataScope();
+        if ("ALL".equals(scope)) return;
+        if ("BRAND".equals(scope)) {
+            if (brandId != null && ctx.getBrandId() != null && ctx.getBrandId().equals(brandId)) return;
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+    }
+
+    /**
+     * 秒杀/拼团活动的适用门店范围必须覆盖下单门店：
+     * TENANT/空 → 任意可访问门店；STORE → scopeId == storeId；BRAND → 门店 brandId == scopeId。
+     */
+    public void assertActivityCoversStore(MarketingApiDtos.ActivitySnapshot snap, Long storeId) {
+        if (snap == null) return;
+        String st = snap.getScopeType();
+        if (!StringUtils.hasText(st) || "TENANT".equals(st)) return;
+        if ("STORE".equals(st)) {
+            if (storeId != null && storeId > 0 && storeId.equals(snap.getScopeId())) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "活动不适用于该门店");
+        }
+        if ("BRAND".equals(st)) {
+            if (storeId == null || storeId <= 0) throw new BizException(ErrorCode.FORBIDDEN, "活动仅限指定品牌门店");
+            OrgStoreDTO store = orgLookup.requireStore(snap.getTenantId(), storeId);
+            if (snap.getScopeId() != null && snap.getScopeId().equals(store.getBrandId())) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "活动不适用于该门店");
+        }
     }
 
     // ===================== 支付单 =====================

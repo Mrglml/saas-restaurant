@@ -136,6 +136,10 @@ public class InternalDtos {
     public static class SegmentCreateReq {
         private Long tenantId;
         private Long operatorId;
+        /** 操作人数据范围（ALL/BRAND/STORE/CUSTOM，缺省 ALL） */
+        private String dataScope;
+        private Long brandId;
+        private java.util.List<Long> storeIds;
         private String name;
         private com.fasterxml.jackson.databind.JsonNode ruleJson;
         private Boolean refresh;

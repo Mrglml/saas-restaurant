@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -204,6 +205,7 @@ class AiMarketingAgentTest {
         MemberApiDtos.SegmentCreateReq sreq = cap.getValue();
         assertThat(sreq.getTenantId()).isEqualTo(1L);
         assertThat(sreq.getOperatorId()).isEqualTo(9001L);
+        assertThat(sreq.getDataScope()).isEqualTo("ALL");
         assertThat(sreq.getName()).isEqualTo("AI·全部会员");
         assertThat(sreq.getRuleJson().path("and").get(0).path("field").asText()).isEqualTo("level");
         assertThat(sreq.getRuleJson().path("and").get(0).path("op").asText()).isEqualTo(">=");
@@ -393,5 +395,34 @@ class AiMarketingAgentTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    @DisplayName("DEF-004：门店账号运行发券 Agent 透传 dataScope=STORE，建分群被拒后停止，不创建券模板/活动")
+    void storeManagerAgentCannotCreateTenantSegment() {
+        UserContext store = new UserContext();
+        store.setTenantId(1L);
+        store.setUserId(3L);
+        store.setDataScope("STORE");
+        store.setStoreIds(new ArrayList<>(Arrays.asList(101L)));
+        doThrow(new BizException(ErrorCode.FORBIDDEN, "门店店长不可管理租户级分群"))
+                .when(memberFeignClient).createSegment(any(MemberApiDtos.SegmentCreateReq.class));
+        Integer beforeCoupon = jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON'", Integer.class);
+        Integer beforeDirected = jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON_DIRECTED'", Integer.class);
+
+        AiDtos.AgentRunReq req = new AiDtos.AgentRunReq();
+        req.setGoal("给全部会员发一张满50减10的券并执行");
+        AiDtos.AgentRunVO vo = agentService.run(store, req);
+
+        assertThat(vo.isSuccess()).isFalse();
+        assertThat(toolsOf(vo)).containsExactly("validate_activity_rule", "create_segment");
+        assertThat(vo.getActivityIds()).isEmpty();
+        assertThat(vo.getReply()).contains("创建分群失败").contains("门店店长不可管理租户级分群");
+        ArgumentCaptor<MemberApiDtos.SegmentCreateReq> cap = ArgumentCaptor.forClass(MemberApiDtos.SegmentCreateReq.class);
+        verify(memberFeignClient, times(1)).createSegment(cap.capture());
+        assertThat(cap.getValue().getDataScope()).isEqualTo("STORE");
+        assertThat(cap.getValue().getStoreIds()).containsExactly(101L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON'", Integer.class)).isEqualTo(beforeCoupon);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON_DIRECTED'", Integer.class)).isEqualTo(beforeDirected);
     }
 }

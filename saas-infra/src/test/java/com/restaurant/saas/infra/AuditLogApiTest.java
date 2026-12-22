@@ -229,4 +229,22 @@ class AuditLogApiTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
     }
+
+    @Test
+    @DisplayName("DEF-007：审计日志查询按权限点拦截——无 infra 权限 40301，带 * 200")
+    void auditQueriesRequirePermission() throws Exception {
+        String limited = "member:member:list";
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001")
+                        .header("X-Permissions", limited))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(get("/api/infra/oper-logs").header(TENANT, "1").header(USER, "1001")
+                        .header("X-Permissions", limited))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001")
+                        .header("X-Permissions", "*"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+    }
 }

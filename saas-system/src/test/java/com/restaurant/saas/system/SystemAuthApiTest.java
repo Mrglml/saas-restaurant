@@ -342,4 +342,27 @@ class SystemAuthApiTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(40301));
     }
+
+    @Test
+    @DisplayName("DEF-007：系统管理接口按权限点拦截——无 system 权限 40301，带 * 200")
+    void systemEndpointsRequireSystemPermission() throws Exception {
+        String limited = "marketing:activity:write,member:member:list";
+        mockMvc.perform(get("/api/system/users").header("X-User-Id", "3").header("X-Tenant-Id", "1")
+                        .header("X-Permissions", limited))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(get("/api/system/roles").header("X-User-Id", "3").header("X-Tenant-Id", "1")
+                        .header("X-Permissions", limited))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(get("/api/system/menus").header("X-User-Id", "3").header("X-Tenant-Id", "1")
+                        .header("X-Permissions", limited))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        mockMvc.perform(get("/api/system/users").header("X-User-Id", "1").header("X-Tenant-Id", "1")
+                        .header("X-Permissions", "*"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+    }
 }

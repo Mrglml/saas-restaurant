@@ -3,7 +3,7 @@
 餐饮 SaaS 后端 + 商家运营后台的求职作品项目：**Spring Cloud 微服务**，JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0。
 需求与设计文档在 `docs/`（`00` 功能蓝图、`01~12` v2.0/v2.1、`13~18` 第 3 轮视觉/交付层、`19` 全链路测试报告、`20`/`21` 缺陷单 DEF-001/DEF-002、`v1/` 单体版归档），AI 协作上下文见 `AGENT_CONTEXT.md` 与 `AGENTS.md`；后续接手先读 `docs/18-迭代维护协议.md`。
 
-## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（372 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
+## 进度：M0 + M1 + M2 已完成，商家后台前端（`frontend/admin`，26 页）、`deploy/`（Compose + K8s 清单）、AI 助手（智能客服·推荐点餐 / 客服 Agent 只读工具 + 营销活动智能创建 / 营销 Agent 多步执行，执行记录落库 `ai_agent_run`）、自动化测试（387 例）、云上 MySQL 8 实测部署（2026-12-21）与 CI 已落地
 
 后端已落地 **13 个 Maven 模块**（父 POM + 3 基础库 + 10 服务），前端 `frontend/admin` 已可构建运行；全部可编译、可启动、H2 + Flyway 自动建表与种子数据：
 
@@ -37,8 +37,9 @@
 
 > **接口级 RBAC 注解鉴权（2026-12-21 21:15）**：`saas-framework` 新增 `@RequiresPermission` + `PermissionInterceptor`（精确 / `前缀:*` / `*`、OR/AND、OPTIONS 放行；未登录 401/40101、无权限 403/40301），对 31 个对外 Controller **139 个接口**生成权限校验；登录聚合 `sys_user_role→sys_role_menu→sys_menu.permission` 写入 JWT `permissions`（CHAIN_ADMIN=`*`），网关注入并剥离外部伪造 `X-Permissions`；`saas-system` `V3__rbac_permissions.sql` 扩展 51 个权限点并授权 BRAND_ADMIN/STORE_MANAGER（BRAND 无 `system:*`/`infra:*`/`org:brand:write`；STORE 本店业务读写 + 会员/标签/分群只读 + 规则覆盖）。全量 `mvn test` **372/372**（+`PermissionTest` 6、`AuthGlobalFilterTest` 3、`MemberRbacApiTest` 3、`MarketingRbacApiTest` 3），前端构建通过；阿里云 10 服务重建、Flyway V3 执行（sys_menu 67 / role_menu 1:16、2:59、3:48）、公网 RBAC 实测 **24/24**（权限聚合、角色边界 40301、伪造头无效、未登录 401）。记录见 `docs/16` B34/R9。
 > **AI 客服推荐转下单（2026-12-21 21:40）**：`/ai/order` 智能问答与 Agent 推荐/试算清单合计下方新增「加入购物车」「去购物车下单」+ 门店/会员提示；点击按 `recommendations` 逐项 `POST /api/trade/cart/items`（未填会员默认 `#1001`），加购后按钮置「已加入购物车」；「去购物车下单」未加购会先加购再跳 `/trade/cart?storeId=&memberId=&auto=1`，购物车页自动加载并完成算价（应付金额直接可见，核对后点「提交订单」）。公网 Playwright 实测 **16/16**（Agent 试算 2 项→加购 3 件→购物车 2 行自动试算应付 ¥57.00→清空恢复演示态；问答模式同样生效；零 JS 错误/失败请求）；记录见 `docs/16` B35、页面规格见 `docs/14`。
+> **全功能实测缺陷清单修复（2026-12-22，`docs/22`）**：DEF-003~DEF-011 全部修复——交易写路径（试算/下单/购物车/秒杀/拼团/团详情）按门店+会员+活动适用门店收敛（跨店 40301，`TradeSupport.assertStoreAccess/assertMemberAccess/assertActivityCoversStore`）；营销 Agent 建群透传操作人范围（门店/自定义 40301）；精准营销执行按操作员范围过滤分群成员（跨店 SKIPPED 超出数据范围）；会员建卡/开卡/入会/签到范围校验 + 标签/等级写守卫；券 `USABLE` 映射为 UNUSED+有效期内并修正 `usable` 计数；精准营销批次号毫秒+随机后缀、已执行成员幂等跳过、唯一键冲突安全处理；强制下发累计品牌层删除数；拼团重复参团 40001。全量 `mvn clean test` **387/387**（+15 例）；云端 10 服务重建健康 10/10；公网实测交易/会员/系统日志越权全部 40301、券可用数正确。
 
-### 文档包（`docs/`，00~21 共 22 篇 + `v1/` 归档）
+### 文档包（`docs/`，00~22 共 23 篇 + `v1/` 归档）
 
 | 编号 | 文档 | 内容 |
 |---|---|---|
@@ -53,6 +54,7 @@
 | 19 | 全链路测试报告（2026-12-21 实测） | 独立复测证据：自动化 337/337（含 `saas-infra` 7 例）、前端构建、端到端冒烟 22/22、越权与并发专项、遗留风险与准入建议 |
 | 20 | 缺陷单 DEF-001（数据范围未收敛，2026-12-21） | P0 越权缺陷复现证据、根因定位、修复方案、TC-DS-001~011 回归与 §7 修复记录/357 例全量回归/公网实测 |
 | 21 | 缺陷单 DEF-002（门店账号创建活动失败，2026-12-21） | P1 门店/品牌账号前端默认 TENANT & AI 硬编码 TENANT 的范围默认修复、复测与 §7 全量回归上线记录 |
+| 22 | 需要修复的问题清单（2026-12-21 全功能实测） | DEF-003~011 逐项根因/修复建议/回归清单 + 2026-12-22 修复记录（387 例 + 公网实测） |
 
 ## 构建与运行
 

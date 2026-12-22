@@ -83,6 +83,9 @@ public class OrderService {
     // ===================== 试算 / 下单 =====================
 
     public TradeDtos.CalculateVO calculate(UserContext ctx, TradeDtos.CalculateReq req) {
+        if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        support.assertStoreAccess(ctx, req.getStoreId());
+        support.assertMemberAccess(ctx, req.getMemberId());
         return calcService.calc(ctx.getTenantId(), req, null).getVo();
     }
 
@@ -94,6 +97,8 @@ public class OrderService {
         String token = idempotencyKey.trim();
         if (token.length() > 64) throw new BizException(ErrorCode.BAD_REQUEST, "Idempotency-Key 长度不能超过 64");
         if (req.getStoreId() == null) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
+        support.assertStoreAccess(ctx, req.getStoreId());
+        support.assertMemberAccess(ctx, req.getMemberId());
         TradeCalcService.validateItems(req.getItems());
         long memberId = req.getMemberId() == null ? 0L : req.getMemberId();
         if (memberId < 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");

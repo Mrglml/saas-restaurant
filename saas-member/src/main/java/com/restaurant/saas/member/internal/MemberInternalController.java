@@ -155,17 +155,24 @@ public class MemberInternalController {
         if (req == null || req.getTenantId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 必填");
         }
+        String ds = req.getDataScope() == null || req.getDataScope().trim().isEmpty()
+                ? "ALL" : req.getDataScope().trim().toUpperCase();
         UserContext ctx = new UserContext();
         ctx.setTenantId(req.getTenantId());
         ctx.setUserId(req.getOperatorId() == null ? 0L : req.getOperatorId());
-        ctx.setDataScope("ALL");
+        ctx.setDataScope(ds);
+        ctx.setBrandId(req.getBrandId());
+        ctx.setStoreIds(req.getStoreIds());
         SegmentDtos.SegmentReq sr = new SegmentDtos.SegmentReq();
         sr.setName(req.getName());
         sr.setRuleJson(req.getRuleJson());
         sr.setStatus(1);
+        // 复用 SegmentService.requireSegmentManage：STORE/CUSTOM 创建租户级分群被拒 40301（DEF-004）
         MemSegment seg = segmentService.create(ctx, sr);
         int count = 0;
         if (!Boolean.FALSE.equals(req.getRefresh())) {
+            // 分群规则为租户级定义；BRAND 账号允许触发快照刷新（快照仍为租户级），精准营销执行侧按操作人范围过滤成员
+            if ("BRAND".equals(ds)) ctx.setDataScope("ALL");
             count = segmentService.refresh(ctx, seg.getId());
         }
         InternalDtos.SegmentCreateVO vo = new InternalDtos.SegmentCreateVO();

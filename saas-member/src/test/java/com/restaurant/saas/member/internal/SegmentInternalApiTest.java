@@ -79,6 +79,28 @@ class SegmentInternalApiTest {
     }
 
     @Test
+    @DisplayName("DEF-004：内部建分群透传操作人范围——STORE 创建租户级分群 40301 不落库；BRAND 允许并刷新快照")
+    void createSegmentRespectsOperatorScope() throws Exception {
+        mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tenantId\":1,\"operatorId\":3,\"dataScope\":\"STORE\",\"storeIds\":[101],"
+                                + "\"name\":\"门店越权分群\",\"ruleJson\":{\"and\":[{\"field\":\"level\",\"op\":\">=\",\"value\":1}]}}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mem_segment WHERE name = '门店越权分群'", Integer.class)).isZero();
+
+        mockMvc.perform(post("/internal/member/segments")
+                        .header("X-Internal-Token", INTERNAL_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tenantId\":1,\"operatorId\":2,\"dataScope\":\"BRAND\",\"brandId\":1,"
+                                + "\"name\":\"品牌Agent分群\",\"ruleJson\":{\"and\":[{\"field\":\"level\",\"op\":\">=\",\"value\":1}]}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.segmentId").isNumber())
+                .andExpect(jsonPath("$.count").value(2));
+    }
+
+    @Test
     @DisplayName("参数与规则校验：缺 tenantId / 空名称 / 非法规则字段 / 空规则 40001；刷新不存在分群 40401")
     void validationErrors() throws Exception {
         mockMvc.perform(post("/internal/member/segments")

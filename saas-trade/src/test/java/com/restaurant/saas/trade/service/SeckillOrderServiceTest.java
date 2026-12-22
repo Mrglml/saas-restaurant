@@ -80,6 +80,7 @@ class SeckillOrderServiceTest {
         jdbc.update("DELETE FROM trade_order");
 
         when(marketingFeignClient.reserveSeckill(any())).thenReturn(seckillResp(5));
+        when(marketingFeignClient.activitySnapshot(any(), any())).thenReturn(activitySnap("TENANT", null));
         when(productFeignClient.priceBatch(any())).thenAnswer(inv -> {
             ProductApiDtos.PriceBatchReq preq = inv.getArgument(0);
             List<ProductApiDtos.PriceItem> out = new ArrayList<>();
@@ -101,6 +102,29 @@ class SeckillOrderServiceTest {
     }
 
     // ===================== 工具 =====================
+
+    private static MarketingApiDtos.ActivitySnapshot activitySnap(String scopeType, Long scopeId) {
+        MarketingApiDtos.ActivitySnapshot snap = new MarketingApiDtos.ActivitySnapshot();
+        snap.setId(ACTIVITY);
+        snap.setTenantId(TENANT);
+        snap.setName("限时秒杀");
+        snap.setActivityType("SECKILL");
+        snap.setScopeType(scopeType);
+        snap.setScopeId(scopeId);
+        snap.setStatus("ENABLED");
+        snap.setStartTime(LocalDateTime.now().minusDays(1));
+        snap.setEndTime(LocalDateTime.now().plusDays(1));
+        return snap;
+    }
+
+    private static UserContext storeCtx(Long userId, Long... storeIds) {
+        UserContext c = new UserContext();
+        c.setTenantId(TENANT);
+        c.setUserId(userId);
+        c.setDataScope("STORE");
+        c.setStoreIds(new ArrayList<>(java.util.Arrays.asList(storeIds)));
+        return c;
+    }
 
     private static MarketingApiDtos.SeckillResp seckillResp(Integer stockLeft) {
         MarketingApiDtos.SeckillResp r = new MarketingApiDtos.SeckillResp();

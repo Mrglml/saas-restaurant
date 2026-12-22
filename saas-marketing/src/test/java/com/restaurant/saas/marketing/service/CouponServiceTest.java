@@ -53,6 +53,8 @@ class CouponServiceTest {
     @Autowired
     private CouponService couponService;
     @Autowired
+    private com.restaurant.saas.marketing.internal.MarketingInternalController internalController;
+    @Autowired
     private ActivityService activityService;
     @Autowired
     private MarketingCache cache;
@@ -779,6 +781,30 @@ class CouponServiceTest {
         // 分页参数纠正：pageNum<1、size 超上限
         PageResult<MktCouponInstance> firstPage = couponService.pageInstances(ctx(TENANT), 0, 2, null, null, null);
         assertThat(firstPage.getList()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("DEF-008：status=USABLE 语义为 UNUSED 且在有效期内；内部查券 usable 计数同口径")
+    void usableStatusSemantics() {
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        insertInstance(TENANT, 100L, "CP-U1", 2001L, "UNUSED", now.minusHours(1), now.plusDays(3), null, null, 0);
+        insertInstance(TENANT, 100L, "CP-U2", 2001L, "UNUSED", now.minusDays(5), now.minusHours(1), null, null, 0);
+        insertInstance(TENANT, 100L, "CP-U3", 2001L, "LOCKED", now.minusHours(1), now.plusDays(3), "O-1", now.plusHours(1), 0);
+        insertInstance(TENANT, 100L, "CP-U4", 2001L, "USED", now.minusDays(2), now.plusDays(3), null, null, 0);
+
+        PageResult<MktCouponInstance> usable = couponService.pageInstancesByTenant(TENANT, 1, 10, 2001L, null, "USABLE");
+        assertThat(usable.getTotal()).isEqualTo(1);
+        assertThat(usable.getList()).extracting(MktCouponInstance::getCode).containsExactly("CP-U1");
+
+        MarketingApiDtos.MemberCouponsResp r = internalController.memberCoupons(2001L, TENANT, "USABLE", 10);
+        assertThat(r.getTotal()).isEqualTo(1);
+        assertThat(r.getUsable()).isEqualTo(1);
+        assertThat(r.getCoupons()).hasSize(1);
+        assertThat(r.getCoupons().get(0).getStatus()).isEqualTo("UNUSED");
+
+        MarketingApiDtos.MemberCouponsResp all = internalController.memberCoupons(2001L, TENANT, null, 10);
+        assertThat(all.getTotal()).isEqualTo(4);
+        assertThat(all.getUsable()).isEqualTo(1);
     }
 
     @Test

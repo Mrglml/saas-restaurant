@@ -72,6 +72,8 @@ class CampaignServiceTest {
     private JdbcTemplate jdbc;
     @MockBean
     private MemberFeignClient memberFeignClient;
+    @MockBean
+    private com.restaurant.saas.api.org.OrgFeignClient orgFeignClient;
 
     @BeforeEach
     void clean() {
@@ -368,7 +370,9 @@ class CampaignServiceTest {
         List<Map<String, Object>> joins = joins(cid);
         assertThat(joins).hasSize(2);
         String batchNo = str(joins.get(0), "BIZ_NO");
-        assertThat(batchNo).startsWith("CMP" + cid + "-").hasSize(("CMP" + cid + "-").length() + 14);
+        // 批次号 CMP{id}-{yyyyMMddHHmmssSSS}-{4位随机}，同秒重复执行也不冲突（DEF-009）
+        assertThat(batchNo).startsWith("CMP" + cid + "-").hasSize(("CMP" + cid + "-").length() + 22)
+                .matches("CMP" + cid + "-\\d{17}-[0-9a-f]{4}");
         assertThat(str(joins.get(1), "BIZ_NO")).isEqualTo(batchNo);
         for (Map<String, Object> j : joins) {
             assertThat(str(j, "STATUS")).isEqualTo("SENT");
@@ -425,9 +429,7 @@ class CampaignServiceTest {
         assertThat(instanceCount()).isEqualTo(2);
         assertThat(quotaUsed(tplId)).isEqualTo(2);
 
-        // 再执行一次：两人都已持有 → 全部跳过，不新增券、不增配额
-        // 先把上一轮明细的 biz_no 改掉，避免同一秒内同批次号触发唯一键冲突（与本用例断言口径无关）
-        jdbc.update("UPDATE mkt_activity_join SET biz_no = CONCAT(biz_no, '-OLD') WHERE activity_id = ?", cid);
+        // 再执行一次（可能同一秒内）：批次号唯一 + 幂等跳过，不新增券、不增配额（DEF-009）
         CampaignDtos.ExecuteVO second = campaignService.execute(ctx(TENANT), cid);
         assertThat(second.getTotal()).isEqualTo(2);
         assertThat(second.getSent()).isZero();
@@ -704,5 +706,88 @@ class CampaignServiceTest {
         assertThat(e1.getMessage()).contains("不是精准营销活动");
         BizException e2 = catchThrowableOfType(() -> campaignService.members(ctx(2L), cid, 1, 10, null), BizException.class);
         assertThat(e2.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    @Test
+    @DisplayName("DEF-009：同一秒连续执行 skipGranted=false 的活动，第二次幂等跳过记 SKIPPED，无 DuplicateKeyException/失败")
+    void repeatExecuteSameSecondIsIdempotentSkip() {
+        Long tplId = enabledTemplate(5, 10);
+        Long cid = createEnabledCampaign("同秒重复执行", rule(11L, tplId, 1, false));
+        mockSegment(11L, 501L, 502L);
+
+        CampaignDtos.ExecuteVO first = campaignService.execute(ctx(TENANT), cid);
+        assertThat(first.getSent()).isEqualTo(2);
+        assertThat(first.getFailed()).isZero();
+
+        CampaignDtos.ExecuteVO second = campaignService.execute(ctx(TENANT), cid);
+        assertThat(second.getTotal()).isEqualTo(2);
+        assertThat(second.getSent()).isZero();
+        assertThat(second.getSkipped()).isEqualTo(2);
+        assertThat(second.getFailed()).isZero();
+
+        assertThat(instanceCount()).isEqualTo(2);
+        assertThat(joins(cid)).hasSize(4);
+        List<Map<String, Object>> skipped = jdbc.queryForList(
+                "SELECT * FROM mkt_activity_join WHERE activity_id = ? AND status = 'SKIPPED'", cid);
+        assertThat(skipped).hasSize(2);
+        assertThat(str(skipped.get(0), "REASON")).contains("已执行过该成员");
+    }
+
+    @Test
+    @DisplayName("DEF-005：门店账号执行精准营销仅向本店会员发券，分群内跨店会员记 SKIPPED 超出数据范围且不产生券实例")
+    void storeExecuteSkipsOutOfScopeMembers() {
+        UserContext store = new UserContext();
+        store.setTenantId(TENANT);
+        store.setUserId(9002L);
+        store.setDataScope("STORE");
+        store.setStoreIds(new ArrayList<>(Arrays.asList(101L)));
+
+        com.restaurant.saas.api.org.OrgStoreDTO storeDto = new com.restaurant.saas.api.org.OrgStoreDTO();
+        storeDto.setId(101L);
+        storeDto.setTenantId(TENANT);
+        storeDto.setBrandId(1L);
+        when(orgFeignClient.getStore(101L)).thenReturn(storeDto);
+
+        // 门店 101 建券模板与活动（STORE/101 范围）
+        CouponDtos.CouponTemplateReq tr = new CouponDtos.CouponTemplateReq();
+        tr.setName("门店满50减10券");
+        tr.setScopeType("STORE");
+        tr.setScopeId(101L);
+        tr.setRuleJson(json(couponRule(5)));
+        tr.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        tr.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        tr.setQuotaTotal(10);
+        Long tplId = couponService.createTemplate(store, tr).getId();
+        couponService.updateTemplateStatus(store, tplId, "ENABLED");
+
+        ActivityDtos.ActivityReq cr = new ActivityDtos.ActivityReq();
+        cr.setName("门店定向发券");
+        cr.setScopeType("STORE");
+        cr.setScopeId(101L);
+        cr.setRuleJson(json(rule(11L, tplId, 1, true)));
+        cr.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        cr.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        Long cid = campaignService.create(store, cr).getId();
+        activityService.updateStatus(store, cid, "ENABLED");
+
+        // 分群快照含 101 店会员 501 与 102 店会员 502；操作人门店 101 范围内仅 501
+        mockSegment(11L, 501L, 502L);
+        when(memberFeignClient.memberIdsByScope(eq(TENANT), any(), any(), eq(5000)))
+                .thenReturn(new ArrayList<>(Arrays.asList(501L)));
+
+        CampaignDtos.ExecuteVO vo = campaignService.execute(store, cid);
+        assertThat(vo.getTotal()).isEqualTo(2);
+        assertThat(vo.getSent()).isEqualTo(1);
+        assertThat(vo.getSkipped()).isEqualTo(1);
+        assertThat(vo.getFailed()).isZero();
+
+        assertThat(str(joinOf(cid, 501L), "STATUS")).isEqualTo("SENT");
+        Map<String, Object> j502 = joinOf(cid, 502L);
+        assertThat(str(j502, "STATUS")).isEqualTo("SKIPPED");
+        assertThat(str(j502, "REASON")).isEqualTo("超出数据范围");
+        assertThat(num(j502, "COUPON_INSTANCE_ID")).isZero();
+        assertThat(instanceCount()).isEqualTo(1);
+        assertThat(instanceCountOf(502L)).isZero();
+        assertThat(instanceCountOf(501L)).isEqualTo(1);
     }
 }

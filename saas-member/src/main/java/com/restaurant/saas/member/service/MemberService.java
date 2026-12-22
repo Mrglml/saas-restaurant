@@ -191,21 +191,21 @@ public class MemberService {
     public MemberDtos.MemberDetailVO create(UserContext ctx, MemberDtos.CreateMemberReq req) {
         if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
         String scene = normalizeScene(req == null ? null : req.getScene());
-        return toDetail(doCreate(ctx.getTenantId(), req, false, scene));
+        return toDetail(doCreate(ctx, ctx.getTenantId(), req, false, scene));
     }
 
     /** 开卡入口（OPEN_CARD 事件）：新手机号创建会员，已存在会员幂等返回并重发同一 bizKey（营销按 bizKey/每人一次去重）。 */
     @Transactional
     public MemberDtos.MemberDetailVO openCard(UserContext ctx, MemberDtos.CreateMemberReq req) {
         if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
-        return toDetail(doCreate(ctx.getTenantId(), req, true, "OPEN_CARD"));
+        return toDetail(doCreate(ctx, ctx.getTenantId(), req, true, "OPEN_CARD"));
     }
 
     /** 入会入口（JOIN_MEMBER 事件）：新手机号创建会员，已存在会员幂等返回；可带 inviterCode 绑定邀请人并触发 INVITE_REGISTER。 */
     @Transactional
     public MemberDtos.MemberDetailVO join(UserContext ctx, MemberDtos.CreateMemberReq req) {
         if (ctx == null) throw new BizException(ErrorCode.UNAUTHORIZED);
-        return toDetail(doCreate(ctx.getTenantId(), req, true, "JOIN_MEMBER"));
+        return toDetail(doCreate(ctx, ctx.getTenantId(), req, true, "JOIN_MEMBER"));
     }
 
     // ===================== 内部接口 =====================
@@ -222,7 +222,7 @@ public class MemberService {
         createReq.setName(req.getName());
         createReq.setNickname(req.getNickname());
         createReq.setRegisterStoreId(req.getRegisterStoreId());
-        MemMember m = doCreate(req.getTenantId(), createReq, true, scene);
+        MemMember m = doCreate(null, req.getTenantId(), createReq, true, scene);
         return toBrief(m);
     }
 
@@ -492,16 +492,22 @@ public class MemberService {
 
     // ===================== 内部工具 =====================
 
-    private MemMember doCreate(Long tenantId, MemberDtos.CreateMemberReq req, boolean idempotent, String scene) {
+    private MemMember doCreate(UserContext actor, Long tenantId, MemberDtos.CreateMemberReq req,
+                               boolean idempotent, String scene) {
         if (req == null || !StringUtils.hasText(req.getPhone()) || !PHONE.matcher(req.getPhone().trim()).matches()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
         }
         String phone = req.getPhone().trim();
+        // 写路径数据范围（DEF-006）：门店/品牌账号只能在本范围门店开卡、入会、新建会员
+        Long registerStoreId = resolveRegisterStoreId(actor, tenantId, req.getRegisterStoreId());
         List<MemMember> exists = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
                 .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, phone));
         if (!exists.isEmpty()) {
-            if (!idempotent) throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
             MemMember existing = exists.get(0);
+            if (actor != null && !inDataScope(actor, existing)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+            }
+            if (!idempotent) throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
             if ("JOIN_MEMBER".equals(scene)) {
                 MemMember inviter = bindExistingInvite(tenantId, existing, req.getInviterCode());
                 if (inviter != null) publishInviteEvent(inviter, existing);
@@ -509,16 +515,13 @@ public class MemberService {
             publishMemberEvent(existing, scene);
             return existing;
         }
-        Long registerStoreId = req.getRegisterStoreId() == null ? 0L : req.getRegisterStoreId();
         Long brandId = 0L;
         if (registerStoreId > 0) {
             OrgStoreDTO store = orgLookup.findStore(registerStoreId);
-            if (store != null) {
-                if (!tenantId.equals(store.getTenantId())) {
-                    throw new BizException(ErrorCode.NOT_FOUND, "门店不存在");
-                }
-                brandId = store.getBrandId() == null ? 0L : store.getBrandId();
+            if (store == null || !tenantId.equals(store.getTenantId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "门店不存在");
             }
+            brandId = store.getBrandId() == null ? 0L : store.getBrandId();
         }
         // 入会入口可带邀请码：新会员落库前先解析邀请人（无效码 40001，不落库）
         MemMember inviter = null;
@@ -552,6 +555,31 @@ public class MemberService {
         }
         publishMemberEvent(m, scene);
         return m;
+    }
+
+    /** 解析并校验入会登记门店：ALL 不限；BRAND 限本品牌门店；STORE/CUSTOM 限本店（未传默认本店第一个门店）；越权 40301。 */
+    private Long resolveRegisterStoreId(UserContext actor, Long tenantId, Long reqStoreId) {
+        long storeId = reqStoreId == null ? 0L : reqStoreId;
+        if (actor == null) return storeId;
+        String scope = actor.getDataScope();
+        if ("ALL".equals(scope)) return storeId;
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (storeId <= 0 && actor.getStoreIds() != null && !actor.getStoreIds().isEmpty()) {
+                storeId = actor.getStoreIds().get(0);
+            }
+            if (storeId > 0 && actor.getStoreIds() != null && actor.getStoreIds().contains(storeId)) return storeId;
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        if ("BRAND".equals(scope)) {
+            if (storeId <= 0) return 0L;
+            OrgStoreDTO store = orgLookup.findStore(storeId);
+            if (store == null || !tenantId.equals(store.getTenantId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "门店不存在");
+            }
+            if (actor.getBrandId() != null && actor.getBrandId().equals(store.getBrandId())) return storeId;
+            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
     }
 
     private static String normalizeScene(String scene) {

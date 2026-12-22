@@ -135,6 +135,10 @@ public class MemberApiDtos {
     public static class SegmentCreateReq {
         private Long tenantId;
         private Long operatorId;
+        /** 操作人数据范围（ALL/BRAND/STORE/CUSTOM，缺省 ALL）：门店/自定义不可创建租户级分群 */
+        private String dataScope;
+        private Long brandId;
+        private List<Long> storeIds;
         private String name;
         private com.fasterxml.jackson.databind.JsonNode ruleJson;
         private Boolean refresh;

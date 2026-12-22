@@ -392,8 +392,8 @@ class MemberRuleServiceTest {
                 item("MEMBER.DISCOUNT", "0.85"), item("POINT.MAX_DEDUCT_RATE", "0.30")));
 
         RuleDtos.ForcePushVO vo = ruleService.forcePush(chainAdmin(), setReq("TENANT", null, item("MEMBER.DISCOUNT", "0.93")));
-        // 清理：STORE 101 覆盖 1 条；BRAND 11 的 DISCOUNT 覆盖也被删（不计入 removedOverrides）
-        assertThat(vo.getRemovedOverrides()).isEqualTo(1);
+        // 清理：STORE 101 覆盖 1 条 + BRAND 11 的 DISCOUNT 覆盖 1 条，均计入 removedOverrides（DEF-010）
+        assertThat(vo.getRemovedOverrides()).isEqualTo(2);
         assertThat(vo.getVersion()).isEqualTo(2);
 
         assertRule(effectiveService.get(TENANT, BRAND_A, STORE_A1).get("MEMBER.DISCOUNT"), "0.93", "TENANT");
@@ -408,7 +408,7 @@ class MemberRuleServiceTest {
         String action = jdbc.queryForObject("SELECT action FROM mem_member_rule_audit ORDER BY id DESC LIMIT 1", String.class);
         assertThat(action).isEqualTo("FORCE_PUSH");
         assertThat(jdbc.queryForObject("SELECT removed_store_overrides FROM mem_member_rule_audit ORDER BY id DESC LIMIT 1", Integer.class))
-                .isEqualTo(1);
+                .isEqualTo(2);
     }
 
     @Test
