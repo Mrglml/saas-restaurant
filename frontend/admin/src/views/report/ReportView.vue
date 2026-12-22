@@ -101,7 +101,7 @@
                 stroke-linejoin="round"
                 stroke-linecap="round"
               />
-              <circle v-for="b in chart.bars" :key="'c' + b.label" :cx="b.cx" :cy="b.lineY" r="3.5" fill="#fff" stroke="var(--chart-line)" stroke-width="2">
+              <circle v-for="b in chart.bars" :key="'c' + b.label" :cx="b.cx" :cy="b.lineY" r="3.5" fill="var(--app-bg)" stroke="var(--chart-line)" stroke-width="2">
                 <title>{{ b.label }}：支付 ¥{{ money(b.paid) }}</title>
               </circle>
             </svg>
@@ -653,6 +653,28 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .report-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .head-actions {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .legend {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .stat-value {
+    font-size: 20px;
+  }
+  .mini-value {
+    font-size: 19px;
+  }
 }
 .stat-grid {
   display: grid;

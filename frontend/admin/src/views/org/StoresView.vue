@@ -137,11 +137,21 @@ onMounted(async () => {
   margin-bottom: 14px;
 }
 .brand-card {
-  min-width: 200px;
-  padding: 10px 14px;
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 11px 14px;
   border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: #fafafa;
+  border-radius: 12px;
+  background: var(--app-info-bg);
+}
+@media (max-width: 760px) {
+  .brand-row {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .brand-card {
+    flex: 1 1 100%;
+  }
 }
 .brand-name {
   font-weight: 600;

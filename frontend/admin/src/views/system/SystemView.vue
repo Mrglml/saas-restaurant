@@ -249,10 +249,15 @@ onMounted(() => loadUsers())
 }
 .config-result {
   border: 1px dashed var(--app-border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px 14px;
-  background: #fafafa;
+  background: var(--app-info-bg);
   max-width: 520px;
+}
+@media (max-width: 760px) {
+  .config-result {
+    max-width: none;
+  }
 }
 .config-value {
   margin-top: 8px;

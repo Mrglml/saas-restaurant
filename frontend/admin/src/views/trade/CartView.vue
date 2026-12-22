@@ -339,4 +339,31 @@ onMounted(async () => {
 .section-title {
   font-weight: 700;
 }
+@media (max-width: 760px) {
+  .add-row {
+    gap: 7px;
+    padding: 9px 10px;
+    margin-bottom: 10px;
+  }
+  .add-row .el-select {
+    flex: 1 1 100%;
+    width: 100% !important;
+  }
+  .add-row > .muted {
+    flex: 0 0 100%;
+    line-height: 1.6;
+  }
+  .checkout {
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+  .checkout-head {
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .checkout-head .muted {
+    flex: 0 0 100%;
+    line-height: 1.6;
+  }
+}
 </style>

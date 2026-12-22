@@ -628,13 +628,16 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  color: #fff;
-  background: var(--app-primary, #e8552d);
+  color: #ffb58c;
+  background: rgba(255, 122, 69, 0.16);
+  border: 1px solid rgba(255, 150, 100, 0.28);
 }
 .avatar.assistant {
-  background: #2b313c;
+  background: #2a1d16;
+  color: #f0c2a4;
+  border-color: #3c2c22;
 }
 .bubble {
   max-width: 82%;
@@ -648,10 +651,11 @@ onMounted(async () => {
   word-break: break-word;
 }
 .bubble.user {
-  max-width: 70%;
-  background: var(--app-primary, #e8552d);
+  max-width: 72%;
+  background: linear-gradient(135deg, #ff9a5c 0%, #ff6a3a 100%);
   border-color: transparent;
-  color: #fff;
+  color: #1c0e07;
+  box-shadow: 0 10px 22px -14px rgba(255, 122, 69, 0.8);
 }
 .bubble.thinking {
   color: var(--app-text-secondary);
@@ -779,10 +783,11 @@ onMounted(async () => {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #2b313c;
-  color: #fff;
-  font-size: 11px;
-  line-height: 18px;
+  background: #2a1d16;
+  color: #f0c2a4;
+  border: 1px solid #3c2c22;
+  font-size: 10px;
+  line-height: 16px;
   text-align: center;
   font-weight: 700;
 }
@@ -812,10 +817,11 @@ onMounted(async () => {
   flex: 1;
   font-family: var(--app-font-mono, Consolas, Menlo, monospace);
   font-size: 11px;
-  background: #fff;
+  background: #0e0a08;
   border: 1px solid var(--app-border);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 2px 6px;
+  color: #f0decd;
   word-break: break-all;
 }
 .step-result {
@@ -898,5 +904,157 @@ onMounted(async () => {
 .history-more {
   text-align: center;
   padding: 6px 0;
+}
+
+@media (max-width: 760px) {
+  .ai-shell {
+    min-height: calc(100dvh - 78px);
+    padding: 12px;
+  }
+  .ai-head {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .ai-title {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .ai-sub {
+    font-size: 11px;
+    line-height: 1.6;
+  }
+  .ai-head-right {
+    width: 100%;
+    gap: 6px;
+  }
+  .ai-head-right .el-select,
+  .ai-head-right .el-input {
+    flex: 1 1 100%;
+    width: 100% !important;
+  }
+  .ai-head-right .el-button {
+    flex: 1 1 40%;
+    margin-left: 0 !important;
+  }
+  .chat-list {
+    max-height: 56dvh;
+    min-height: 250px;
+    padding: 10px 8px;
+    border-radius: 12px;
+  }
+  .msg-row {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 10px;
+  }
+  .bubble,
+  .bubble.user {
+    max-width: calc(100% - 36px);
+    padding: 9px 10px;
+    border-radius: 12px;
+    font-size: 12.5px;
+  }
+  .rec-item {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 8px;
+  }
+  .rec-main {
+    flex: 1 1 100%;
+    gap: 5px;
+  }
+  .rec-nums {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .order-action-row .el-button {
+    flex: 1 1 auto;
+    margin-left: 0 !important;
+  }
+  .order-action-hint {
+    flex: 0 0 100%;
+    line-height: 1.6;
+  }
+  .agent-card,
+  .draft-card {
+    padding: 9px 10px;
+  }
+  .trace-details {
+    padding: 6px;
+  }
+  .step-thought {
+    margin-left: 0;
+  }
+  .step-line {
+    flex-direction: column;
+    gap: 2px;
+    margin-left: 0;
+  }
+  .step-label {
+    width: auto;
+  }
+  .step-code {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .history-head {
+    gap: 5px;
+  }
+  .quick-row {
+    gap: 6px;
+    margin: 10px 0 6px;
+  }
+  .quick-row .el-button {
+    height: auto;
+    margin-left: 0;
+    padding: 5px 9px;
+    white-space: normal;
+    text-align: left;
+    line-height: 1.5;
+  }
+  .input-row {
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .input-row .el-input {
+    order: 1;
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .input-row .el-button {
+    height: 46px;
+    order: 3;
+    flex: 1 1 auto;
+    margin-left: 0 !important;
+  }
+  .input-row .mic-btn {
+    order: 2;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .draft-row {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .draft-label {
+    width: auto;
+  }
+  .rule-box {
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+  .draft-actions,
+  .created-line {
+    flex-wrap: wrap;
+  }
+  .recording-tip {
+    line-height: 1.65;
+  }
 }
 </style>

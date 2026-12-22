@@ -1,45 +1,95 @@
 /**
- * 食刻云 · 商家运营后台 视觉令牌（Design Tokens）
+ * 食刻云 · 商家运营后台 视觉令牌（Design Tokens）— Ember Noir 暗夜鎏金主题
  * 真源：docs/13-视觉设计系统.md §2。
- * 约定：主题色/间距/圆角/字号/阴影一律引用本文件变量；新增页面不得在 scoped style 中硬编码品牌色，
- *       图表与状态色统一使用 --chart-* 调色板（白底可读性 ≥ 3:1）。
+ * 约定：全站深色（html.dark），主题色为琥珀橙，背景为黑曜石深咖；
+ *       新增页面优先引用本文件变量，避免在 scoped style 中硬编码品牌色。
  */
-:root {
-  /* ===== 品牌主色（覆盖 Element Plus 主题变量，确保组件库与自研区域同色） ===== */
-  --el-color-primary: #c2452d;
-  --el-color-primary-light-3: #d06a56;
-  --el-color-primary-light-5: #dd9182;
-  --el-color-primary-light-7: #ebb8ad;
-  --el-color-primary-light-8: #f2cdc5;
-  --el-color-primary-light-9: #f9ece9;
-  --el-color-primary-dark-2: #9b3724;
+:root,
+html.dark {
+  color-scheme: dark;
 
-  /* ===== 语义色（与 Element Plus 默认语义一致，单独命名便于自研组件使用） ===== */
-  --app-success: #67c23a;
-  --app-warning: #e6a23c;
-  --app-danger: #f56c6c;
-  --app-danger-text: #d03050;
-  --app-info: #909399;
-  --app-info-bg: #f7f8fa;
+  /* ===== 品牌主色（琥珀橙，覆盖 Element Plus 主题变量） ===== */
+  --el-color-primary: #ff7a45;
+  --el-color-primary-light-3: #ffa16e;
+  --el-color-primary-light-5: #b95930;
+  --el-color-primary-light-7: #703a25;
+  --el-color-primary-light-8: #4d281a;
+  --el-color-primary-light-9: #2a1710;
+  --el-color-primary-dark-2: #ffa576;
+
+  /* ===== 语义色（暗底可读） ===== */
+  --el-color-success: #5ecb8b;
+  --el-color-success-light-3: #8eddad;
+  --el-color-success-light-5: #3b8a5d;
+  --el-color-success-light-7: #22553a;
+  --el-color-success-light-8: #193c29;
+  --el-color-success-light-9: #12251b;
+  --el-color-success-dark-2: #89dfb0;
+
+  --el-color-warning: #f0b04c;
+  --el-color-warning-light-3: #f5c77f;
+  --el-color-warning-light-5: #aa7e38;
+  --el-color-warning-light-7: #6d5127;
+  --el-color-warning-light-8: #45341c;
+  --el-color-warning-light-9: #2a2013;
+  --el-color-warning-dark-2: #f5c372;
+
+  --el-color-danger: #f26363;
+  --el-color-danger-light-3: #f68f8f;
+  --el-color-danger-light-5: #ad4949;
+  --el-color-danger-light-7: #6f2f2f;
+  --el-color-danger-light-8: #472020;
+  --el-color-danger-light-9: #2c1515;
+  --el-color-danger-dark-2: #f78d8d;
+
+  --el-color-error: #f26363;
+  --el-color-error-light-3: #f68f8f;
+  --el-color-error-light-5: #ad4949;
+  --el-color-error-light-7: #6f2f2f;
+  --el-color-error-light-8: #472020;
+  --el-color-error-light-9: #2c1515;
+  --el-color-error-dark-2: #f78d8d;
+
+  --el-color-info: #a49486;
+  --el-color-info-light-3: #bcafa4;
+  --el-color-info-light-5: #736a61;
+  --el-color-info-light-7: #4b443e;
+  --el-color-info-light-8: #322d29;
+  --el-color-info-light-9: #201c19;
+  --el-color-info-dark-2: #b8a99c;
+
+  /* ===== 应用语义色 ===== */
+  --app-primary: #ff7a45;
+  --app-primary-strong: #ff9252;
+  --app-success: #5ecb8b;
+  --app-warning: #f0b04c;
+  --app-danger: #f26363;
+  --app-danger-text: #ff7e7a;
+  --app-info: #a49486;
+  --app-info-bg: #100c0a;
 
   /* ===== 背景 / 文字 / 边框 ===== */
-  --app-bg: #f5f6f8;
-  --app-surface: #ffffff;
-  --app-surface-gradient: linear-gradient(120deg, #ffffff 0%, #fdf3ef 100%);
-  --app-sidebar-bg: #1d2129;
-  --app-sidebar-active: #2b313c;
-  --app-sidebar-text: #c9cdd4;
-  --app-sidebar-group: #6b7280;
-  --app-text: #1f2329;
-  --app-text-secondary: #646a73;
-  --app-text-muted: #9aa0aa;
-  --app-border: #e5e7eb;
-  --app-border-warm: #f3ddd4;
+  --app-bg: #0b0807;
+  --app-bg-elevated: #120e0c;
+  --app-surface: #15100d;
+  --app-surface-alt: #1a1310;
+  --app-surface-gradient: linear-gradient(140deg, #1d1512 0%, #130f0c 100%);
+  --app-surface-warm: linear-gradient(135deg, rgba(255, 122, 69, 0.16) 0%, rgba(23, 17, 14, 0.72) 56%, rgba(17, 12, 10, 0.94) 100%);
+  --app-sidebar-bg: #0d0a08;
+  --app-sidebar-active: rgba(255, 122, 69, 0.12);
+  --app-sidebar-text: #c8b5a5;
+  --app-sidebar-group: #806b5b;
+  --app-text: #f4e9dd;
+  --app-text-secondary: #c2ad9d;
+  --app-text-muted: #8e7a6a;
+  --app-border: #2d221c;
+  --app-border-warm: #4a3022;
+  --app-border-strong: #3b2b22;
 
   /* ===== 圆角 ===== */
-  --app-radius-sm: 6px;
-  --app-radius-md: 10px;
-  --app-radius-lg: 12px;
+  --app-radius-sm: 8px;
+  --app-radius-md: 12px;
+  --app-radius-lg: 16px;
   --app-radius-pill: 999px;
 
   /* ===== 间距（4px 基准） ===== */
@@ -51,16 +101,18 @@
   --app-space-6: 24px;
 
   /* ===== 阴影 ===== */
-  --app-shadow-card: 0 1px 2px rgba(20, 24, 31, 0.04);
-  --app-shadow-hover: 0 8px 20px rgba(20, 24, 31, 0.08);
+  --app-shadow-card: 0 18px 44px -28px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 221, 198, 0.04) inset;
+  --app-shadow-hover: 0 16px 36px -18px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 122, 69, 0.18);
+  --app-glow: 0 18px 40px -16px rgba(255, 122, 69, 0.5);
 
   /* ===== 布局尺寸 ===== */
   --app-sidebar-width: 216px;
   --app-header-height: 56px;
-  --app-page-padding: 16px 20px 24px;
+  --app-page-padding: 18px 22px 26px;
 
   /* ===== 字体 ===== */
   --app-font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --app-font-display: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
   --app-font-mono: Consolas, Menlo, Monaco, monospace;
   --app-font-size-xs: 11px;
   --app-font-size-sm: 12px;
@@ -70,18 +122,91 @@
   --app-font-size-xl: 17px;
   --app-font-size-display: 24px;
 
-  /* ===== 数据可视化调色板（白底） ===== */
-  --chart-grid: #e5e7eb;
-  --chart-axis-text: #9aa0aa;
-  --chart-bar: #e9a594;
-  --chart-line: #3b82f6;
-  --chart-status-created: #e6a23c;
-  --chart-status-paid: #67c23a;
-  --chart-status-completed: #3b82f6;
-  --chart-status-refunding: #e6a23c;
-  --chart-status-refunded: #f56c6c;
-  --chart-status-closed: #909399;
+  /* ===== 数据可视化调色板（暗底） ===== */
+  --chart-grid: #3a2c24;
+  --chart-axis-text: #9c8777;
+  --chart-bar: #ff8d52;
+  --chart-line: #63d7c3;
+  --chart-status-created: #f0b04c;
+  --chart-status-paid: #5ecb8b;
+  --chart-status-completed: #7aa7ff;
+  --chart-status-refunding: #f0b04c;
+  --chart-status-refunded: #f26363;
+  --chart-status-closed: #8e7a6a;
 
   /* ===== 过渡 ===== */
   --app-transition-fast: 0.15s ease;
+
+  /* ===== Element Plus 暗色变量（覆盖默认深色） ===== */
+  --el-bg-color-page: #0b0807;
+  --el-bg-color: #14100d;
+  --el-bg-color-overlay: #1a1310;
+  --el-text-color-primary: #f4e9dd;
+  --el-text-color-regular: #d9c8b9;
+  --el-text-color-secondary: #b8a494;
+  --el-text-color-placeholder: #877365;
+  --el-text-color-disabled: #66574b;
+  --el-border-color: #3a2b22;
+  --el-border-color-light: #33261f;
+  --el-border-color-lighter: #2b211b;
+  --el-border-color-extra-light: #241b16;
+  --el-border-color-dark: #4a372c;
+  --el-border-color-darker: #5a4335;
+  --el-fill-color: #1d1612;
+  --el-fill-color-light: #19130f;
+  --el-fill-color-lighter: #15100d;
+  --el-fill-color-extra-light: #120e0c;
+  --el-fill-color-dark: #231914;
+  --el-fill-color-darker: #2b1f19;
+  --el-fill-color-blank: #120e0c;
+  --el-mask-color: rgba(5, 3, 2, 0.78);
+  --el-mask-color-extra-light: rgba(5, 3, 2, 0.45);
+  --el-box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --el-box-shadow-light: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --el-box-shadow-lighter: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --el-box-shadow-dark: 0 24px 60px rgba(0, 0, 0, 0.65);
+  --el-disabled-bg-color: #17110e;
+  --el-disabled-text-color: #66574b;
+  --el-disabled-border-color: #2a201a;
+
+  /* 表格 */
+  --el-table-border-color: #2b211b;
+  --el-table-bg-color: #14100d;
+  --el-table-tr-bg-color: #14100d;
+  --el-table-header-bg-color: #1b1411;
+  --el-table-header-text-color: #cbb8a8;
+  --el-table-text-color: #e9dbcc;
+  --el-table-row-hover-bg-color: rgba(255, 122, 69, 0.07);
+  --el-table-current-row-bg-color: rgba(255, 122, 69, 0.1);
+  --el-table-expanded-cell-bg-color: #100c0a;
+
+  /* 输入类 */
+  --el-input-bg-color: #0f0b09;
+  --el-input-border-color: #33261e;
+  --el-input-hover-border-color: #6d4631;
+  --el-input-focus-border-color: #ff7a45;
+  --el-input-text-color: #f1e5d8;
+  --el-input-placeholder-color: #806c5d;
+  --el-input-icon-color: #a58f7e;
+
+  /* 浮层 */
+  --el-dialog-bg-color: #17110e;
+  --el-dialog-border-radius: 18px;
+  --el-drawer-bg-color: #120e0c;
+  --el-popover-bg-color: #1b1411;
+  --el-popper-border-radius: 12px;
+
+  /* 按钮（默认暗面） */
+  --el-button-text-color: #ead9ca;
+  --el-button-bg-color: #1b1310;
+  --el-button-border-color: #3a2a21;
+  --el-button-hover-text-color: #fff3e7;
+  --el-button-hover-bg-color: #2a1c15;
+  --el-button-hover-border-color: #6a4430;
+  --el-button-active-text-color: #fff3e7;
+  --el-button-active-bg-color: #332016;
+  --el-button-active-border-color: #7b4d35;
+  --el-button-disabled-text-color: #6f5e51;
+  --el-button-disabled-bg-color: #17110e;
+  --el-button-disabled-border-color: #2a201a;
 }

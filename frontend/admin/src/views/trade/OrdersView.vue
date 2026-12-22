@@ -19,31 +19,31 @@
       </div>
 
       <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column label="订单号" width="215">
+        <el-table-column label="订单号" width="190">
           <template #default="{ row }">
             <span class="mono">{{ row.orderNo }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="100">
+        <el-table-column label="类型" width="90">
           <template #default="{ row }">
             <el-tag size="small" effect="plain">{{ row.orderType }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="storeId" label="门店" width="80" />
-        <el-table-column prop="memberId" label="会员" width="80" />
-        <el-table-column label="应付 / 实付" width="150">
+        <el-table-column prop="storeId" label="门店" width="70" />
+        <el-table-column prop="memberId" label="会员" width="70" />
+        <el-table-column label="应付 / 实付" width="135">
           <template #default="{ row }">
             <span class="money">¥{{ row.payableAmount }}</span>
             <div class="muted">实付 ¥{{ row.paidAmount ?? '0.00' }}</div>
             <div v-if="Number(row.refundedAmount || 0) > 0" class="muted">已退 ¥{{ row.refundedAmount }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="优惠" width="120">
+        <el-table-column label="优惠" width="118">
           <template #default="{ row }">
             <span class="muted">
               促 {{ row.promoAmount ?? '0.00' }} / 券 {{ row.couponAmount ?? '0.00' }} / 分
@@ -51,8 +51,8 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="下单时间" width="165" />
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column prop="createdAt" label="下单时间" width="160" />
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.orderNo)">详情</el-button>
             <el-button v-if="row.status === 'CREATED'" link type="success" @click="mockPay(row)">模拟支付</el-button>
@@ -435,5 +435,22 @@ onMounted(load)
 .sec-title {
   margin: 18px 0 10px;
   font-size: 14px;
+}
+@media (max-width: 760px) {
+  .detail-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .detail-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .detail-actions .el-button {
+    margin-left: 0 !important;
+  }
+  .sec-title {
+    margin: 14px 0 8px;
+  }
 }
 </style>

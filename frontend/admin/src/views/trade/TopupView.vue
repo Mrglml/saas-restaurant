@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <el-row :gutter="14">
-      <el-col :md="11">
+      <el-col :xs="24" :sm="24" :md="11">
         <div class="page-card">
           <h3 class="card-title">创建充值支付单</h3>
           <p class="muted" style="margin-top: 0">
@@ -34,7 +34,7 @@
         </div>
       </el-col>
 
-      <el-col :md="13">
+      <el-col :xs="24" :sm="24" :md="13">
         <div class="page-card">
           <h3 class="card-title">支付单与模拟回调</h3>
           <div class="toolbar">
@@ -220,8 +220,8 @@ onMounted(async () => {
   margin-top: 12px;
   padding: 10px 12px;
   border: 1px dashed var(--app-border);
-  border-radius: 8px;
-  background: #fafafa;
+  border-radius: 10px;
+  background: var(--app-info-bg);
 }
 .sub-title {
   margin: 0 0 8px;
@@ -234,5 +234,18 @@ onMounted(async () => {
 .card-title {
   margin: 0 0 10px;
   font-size: 15px;
+}
+@media (max-width: 760px) {
+  .action-row .el-button {
+    flex: 1 1 auto;
+    margin-left: 0 !important;
+  }
+  .action-row .muted {
+    flex: 0 0 100%;
+    line-height: 1.7;
+  }
+  .card-title {
+    font-size: 14px;
+  }
 }
 </style>

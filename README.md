@@ -48,7 +48,7 @@
 - **营销与定价**：所有营销配置统一落 `mkt_activity`（`activity_type` 61 个取值 = 60 玩法 + `COUPON` 券模板），禁止按玩法拆配置表；8 步试算；券 / 券包 / 精准营销 / 秒杀 / 拼团 / 积分商城 / 充值 / 发奖
 - **交易与支付**：下单强制 `Idempotency-Key`（占位单 → 试算 → 锁券 → 扣积分 → 预扣库存 → 落单 → 建支付单 → 失败逆序补偿）；购物车、部分 / 多次退款、退款追回奖励、核销码、订单数据报表
 - **AI 助手与 Agent**：OpenAI 兼容客户端（已实测 `deepseek-chat` Function Calling）—— 智能点餐推荐、AI 客服 Agent（7 个只读工具）、活动草案助手、AI 营销 Agent（8 个工具多步执行）；执行记录落 `ai_agent_run`；未配 Key 自动降级内置规则
-- **商家后台**：Vue 3.4 + Vite 5.2 + TypeScript 5.4 + Element Plus 2.7 + Pinia 2.1，26 个页面；`sessionStorage` 存 token；`tokens.css` 设计令牌；`<760px` 侧栏抽屉 + 移动端适配
+- **商家后台**：Vue 3.4 + Vite 5.2 + TypeScript 5.4 + Element Plus 2.7 + Pinia 2.1，26 个页面；**Ember Noir 暗夜鎏金**全站深色主题（黑曜石深咖 + 琥珀橙 + 暖金玻璃），`sessionStorage` 存 token，`tokens.css` 设计令牌；`<760px` 侧栏抽屉、表格自动卡片化、弹窗 / 抽屉 / 表单全量移动端适配
 - **质量与交付**：50 个测试类 **397 例**（JUnit 5 + Mockito + Spring Boot Test，真实 H2 / Flyway + MockMvc）、GitHub Actions CI、端到端冒烟脚本、`deploy/`（Docker Compose + K8s 46 资源 + Nginx）、阿里云 4核8G 实测上线
 
 ---
@@ -98,7 +98,7 @@
 | `scripts/datascope_probe.py` | 数据范围越权探针（多角色对比列表 / 详情 / 写接口） |
 | `.github/workflows/ci.yml` | CI：后端 `mvn -B test`（JDK 8）+ 前端 `npm ci && npm run build`（Node 20） |
 | `docs/` | 00~24 共 25 篇文档（见文末文档包）+ `v1/` 单体版归档 |
-| `.image/` | README 演示截图（2026-12-21 公网 Playwright 回归产物） |
+| `.image/` | README 演示截图（2026-12-22 Ember Noir 暗夜鎏金主题，公网 Playwright 截图） |
 
 ---
 
@@ -279,22 +279,22 @@
 
 ## 🐷 演示图
 
-> 截图来自 2026-12-21 公网 Playwright 回归，演示账号 `chain_admin`（截图归档：`.image/`、`ui-regression/2026-12-21/`）。
+> 截图来自 2026-12-22 Ember Noir 主题公网 Playwright 回归，演示账号 `chain_admin`（截图归档：`.image/`）。
 
 **登录 & 概览看板**
 
 [![登录](.image/login.jpg)](.image/login.jpg)
-[![概览看板](.image/dashboard.png)](.image/dashboard.png)
+[![概览看板](.image/dashboard.jpg)](.image/dashboard.jpg)
 
 **AI 智能客服 & 购物车自动算价**
 
-[![AI 客服 Agent 推荐与一键加购](.image/ai-order-agent.png)](.image/ai-order-agent.png)
-[![AI 推荐带入购物车并算价](.image/cart-from-ai.png)](.image/cart-from-ai.png)
+[![AI 客服 Agent 推荐与一键加购](.image/ai-order-agent.jpg)](.image/ai-order-agent.jpg)
+[![AI 推荐带入购物车并算价](.image/cart-from-ai.jpg)](.image/cart-from-ai.jpg)
 
 **移动端 390px（抽屉侧栏）**
 
-[![移动端看板](.image/mobile-dashboard.png)](.image/mobile-dashboard.png)
-[![移动端抽屉菜单](.image/mobile-drawer.png)](.image/mobile-drawer.png)
+[![移动端看板](.image/mobile-dashboard.jpg)](.image/mobile-dashboard.jpg)
+[![移动端抽屉菜单](.image/mobile-drawer.jpg)](.image/mobile-drawer.jpg)
 
 ---
 
@@ -360,7 +360,7 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | 后端全量 `mvn clean test` | **397/397 通过**（50 个测试类；H2 + Flyway + MockMvc，无外部中间件依赖） |
 | 前端 `npm run build` | `vue-tsc --noEmit` + `vite build` 通过 |
 | 端到端冒烟 `scripts/e2e_smoke_test.py` | 经网关 22 项通过（登录、会员、商品、营销、交易、支付、越权） |
-| 公网验收（Playwright + 接口脚本） | 移动端 390px 响应式 36/36；AI 推荐一键加购 16/16；RBAC 24/24；DEF-012~016 21/21 |
+| 公网验收（Playwright + 接口脚本） | **Ember Noir 全站暗色 + 移动端适配 31/31**（26 页面巡检、抽屉 / 弹窗 / 表格卡片化、360 / 390px 无横向溢出）；移动端回归 36/36；AI 推荐一键加购 16/16；RBAC 24/24；DEF-012~016 21/21 |
 | 云端部署 | 阿里云轻量 4核8G / Ubuntu 22.04：10 服务健康 10/10；Flyway 8 库 55 张业务表；Redis / RocketMQ / Nacos 实测通过；重启数据保留 |
 | 真实大模型 | `deepseek-chat` Function Calling 实测：点餐助手 `LLM`、客服 Agent `AGENT_LLM`、活动草案 `LLM`、营销 Agent `AGENT_LLM`（发券 2/2） |
 
@@ -377,7 +377,7 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | 09 | 系统设计 | 微服务架构、权限、缓存、容量、高可用、一致性 |
 | 10 | 工程规范与部署 | 目录规范、编码规范、Compose / K8s 设计、CI、成本 |
 | 11~12 | 测试与验收标准 / 工程约束清单 | 用例设计、红线与 TODO |
-| 13 | 视觉设计系统 | 令牌真源 `tokens.css`、布局、组件、状态映射、图表与无障碍规范 |
+| 13 | 视觉设计系统 | **Ember Noir 暗夜鎏金**暗色令牌真源 `tokens.css` × Element Plus 暗色变量、布局、组件、移动端适配、状态映射、图表与无障碍规范 |
 | 14 | 页面与交互规格 | 25 个业务路由逐页规格、角色与数据范围差异、演示路径 |
 | 15 | API 接口文档 | 公共约定、错误码、对外 REST 与内部 Feign 清单、调用链、示例 |
 | 16 | 测试与验收报告 | 用例与结果、B1~B38 修复记录、风险 R1~R9、验收对照 |

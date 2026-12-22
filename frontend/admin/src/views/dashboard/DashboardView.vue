@@ -14,18 +14,16 @@
       </div>
     </div>
 
-    <el-row :gutter="14" class="stat-row">
-      <el-col v-for="c in cards" :key="c.key" :xs="12" :sm="8" :md="8" :lg="4">
-        <div class="stat-card" @click="router.push(c.to)">
-          <div class="stat-label">{{ c.label }}</div>
-          <div class="stat-value">{{ c.value }}</div>
-          <div class="stat-foot">{{ c.foot }}</div>
-        </div>
-      </el-col>
-    </el-row>
+    <div class="stat-grid">
+      <div v-for="c in cards" :key="c.key" class="stat-card" @click="router.push(c.to)">
+        <div class="stat-label">{{ c.label }}</div>
+        <div class="stat-value">{{ c.value }}</div>
+        <div class="stat-foot">{{ c.foot }}</div>
+      </div>
+    </div>
 
     <el-row :gutter="14">
-      <el-col :md="14">
+      <el-col :xs="24" :sm="24" :md="14">
         <div class="page-card">
           <h3 class="card-title">核心能力地图</h3>
           <div class="ability-grid">
@@ -36,7 +34,7 @@
           </div>
         </div>
       </el-col>
-      <el-col :md="10">
+      <el-col :xs="24" :sm="24" :md="10">
         <div class="page-card">
           <h3 class="card-title">演示路径建议</h3>
           <ol class="steps">
@@ -47,7 +45,7 @@
             <li>「核销台」输入积分商城兑换生成的核销码完成核销。</li>
           </ol>
           <p class="muted" style="margin-top: 10px">
-            说明：当前为 M2 本地演示环境，各服务使用 H2 内存库；重启服务后演示数据会回到种子状态。
+            说明：当前为演示环境，本地使用 H2 内存库、云端使用 MySQL；演示数据可在演示前重置。
           </p>
         </div>
       </el-col>
@@ -107,63 +105,136 @@ onMounted(async () => {
 
 <style scoped>
 .hero {
-  background: linear-gradient(120deg, #fff 0%, #fdf3ef 100%);
-  border: 1px solid #f3ddd4;
-  border-radius: 12px;
-  padding: 18px 20px;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(520px 220px at 92% -40%, rgba(255, 122, 69, 0.22), transparent 68%),
+    linear-gradient(125deg, #1c1411 0%, #14100d 58%, #1a100c 100%);
+  border: 1px solid var(--app-border-warm);
+  border-radius: 16px;
+  padding: 18px 22px;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
+  box-shadow: var(--app-shadow-card);
+}
+.hero::after {
+  content: '食';
+  position: absolute;
+  right: 10px;
+  bottom: -0.34em;
+  font-family: var(--app-font-display);
+  font-size: 132px;
+  line-height: 1;
+  color: rgba(255, 235, 220, 0.035);
+  pointer-events: none;
+  user-select: none;
 }
 .hero > div:first-child {
   min-width: 0;
+  position: relative;
+  z-index: 1;
 }
 .hero h2 {
-  margin: 0 0 4px;
-  font-size: 20px;
+  margin: 0 0 5px;
+  font-family: var(--app-font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #faf0e4;
+}
+.hero .muted {
+  color: rgba(226, 208, 193, 0.62);
+  line-height: 1.65;
 }
 .hero-tags {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  position: relative;
+  z-index: 1;
 }
-.stat-row {
+.hero-tags :deep(.el-tag) {
+  background: rgba(255, 238, 224, 0.04);
+  border-color: #3c2c23;
+  color: #cdb9a7;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: 14px;
 }
 .stat-card {
-  background: #fff;
-  border-radius: 10px;
-  padding: 16px;
-  box-shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(260px 130px at 100% 0%, rgba(255, 122, 69, 0.09), transparent 65%),
+    linear-gradient(160deg, #1b1411 0%, #120e0c 100%);
+  border-radius: 14px;
+  padding: 15px 16px;
   cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s;
-  border: 1px solid transparent;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-card);
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 0;
+  width: 28px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(90deg, #ff9a5c, #ff6a3a);
+  opacity: 0.8;
 }
 .stat-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(20, 24, 31, 0.08);
-  border-color: #f0d5cb;
+  border-color: #6a4430;
+  box-shadow: 0 18px 34px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 122, 69, 0.14);
 }
 .stat-label {
-  font-size: 13px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
   color: var(--app-text-secondary);
 }
 .stat-value {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  margin: 6px 0 2px;
-  color: var(--app-text);
+  letter-spacing: -0.01em;
+  margin: 6px 0 4px;
+  color: #fbf1e6;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
 }
 .stat-foot {
-  font-size: 11px;
-  color: #9aa0aa;
+  font-size: 10.5px;
+  color: var(--app-text-muted);
+  line-height: 1.5;
 }
 .card-title {
   margin: 0 0 12px;
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #f5e8db;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ff9a5c, #ff6a3a);
 }
 .ability-grid {
   display: grid;
@@ -172,47 +243,81 @@ onMounted(async () => {
 }
 .ability {
   border: 1px solid var(--app-border);
-  border-radius: 9px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 13px;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  background: rgba(255, 255, 255, 0.018);
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    transform 0.16s ease;
 }
 .ability:hover {
-  border-color: var(--el-color-primary-light-5);
-  background: var(--el-color-primary-light-9);
+  border-color: #7a4d34;
+  background: rgba(255, 122, 69, 0.07);
+  transform: translateY(-1px);
 }
 .ability-title {
   font-size: 13px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
+  color: #f4e6d8;
 }
 .ability-desc {
   font-size: 12px;
   color: var(--app-text-secondary);
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .steps {
   margin: 0;
   padding-left: 18px;
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 1.95;
   color: var(--app-text);
 }
-
+.steps li::marker {
+  color: #ff8a4c;
+  font-weight: 700;
+}
+@media (max-width: 1180px) {
+  .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @media (max-width: 760px) {
   .hero {
     flex-direction: column;
     align-items: flex-start;
-    padding: 14px 16px;
+    padding: 15px 16px;
+    border-radius: 14px;
   }
   .hero h2 {
-    font-size: 18px;
+    font-size: 19px;
+  }
+  .hero::after {
+    font-size: 96px;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    margin-bottom: 10px;
   }
   .stat-card {
-    padding: 12px;
+    padding: 12px 13px;
+  }
+  .stat-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .stat-value {
     font-size: 24px;
+  }
+  .ability-grid {
+    gap: 8px;
+  }
+  .steps {
+    font-size: 12.5px;
+    line-height: 1.85;
+    padding-left: 16px;
   }
 }
 </style>

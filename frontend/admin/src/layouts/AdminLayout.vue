@@ -13,9 +13,9 @@
         :default-active="activePath"
         router
         class="menu"
-        background-color="#1d2129"
-        text-color="#c9cdd4"
-        active-text-color="#ffffff"
+        background-color="transparent"
+        text-color="#c8b5a5"
+        active-text-color="#1c0e07"
         @select="drawerOpen = false"
       >
         <el-menu-item index="/dashboard">
@@ -246,84 +246,136 @@ async function onCommand(cmd: string) {
 
 <style scoped>
 .layout {
-  height: 100%;
+  height: 100vh;
   min-width: 0;
+  background: var(--app-bg);
 }
 .sidebar-mask {
   display: none;
 }
 .sidebar {
   flex-shrink: 0;
-  background: var(--app-sidebar-bg);
+  border-right: 1px solid #241b15;
+  background:
+    radial-gradient(340px 220px at 0% 0%, rgba(255, 122, 69, 0.14), transparent 64%),
+    radial-gradient(300px 260px at 0% 100%, rgba(194, 69, 45, 0.08), transparent 70%),
+    var(--app-sidebar-bg);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   z-index: 2001;
+  transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .body {
   min-width: 0;
+  background: var(--app-bg);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 18px 18px 14px;
+  gap: 11px;
+  padding: 20px 18px 16px;
+  margin-bottom: 4px;
 }
 .brand-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #d65a3c, #a8321c);
-  color: #fff;
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  background: linear-gradient(140deg, #ffa064 0%, #e85c30 52%, #c2452d 100%);
+  color: #fffaf6;
+  font-family: var(--app-font-display);
   font-weight: 700;
-  font-size: 18px;
+  font-size: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow:
+    0 12px 24px -10px rgba(255, 122, 69, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.brand-logo::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  pointer-events: none;
 }
 .brand-name {
-  color: #fff;
-  font-size: 16px;
+  color: #fff7ef;
+  font-family: var(--app-font-display);
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
 }
 .brand-sub {
-  color: #8a919f;
-  font-size: 11px;
-  margin-top: 2px;
+  color: #967e6c;
+  font-size: 10px;
+  margin-top: 3px;
+  letter-spacing: 0.16em;
 }
 .menu {
   border-right: none;
   flex: 1;
+  background: transparent !important;
+  padding-bottom: 14px;
 }
 .menu :deep(.el-menu-item-group__title) {
-  color: #6b7280;
-  font-size: 11px;
-  padding-top: 14px;
-  padding-bottom: 4px;
+  color: var(--app-sidebar-group);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  padding: 15px 18px 5px;
 }
 .menu :deep(.el-menu-item) {
-  height: 42px;
-  line-height: 42px;
-  margin: 2px 8px;
-  border-radius: 8px;
+  height: 40px;
+  line-height: 40px;
+  margin: 2px 9px;
+  padding-left: 16px !important;
+  border-radius: 10px;
+  color: var(--app-sidebar-text);
+  font-size: 13px;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
 }
-.menu :deep(.el-menu-item.is-active) {
-  background: var(--el-color-primary);
+.menu :deep(.el-menu-item .el-icon) {
+  color: inherit;
+  opacity: 0.88;
 }
 .menu :deep(.el-menu-item:hover) {
-  background: var(--app-sidebar-active);
+  background: rgba(255, 255, 255, 0.055);
+  color: #fff3e7;
+}
+.menu :deep(.el-menu-item.is-active) {
+  background: linear-gradient(135deg, #ff9a5c 0%, #ff6a3a 100%);
+  color: #1c0e07 !important;
+  font-weight: 600;
+  box-shadow:
+    0 10px 22px -12px rgba(255, 122, 69, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.menu :deep(.el-menu-item.is-active .el-icon) {
+  color: #1c0e07;
+  opacity: 1;
 }
 .header {
   height: 56px;
-  background: #fff;
-  border-bottom: 1px solid var(--app-border);
+  background: rgba(13, 10, 8, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid #271d17;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 0 20px;
   min-width: 0;
+  position: relative;
+  z-index: 5;
 }
 .header-left {
   display: flex;
@@ -333,8 +385,11 @@ async function onCommand(cmd: string) {
   flex: 1;
 }
 .header-title {
-  font-size: 15px;
+  font-family: var(--app-font-display);
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #f7ede2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -343,15 +398,22 @@ async function onCommand(cmd: string) {
   display: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--app-text);
+  border: 1px solid #3a2b22;
+  border-radius: 10px;
+  background: #1a1310;
+  color: #f0e1d3;
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+.menu-btn:hover {
+  border-color: #7a4e36;
+  background: #231813;
 }
 .header-right {
   display: flex;
@@ -359,24 +421,42 @@ async function onCommand(cmd: string) {
   gap: 8px;
   flex-shrink: 0;
 }
+.header :deep(.el-tag) {
+  background: rgba(255, 238, 224, 0.045);
+  border-color: #382a22;
+  color: #c9b5a4;
+}
 .user-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  color: #e9d9ca;
   cursor: pointer;
   margin-left: 6px;
   min-width: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  transition: background 0.16s ease;
+}
+.user-chip:hover {
+  background: rgba(255, 122, 69, 0.1);
 }
 .avatar {
-  background: var(--el-color-primary);
-  color: #fff;
+  background: linear-gradient(140deg, #ffa064, #e85c30);
+  color: #1c0e07;
   font-size: 12px;
+  font-weight: 700;
 }
 .main {
   padding: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   min-width: 0;
+  background:
+    radial-gradient(980px 440px at 88% -12%, rgba(255, 122, 69, 0.09), transparent 62%),
+    radial-gradient(760px 440px at -8% 108%, rgba(194, 69, 45, 0.08), transparent 64%),
+    var(--app-bg);
 }
 
 /* 窄屏（<760px）：侧栏折叠为抽屉，顶栏只保留菜单按钮与头像，避免横向溢出 */
@@ -386,9 +466,9 @@ async function onCommand(cmd: string) {
     top: 0;
     left: 0;
     bottom: 0;
+    width: 232px !important;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
-    box-shadow: 4px 0 18px rgba(20, 24, 31, 0.18);
+    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.55);
   }
   .sidebar.open {
     transform: translateX(0);
@@ -398,19 +478,26 @@ async function onCommand(cmd: string) {
     position: fixed;
     inset: 0;
     z-index: 2000;
-    background: rgba(20, 24, 31, 0.45);
+    background: rgba(5, 3, 2, 0.66);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
   .menu-btn {
     display: inline-flex;
   }
   .header {
-    padding: 0 12px;
+    height: 54px;
+    padding: 0 10px;
+  }
+  .header-title {
+    font-size: 15px;
   }
   .header-right .header-tag {
     display: none;
   }
   .user-chip {
     margin-left: 0;
+    padding: 3px 4px;
   }
   .user-name {
     display: none;
