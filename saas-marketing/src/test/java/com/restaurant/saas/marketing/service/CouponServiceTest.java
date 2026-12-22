@@ -365,6 +365,12 @@ class CouponServiceTest {
         assertThat(e1.getMessage()).isEqualTo("templateId 必填");
 
         Long tplId = enabledFixedTemplate(1, 10);
+        for (long id : new long[]{2001L, 2002L, 2003L, 3001L, 3002L}) {
+            MemberApiDtos.MemberBrief mb = new MemberApiDtos.MemberBrief();
+            mb.setId(id);
+            mb.setStatus(1);
+            when(memberFeignClient.getMember(id, TENANT)).thenReturn(mb);
+        }
         CouponDtos.GrantRequest req = new CouponDtos.GrantRequest();
         req.setTemplateId(tplId);
         req.setMemberIds(Arrays.asList(2001L, 2002L));
@@ -474,6 +480,10 @@ class CouponServiceTest {
         assertThat(notPack.getMessage()).contains("不是券包活动");
 
         activityService.updateStatus(ctx(TENANT), packVo.getId(), "ENABLED");
+        MemberApiDtos.MemberBrief member2001 = new MemberApiDtos.MemberBrief();
+        member2001.setId(2001L);
+        member2001.setStatus(1);
+        when(memberFeignClient.getMember(2001L, TENANT)).thenReturn(member2001);
         java.util.List<MarketingApiDtos.GrantResp> issued = couponService.grantPack(TENANT, packVo.getId(), 2001L, "PACK-1", 9001L);
         assertThat(issued).hasSize(3);
         assertThat(issued).allMatch(r -> Boolean.FALSE.equals(r.getSkipped()));
@@ -830,5 +840,63 @@ class CouponServiceTest {
         Long id = jdbc.queryForObject("SELECT id FROM mkt_coupon_instance WHERE code = 'CP-X'", Long.class);
         assertThat(couponService.findInstance(TENANT, id)).isNull();
         assertThat(couponService.findInstance(2L, id)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("DEF-015：批量发券校验会员存在/启用——不存在或停用记 failed 不落券实例；正常会员不受影响")
+    void grantBatchRejectsMissingOrDisabledMember() {
+        Long tplId = enabledFixedTemplate(5, 10);
+        MemberApiDtos.MemberBrief ok = new MemberApiDtos.MemberBrief();
+        ok.setId(2001L);
+        ok.setStatus(1);
+        when(memberFeignClient.getMember(2001L, TENANT)).thenReturn(ok);
+        MemberApiDtos.MemberBrief disabled = new MemberApiDtos.MemberBrief();
+        disabled.setId(2002L);
+        disabled.setStatus(0);
+        when(memberFeignClient.getMember(2002L, TENANT)).thenReturn(disabled);
+        when(memberFeignClient.getMember(999999L, TENANT)).thenReturn(null);
+
+        CouponDtos.GrantRequest req = new CouponDtos.GrantRequest();
+        req.setTemplateId(tplId);
+        req.setMemberIds(Arrays.asList(999999L, 2002L, 2001L));
+        req.setBizNo("BATCH-DEF015");
+        CouponDtos.GrantBatchVO vo = couponService.grantBatch(ctx(TENANT), req);
+
+        assertThat(vo.getSuccessIds()).containsExactly(2001L);
+        assertThat(vo.getSkippedIds()).isEmpty();
+        assertThat(vo.getFailed()).hasSize(2);
+        assertThat(vo.getFailed()).extracting(CouponDtos.FailedItem::getId).containsExactlyInAnyOrder(999999L, 2002L);
+        assertThat(vo.getFailed()).anyMatch(f -> f.getId() == 999999L && f.getReason().contains("会员不存在"));
+        assertThat(vo.getFailed()).anyMatch(f -> f.getId() == 2002L && f.getReason().contains("会员已停用"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance WHERE member_id = 999999", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance WHERE member_id = 2002", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("DEF-015：券包发放校验目标会员存在——不存在 40401，不生成券实例")
+    void grantPackRejectsMissingMember() {
+        Long tpl = enabledFixedTemplate(5, 10);
+        ActivityDtos.ItemReq item = new ActivityDtos.ItemReq();
+        item.setItemType("COUPON");
+        item.setItemId(tpl);
+        item.setQty(1);
+        ActivityDtos.ActivityReq pack = new ActivityDtos.ActivityReq();
+        pack.setName("券包-会员校验");
+        pack.setActivityType("COUPON_PACK");
+        pack.setRuleJson(json("{\"perMemberLimit\":10}"));
+        pack.setStartTime(LocalDateTime.now().minusHours(1));
+        pack.setEndTime(LocalDateTime.now().plusDays(10));
+        pack.setItems(java.util.Collections.singletonList(item));
+        Long packId = activityService.create(ctx(TENANT), pack, null).getId();
+        activityService.updateStatus(ctx(TENANT), packId, "ENABLED");
+        when(memberFeignClient.getMember(999999L, TENANT)).thenReturn(null);
+
+        BizException e = catchThrowableOfType(
+                () -> couponService.grantPack(TENANT, packId, 999999L, "PACK-MISS", 9001L), BizException.class);
+        assertThat(e.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(e.getMessage()).contains("会员不存在");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance WHERE member_id = 999999", Integer.class)).isZero();
     }
 }

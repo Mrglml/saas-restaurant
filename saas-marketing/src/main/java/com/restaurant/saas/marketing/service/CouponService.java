@@ -150,6 +150,27 @@ public class CouponService {
         return PageResult.of(page.getTotal(), page.getRecords());
     }
 
+    /** 发券前校验会员存在且启用（DEF-015）：不存在 40401、停用 40001。 */
+    private void requireMemberForGrant(Long tenantId, Long memberId) {
+        if (memberId == null || memberId <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");
+        }
+        MemberApiDtos.MemberBrief m;
+        try {
+            m = memberFeignClient.getMember(memberId, tenantId);
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (m == null || m.getId() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会员不存在: " + memberId);
+        }
+        if (m.getStatus() != null && m.getStatus() != 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用: " + memberId);
+        }
+    }
+
     /** 当前数据范围内的会员 ID（ALL 返回 null 表示不限；BRAND 按品牌；STORE/CUSTOM 按注册门店；无范围返回空列表）。 */
     private List<Long> scopedMemberIds(UserContext ctx, int limit) {
         String ds = ctx.getDataScope();
@@ -220,6 +241,8 @@ public class CouponService {
         for (Long memberId : memberIds) {
             if (memberId == null) continue;
             try {
+                // 会员存在性/启用校验（DEF-015）：不存在/已停用记入 failed，不生成孤儿券实例
+                requireMemberForGrant(tenantId, memberId);
                 MarketingApiDtos.GrantResp r = grantOne(tenantId, tpl.getId(), memberId, "MANUAL", bizNo, ctx.getUserId(), 1);
                 if (Boolean.TRUE.equals(r.getSkipped())) {
                     vo.getSkippedIds().add(memberId);
@@ -378,6 +401,8 @@ public class CouponService {
         if (!"ENABLED".equals(pack.getStatus())) {
             throw new BizException(ErrorCode.ACTIVITY_NOT_IN_TIME, "券包未启用");
         }
+        // 券包目标会员同样校验存在性/启用（DEF-015）
+        requireMemberForGrant(tenantId, memberId);
         List<MktActivityItem> items = activityService.itemsOf(tenantId, packId);
         if (items.isEmpty()) throw new BizException(ErrorCode.BAD_REQUEST, "券包内无券");
         List<MarketingApiDtos.GrantResp> out = new ArrayList<>();

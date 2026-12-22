@@ -83,7 +83,6 @@ public class PayController {
     public R<PayApiDtos.RefundVO> refund(@RequestBody PayApiDtos.RefundReq req) {
         UserContext ctx = UserContextHolder.require();
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
-        req.setTenantId(ctx.getTenantId());
-        return R.ok(payService.refund(req));
+        return R.ok(payService.refund(ctx, req));
     }
 }

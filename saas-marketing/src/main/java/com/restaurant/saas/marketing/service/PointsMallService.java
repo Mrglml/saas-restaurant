@@ -10,6 +10,7 @@ import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.common.result.PageResult;
 import com.restaurant.saas.common.util.JsonUtil;
 import com.restaurant.saas.marketing.dto.OtherDtos;
 import com.restaurant.saas.marketing.entity.MktActivity;
@@ -56,8 +57,8 @@ public class PointsMallService {
     }
 
     public List<MktActivityItem> listItems(UserContext ctx, Long activityId) {
-        MktActivity activity = activityId != null ? requireMall(ctx.getTenantId(), activityId)
-                : firstMall(ctx.getTenantId());
+        // 读口径与活动详情一致（DEF-014）：指定活动需可访问；缺省取当前数据范围内可管理的积分商城
+        MktActivity activity = activityId != null ? requireAccessibleMall(ctx, activityId) : firstMall(ctx);
         if (activity == null) return new ArrayList<>();
         return itemMapper.selectList(new LambdaQueryWrapper<MktActivityItem>()
                 .eq(MktActivityItem::getTenantId, ctx.getTenantId())
@@ -68,10 +69,18 @@ public class PointsMallService {
 
     public MktActivityItem addItem(UserContext ctx, Long activityId, OtherDtos.PointsItemReq req) {
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
-        MktActivity activity = activityId != null ? requireMall(ctx.getTenantId(), activityId)
-                : firstMall(ctx.getTenantId());
-        if (activity == null) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "请先创建 type=POINTS_MALL 的活动");
+        // 活动范围校验（DEF-014）：门店/品牌不可维护租户级积分商城明细，越权 40301
+        MktActivity activity;
+        if (activityId != null) {
+            activity = requireAccessibleMall(ctx, activityId);
+        } else {
+            activity = firstMall(ctx);
+            if (activity == null) {
+                if (!activityService.listByType(ctx.getTenantId(), "POINTS_MALL").isEmpty()) {
+                    throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围：当前无可管理的积分商城活动");
+                }
+                throw new BizException(ErrorCode.BAD_REQUEST, "请先创建 type=POINTS_MALL 的活动");
+            }
         }
         if ("EXPIRED".equals(activity.getStatus())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "积分商城已过期，不可新增兑换品");
@@ -122,6 +131,9 @@ public class PointsMallService {
         if (it == null || !ctx.getTenantId().equals(it.getTenantId()) || !"POINTS_ITEM".equals(it.getItemType())) {
             throw new BizException(ErrorCode.NOT_FOUND, "兑换品不存在: " + itemId);
         }
+        // 所属积分商城活动需在当前操作人数据范围内（DEF-014）
+        MktActivity mall = requireMall(ctx.getTenantId(), it.getActivityId());
+        checkMallAccess(ctx, mall);
         if (req.getPointsPrice() != null) {
             if (req.getPointsPrice() <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "pointsPrice 必须 > 0");
             it.setPointsPrice(req.getPointsPrice());
@@ -150,6 +162,9 @@ public class PointsMallService {
         Long tenantId = ctx.getTenantId();
         Long memberId = req.getMemberId() != null ? req.getMemberId() : ctx.getUserId();
         if (memberId == null || memberId <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 必填");
+        // 会员数据范围校验（DEF-013）：门店仅可为本店会员兑换，品牌限本品牌会员，越权 40301
+        assertMemberInScope(ctx, memberId);
+        requireMemberExists(tenantId, memberId);
         int qty = req.getQty() == null ? 1 : req.getQty();
         if (qty <= 0 || qty > 99) throw new BizException(ErrorCode.BAD_REQUEST, "qty 需在 1~99");
         MktActivityItem it = itemMapper.selectById(req.getItemId());
@@ -282,10 +297,85 @@ public class PointsMallService {
         return a;
     }
 
-    private MktActivity firstMall(Long tenantId) {
-        List<MktActivity> list = activityService.listByType(tenantId, "POINTS_MALL");
-        if (list.isEmpty()) return null;
-        for (MktActivity a : list) if ("ENABLED".equals(a.getStatus())) return a;
-        return list.get(0);
+    /** 积分商城活动需同时对租户存在且在当前操作人数据范围内（DEF-014）。 */
+    private MktActivity requireAccessibleMall(UserContext ctx, Long activityId) {
+        MktActivity a = requireMall(ctx.getTenantId(), activityId);
+        checkMallAccess(ctx, a);
+        return a;
+    }
+
+    private void checkMallAccess(UserContext ctx, MktActivity a) {
+        try {
+            activityService.requireAccessible(ctx, a.getId());
+        } catch (BizException e) {
+            if (e.getCode() == ErrorCode.FORBIDDEN.getCode()) {
+                throw new BizException(ErrorCode.FORBIDDEN, "积分商城活动不在当前数据范围: " + a.getId());
+            }
+            throw e;
+        }
+    }
+
+    /** 当前操作人可访问的积分商城：优先启用中的，其次按活动列表可见范围；无可访问活动返回 null。 */
+    private MktActivity firstMall(UserContext ctx) {
+        PageResult<com.restaurant.saas.marketing.dto.ActivityDtos.ActivityVO> page =
+                activityService.page(ctx, 1, 50, "POINTS_MALL", null, null, null);
+        List<com.restaurant.saas.marketing.dto.ActivityDtos.ActivityVO> list = page.getList();
+        if (list == null || list.isEmpty()) return null;
+        Long pick = null;
+        for (com.restaurant.saas.marketing.dto.ActivityDtos.ActivityVO vo : list) {
+            if ("ENABLED".equals(vo.getStatus())) {
+                pick = vo.getId();
+                break;
+            }
+        }
+        if (pick == null) pick = list.get(0).getId();
+        return activityMapper.selectById(pick);
+    }
+
+    /** 会员需在当前操作人数据范围内（ALL 不限；BRAND 本品牌；STORE/CUSTOM 本店注册会员），越权 40301。 */
+    private void assertMemberInScope(UserContext ctx, Long memberId) {
+        String scope = ctx.getDataScope();
+        if (scope == null || "ALL".equals(scope)) return;
+        List<Long> allowed;
+        if ("BRAND".equals(scope)) {
+            if (ctx.getBrandId() == null) throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+            try {
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, 5000);
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+        } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) {
+                throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+            }
+            try {
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), 5000);
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+        } else {
+            throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        }
+        if (allowed == null || !allowed.contains(memberId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        }
+    }
+
+    /** 会员必须存在且启用（DEF-013/015 同源校验）。 */
+    private void requireMemberExists(Long tenantId, Long memberId) {
+        MemberApiDtos.MemberBrief m;
+        try {
+            m = memberFeignClient.getMember(memberId, tenantId);
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (m == null || m.getId() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会员不存在: " + memberId);
+        }
+        if (m.getStatus() != null && m.getStatus() != 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用: " + memberId);
+        }
     }
 }

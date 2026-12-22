@@ -525,7 +525,14 @@ class CampaignServiceTest {
         draftReq.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
         draftReq.setQuotaTotal(10);
         Long draftTpl = couponService.createTemplate(ctx(TENANT), draftReq).getId();
-        Long draftCampaign = createEnabledCampaign("模板未启用", rule(13L, draftTpl, 1, true));
+        // DEF-016：启用阶段即校验券模板须为 ENABLED
+        Long draftCampaign = createCampaign("模板未启用", rule(13L, draftTpl, 1, true)).getId();
+        BizException enableDraft = catchThrowableOfType(
+                () -> activityService.updateStatus(ctx(TENANT), draftCampaign, "ENABLED"), BizException.class);
+        assertThat(enableDraft.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(enableDraft.getMessage()).contains("券模板未启用");
+        // 强制置 ENABLED 验证执行侧兜底仍逐成员 FAILED（不绕过 grantOne 校验）
+        jdbc.update("UPDATE mkt_activity SET status = 'ENABLED' WHERE id = ?", draftCampaign);
         mockSegment(13L, 601L);
         CampaignDtos.ExecuteVO r3 = campaignService.execute(ctx(TENANT), draftCampaign);
         assertThat(r3.getSent()).isZero();
@@ -789,5 +796,77 @@ class CampaignServiceTest {
         assertThat(instanceCount()).isEqualTo(1);
         assertThat(instanceCountOf(502L)).isZero();
         assertThat(instanceCountOf(501L)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("DEF-016：门店引用租户级券模板建 campaign → 创建即 40301 不落库；本店券模板正常创建/启用")
+    void campaignCreationValidatesCouponTemplateScope() {
+        com.restaurant.saas.api.org.OrgStoreDTO storeDto = new com.restaurant.saas.api.org.OrgStoreDTO();
+        storeDto.setId(101L);
+        storeDto.setTenantId(TENANT);
+        storeDto.setBrandId(1L);
+        when(orgFeignClient.getStore(101L)).thenReturn(storeDto);
+
+        UserContext store = new UserContext();
+        store.setTenantId(TENANT);
+        store.setUserId(9002L);
+        store.setDataScope("STORE");
+        store.setStoreIds(new ArrayList<>(Arrays.asList(101L)));
+
+        // 租户级券模板（连锁管理员创建并启用）
+        Long tenantTpl = enabledTemplate(5, 10);
+        ActivityDtos.ActivityReq bad = new ActivityDtos.ActivityReq();
+        bad.setName("门店引用租户模板");
+        bad.setScopeType("STORE");
+        bad.setScopeId(101L);
+        bad.setRuleJson(json(rule(11L, tenantTpl, 1, true)));
+        bad.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        bad.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        BizException e = catchThrowableOfType(() -> campaignService.create(store, bad), BizException.class);
+        assertThat(e.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(e.getMessage()).contains("券模板不在当前数据范围");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE name = '门店引用租户模板'", Integer.class)).isZero();
+
+        // 本店券模板：门店可创建、campaign 可创建并启用
+        CouponDtos.CouponTemplateReq tr = new CouponDtos.CouponTemplateReq();
+        tr.setName("门店自有券模板");
+        tr.setScopeType("STORE");
+        tr.setScopeId(101L);
+        tr.setRuleJson(json(couponRule(5)));
+        tr.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        tr.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        tr.setQuotaTotal(10);
+        Long ownTpl = couponService.createTemplate(store, tr).getId();
+        couponService.updateTemplateStatus(store, ownTpl, "ENABLED");
+
+        ActivityDtos.ActivityReq good = new ActivityDtos.ActivityReq();
+        good.setName("门店引用本店模板");
+        good.setScopeType("STORE");
+        good.setScopeId(101L);
+        good.setRuleJson(json(rule(11L, ownTpl, 1, true)));
+        good.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        good.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        Long cid = campaignService.create(store, good).getId();
+        ActivityDtos.ActivityVO enabled = activityService.updateStatus(store, cid, "ENABLED");
+        assertThat(enabled.getStatus()).isEqualTo("ENABLED");
+    }
+
+    @Test
+    @DisplayName("DEF-016：启用 campaign 时引用券模板未启用 → 40001 明确提示（创建可草稿，启用前模板须已启用）")
+    void campaignEnableRequiresTemplateEnabled() {
+        CouponDtos.CouponTemplateReq tr = new CouponDtos.CouponTemplateReq();
+        tr.setName("草稿券模板");
+        tr.setRuleJson(json(couponRule(5)));
+        tr.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        tr.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        tr.setQuotaTotal(10);
+        Long draftTpl = couponService.createTemplate(ctx(TENANT), tr).getId();
+
+        Long cid = createCampaign("引用草稿模板的campaign", rule(11L, draftTpl, 1, true)).getId();
+        BizException e = catchThrowableOfType(
+                () -> activityService.updateStatus(ctx(TENANT), cid, "ENABLED"), BizException.class);
+        assertThat(e.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(e.getMessage()).contains("券模板未启用");
+        assertThat(jdbc.queryForObject("SELECT status FROM mkt_activity WHERE id = ?", String.class, cid)).isEqualTo("DRAFT");
     }
 }

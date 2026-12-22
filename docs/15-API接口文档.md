@@ -223,7 +223,7 @@
 | POST | `/api/pay/payments` | 创建支付单（ORDER 可省略——下单自动建；TOPUP 由本接口建） | `{bizType:"ORDER"|"TOPUP", amount, storeId?, memberId?, bizNo?, payNo?}`；响应 `PaymentVO`（`payNo, status, amount, bizType, ...`） |
 | GET | `/api/pay/payments/{payNo}` | 查询支付单（按数据范围） | 响应 `PaymentVO` |
 | POST | `/api/pay/mock-notify` | **模拟支付回调**（幂等；金额校验 40903；FAILED 后再回调 40904） | `{payNo, amount, success}`；响应 `{changed, bizResult, status, ...}`（ORDER→`ORDER:PAID`/trade 通知；TOPUP→含 `giftAmount/balance`） |
-| POST | `/api/pay/refunds` | 退款（累计退款≤支付额） | `{payNo, amount, bizNo?, reason?}`；超退 40001「退款金额超过可退金额」 |
+| POST | `/api/pay/refunds` | 对外退款（仅 TOPUP 等非订单支付单；按支付单归属校验数据范围） | `{payNo, amount, bizNo?, reason?}`；跨店 40301；`bizType=ORDER` 40001「订单退款请调用 /api/trade/orders/{orderNo}/refund」；超退 40001「退款金额超过可退金额」 |
 
 > 支付单号规则：订单支付单 `payNo = "P" + orderNo.substring(1)`；充值 `PT` + 时间 + 序号；退款 `R` 开头；核销码 `RC` + 10 位 Base32。
 

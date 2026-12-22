@@ -133,7 +133,7 @@ public class PayService {
     private void checkAccess(UserContext ctx, PayPayment p) {
         String scope = ctx.getDataScope();
         if ("ALL".equals(scope)) return;
-        if ("STORE".equals(scope)) {
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
             if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(p.getStoreId())) return;
             throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
         }
@@ -269,7 +269,27 @@ public class PayService {
         return toVO(p);
     }
 
-    /** 内部接口（也供 /api/pay/refunds 复用）：模拟退款，校验已支付且累计退款不超支付金额，退款单直接置 SUCCESS。 */
+    /**
+     * 对外退款入口（/api/pay/refunds）：需登录并按支付单归属校验数据范围（DEF-012）。
+     * 订单类支付单（bizType=ORDER）不允许绕过订单状态机直接退款，须走 /api/trade/orders/{orderNo}/refund。
+     */
+    public PayApiDtos.RefundVO refund(UserContext ctx, PayApiDtos.RefundReq req) {
+        if (ctx == null || ctx.getTenantId() == null) throw new BizException(ErrorCode.UNAUTHORIZED, "未登录");
+        if (req == null || !StringUtils.hasText(req.getPayNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "payNo 必填");
+        }
+        PayPayment p = find(ctx.getTenantId(), req.getPayNo().trim());
+        if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
+        checkAccess(ctx, p);
+        if ("ORDER".equalsIgnoreCase(p.getBizType())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "订单退款请调用 /api/trade/orders/{orderNo}/refund");
+        }
+        req.setTenantId(ctx.getTenantId());
+        req.setPayNo(p.getPayNo());
+        return refund(req);
+    }
+
+    /** 内部接口（供 trade 订单退款编排通过 Feign 调用）：模拟退款，校验已支付且累计退款不超支付金额，退款单直接置 SUCCESS。 */
     public PayApiDtos.RefundVO refund(PayApiDtos.RefundReq req) {
         if (req == null || req.getTenantId() == null || !StringUtils.hasText(req.getPayNo())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/payNo 必填");

@@ -99,6 +99,7 @@ public class ActivityService {
             replaceSkus(a, req.getSkus());
         }
         validateByTypeWithChildren(a, true);
+        validateDirectedCampaignRef(ctx, a, false);
         cache.evictTenant(tenantId);
         return toVO(a, true);
     }
@@ -155,6 +156,7 @@ public class ActivityService {
         a.setUpdatedAt(LocalDateTime.now());
         activityMapper.updateById(a);
         validateByTypeWithChildren(a, false);
+        validateDirectedCampaignRef(ctx, a, "ENABLED".equals(a.getStatus()));
         cache.evictTenant(a.getTenantId());
         return toVO(a, true);
     }
@@ -167,6 +169,7 @@ public class ActivityService {
         MktActivity a = requireAccessible(ctx, id);
         if ("ENABLED".equals(status)) {
             validateByTypeWithChildren(a, true);
+            validateDirectedCampaignRef(ctx, a, true);
             if (a.getEndTime().isBefore(LocalDateTime.now())) {
                 throw new BizException(ErrorCode.ACTIVITY_NOT_IN_TIME, "活动结束时间已过，无法启用");
             }
@@ -400,6 +403,35 @@ public class ActivityService {
     private boolean allCouponItems(List<MktActivityItem> items) {
         for (MktActivityItem it : items) if (!"COUPON".equals(it.getItemType())) return false;
         return true;
+    }
+
+    /**
+     * 精准营销（COUPON_DIRECTED）引用的券模板校验（DEF-016）：
+     * 创建/修改/启用时即校验券模板在当前操作人数据范围内；启用时还要求模板已启用，避免「可创建可启用不可执行」。
+     */
+    private void validateDirectedCampaignRef(UserContext ctx, MktActivity a, boolean enabling) {
+        if (!"COUPON_DIRECTED".equals(a.getActivityType())) return;
+        JsonNode rule = parse(a.getRuleJson());
+        long couponId = rule == null ? 0L : rule.path("couponActivityId").asLong(0L);
+        if (couponId <= 0) return; // 类型/必填校验由 validateByTypeWithChildren 负责
+        MktActivity tpl = activityMapper.selectById(couponId);
+        if (tpl == null || !a.getTenantId().equals(tpl.getTenantId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "引用的券模板不存在: " + couponId);
+        }
+        if (!"COUPON".equals(tpl.getActivityType())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "引用的券模板类型不是 COUPON: " + couponId);
+        }
+        try {
+            requireAccessible(ctx, couponId);
+        } catch (BizException e) {
+            if (e.getCode() == ErrorCode.FORBIDDEN.getCode()) {
+                throw new BizException(ErrorCode.FORBIDDEN, "引用的券模板不在当前数据范围: " + couponId);
+            }
+            throw e;
+        }
+        if (enabling && !"ENABLED".equals(tpl.getStatus())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "引用的券模板未启用: " + couponId);
+        }
     }
 
     private void checkCouponRef(Long tenantId, Long couponActivityId, String label) {

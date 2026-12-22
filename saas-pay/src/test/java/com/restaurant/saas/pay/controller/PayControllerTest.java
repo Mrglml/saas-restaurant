@@ -1,5 +1,6 @@
 package com.restaurant.saas.pay.controller;
 
+import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.exception.BizException;
@@ -78,5 +79,26 @@ class PayControllerTest {
         assertThat(r.getData().getStatus()).isEqualTo("SUCCESS");
         verify(service).assertNotifyAccess(UserContextHolder.get(), "PT-1");
         verify(service).mockNotify(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("DEF-012：/api/pay/refunds 需登录并透传 UserContext 做范围校验")
+    void refundRequiresLoginAndPassesContext() {
+        PayService service = mock(PayService.class);
+        PayController controller = new PayController(service, true);
+        PayApiDtos.RefundReq req = new PayApiDtos.RefundReq();
+        req.setPayNo("PT-1");
+        assertThat(catchThrowableOfType(() -> controller.refund(req), BizException.class).getCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED.getCode());
+        verifyNoInteractions(service);
+
+        admin();
+        PayApiDtos.RefundVO vo = new PayApiDtos.RefundVO();
+        vo.setRefundNo("R-1");
+        when(service.refund(UserContextHolder.get(), req)).thenReturn(vo);
+        R<PayApiDtos.RefundVO> r = controller.refund(req);
+        assertThat(r.getCode()).isZero();
+        assertThat(r.getData().getRefundNo()).isEqualTo("R-1");
+        verify(service).refund(UserContextHolder.get(), req);
     }
 }

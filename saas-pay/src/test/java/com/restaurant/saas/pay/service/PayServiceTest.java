@@ -570,4 +570,51 @@ class PayServiceTest {
         assertThat(catchThrowableOfType(() -> payService.getPayment(otherTenant, "PT-ACCESS-1"), BizException.class).getCode())
                 .isEqualTo(ErrorCode.NOT_FOUND.getCode());
     }
+
+    @Test
+    @DisplayName("DEF-012：对外退款按数据范围校验→跨店 40301 且不落退款单；ORDER 支付单禁止绕过订单状态机（40001）")
+    void externalRefundScopeAndOrderGuard() {
+        // 102 店订单支付单
+        PayApiDtos.PaymentCreateReq r = createReq("PT-REF-SCOPE", "ORDER", "O-REF-SCOPE", "50.00");
+        r.setStoreId(102L);
+        payService.createPayment(r);
+        payService.mockNotify(notifyReq("PT-REF-SCOPE", "50.00", true));
+
+        PayApiDtos.RefundReq req = new PayApiDtos.RefundReq();
+        req.setPayNo("PT-REF-SCOPE");
+        req.setAmount(new BigDecimal("1.00"));
+        // 101 店账号越权退款 102 店支付单 → 40301，pay_refund 无新增
+        BizException forbidden = catchThrowableOfType(
+                () -> payService.refund(ctx("STORE", 3L, 101L), req), BizException.class);
+        assertThat(forbidden.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = 'PT-REF-SCOPE'", Integer.class)).isZero();
+
+        // 连锁管理员对 ORDER 支付单直接退款 → 40001 指引走订单退款编排
+        BizException orderGuard = catchThrowableOfType(
+                () -> payService.refund(ctx("ALL", 1L), req), BizException.class);
+        assertThat(orderGuard.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(orderGuard.getMessage()).contains("/api/trade/orders/{orderNo}/refund");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = 'PT-REF-SCOPE'", Integer.class)).isZero();
+
+        // 本店账号对 ORDER 支付单同样不可绕过状态机
+        BizException ownStoreOrder = catchThrowableOfType(
+                () -> payService.refund(ctx("STORE", 3L, 102L), req), BizException.class);
+        assertThat(ownStoreOrder.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        // 充值类（TOPUP）保留对外退款：本店可退、跨店 40301
+        PayApiDtos.PaymentCreateReq topup = createReq("PT-REF-TOPUP", "TOPUP", "T-REF-TOPUP", "20.00");
+        topup.setStoreId(102L);
+        payService.createPayment(topup);
+        payService.mockNotify(notifyReq("PT-REF-TOPUP", "20.00", true));
+        PayApiDtos.RefundReq tr = new PayApiDtos.RefundReq();
+        tr.setPayNo("PT-REF-TOPUP");
+        tr.setAmount(new BigDecimal("5.00"));
+        BizException crossTopup = catchThrowableOfType(
+                () -> payService.refund(ctx("STORE", 3L, 101L), tr), BizException.class);
+        assertThat(crossTopup.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        PayApiDtos.RefundVO ok = payService.refund(ctx("STORE", 3L, 102L), tr);
+        assertThat(ok.getStatus()).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = 'PT-REF-TOPUP' AND status = 'SUCCESS'",
+                Integer.class)).isEqualTo(1);
+    }
 }
