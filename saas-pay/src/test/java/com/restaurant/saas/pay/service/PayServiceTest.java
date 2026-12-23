@@ -2,6 +2,10 @@ package com.restaurant.saas.pay.service;
 
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
+import com.restaurant.saas.api.member.MemberApiDtos;
+import com.restaurant.saas.api.member.MemberFeignClient;
+import com.restaurant.saas.api.org.OrgFeignClient;
+import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.api.trade.TradeApiDtos;
 import com.restaurant.saas.api.trade.TradeFeignClient;
@@ -23,13 +27,17 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +66,12 @@ class PayServiceTest {
     private TradeFeignClient tradeFeignClient;
     @MockBean
     private MarketingFeignClient marketingFeignClient;
+    @MockBean
+    private MemberFeignClient memberFeignClient;
+    @MockBean
+    private OrgFeignClient orgFeignClient;
+
+    private MarketingApiDtos.TopupSettleResp settleResp;
 
     @BeforeEach
     void setUp() {
@@ -71,14 +85,27 @@ class PayServiceTest {
         paid.setStatus("PAID");
         when(tradeFeignClient.orderPaid(any(), any())).thenReturn(paid);
 
-        MarketingApiDtos.TopupSettleResp settle = new MarketingApiDtos.TopupSettleResp();
-        settle.setMemberId(7L);
-        settle.setAmount(new BigDecimal("100.00"));
-        settle.setGiftAmount(new BigDecimal("20.00"));
-        settle.setGiftPoints(200);
-        settle.setBalance(new BigDecimal("300.00"));
-        settle.setCouponInstanceIds(Arrays.asList(11L, 12L));
-        when(marketingFeignClient.settleTopup(any())).thenReturn(settle);
+        settleResp = new MarketingApiDtos.TopupSettleResp();
+        settleResp.setMemberId(7L);
+        settleResp.setAmount(new BigDecimal("100.00"));
+        settleResp.setGiftAmount(new BigDecimal("20.00"));
+        settleResp.setGiftPoints(200);
+        settleResp.setBalance(new BigDecimal("300.00"));
+        settleResp.setCouponInstanceIds(Arrays.asList(11L, 12L));
+        when(marketingFeignClient.settleTopup(any())).thenReturn(settleResp);
+
+        // 默认会员 7 存在且启用；范围查询返回 [7]
+        MemberApiDtos.MemberBrief m7 = new MemberApiDtos.MemberBrief();
+        m7.setId(7L);
+        m7.setStatus(1);
+        when(memberFeignClient.getMember(eq(7L), eq(TENANT))).thenReturn(m7);
+        when(memberFeignClient.memberIdsByScope(anyLong(), any(), any(), anyInt()))
+                .thenReturn(new ArrayList<>(Collections.singletonList(7L)));
+        OrgStoreDTO store101 = new OrgStoreDTO();
+        store101.setId(101L);
+        store101.setTenantId(TENANT);
+        store101.setBrandId(1L);
+        when(orgFeignClient.getStore(101L)).thenReturn(store101);
     }
 
     @AfterEach
@@ -616,5 +643,140 @@ class PayServiceTest {
         assertThat(ok.getStatus()).isEqualTo("SUCCESS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = 'PT-REF-TOPUP' AND status = 'SUCCESS'",
                 Integer.class)).isEqualTo(1);
+    }
+
+    // ===================== DEF-021 充值创建校验与回调状态机 =====================
+
+    private PayApiDtos.PaymentCreateReq topupReq(String payNo, String amount, Long storeId, Long memberId) {
+        PayApiDtos.PaymentCreateReq r = new PayApiDtos.PaymentCreateReq();
+        r.setPayNo(payNo);
+        r.setBizType("TOPUP");
+        r.setBizNo("BIZ-" + payNo);
+        r.setAmount(new BigDecimal(amount));
+        r.setStoreId(storeId);
+        r.setMemberId(memberId);
+        return r;
+    }
+
+    @Test
+    @DisplayName("DEF-021：建充值单校验会员存在/启用与数据范围、门店范围；本店正常；ALL/BRAND 受控；不落越权支付单")
+    void def021TopupCreateValidationAndScope() {
+        UserContext store101 = ctx("STORE", 3L, 101L);
+
+        // 1) 不存在会员 999999 → 40401，不落支付单
+        when(memberFeignClient.getMember(999999L, 1L)).thenReturn(null);
+        BizException nf = catchThrowableOfType(
+                () -> payService.createTopupPayment(store101, topupReq("PT-D21-MISS", "10.00", 101L, 999999L)),
+                BizException.class);
+        assertThat(nf.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(nf.getMessage()).contains("会员不存在");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment WHERE pay_no = 'PT-D21-MISS'", Integer.class))
+                .isZero();
+
+        // 2) 停用会员 → 40001
+        MemberApiDtos.MemberBrief disabled = new MemberApiDtos.MemberBrief();
+        disabled.setId(8L);
+        disabled.setStatus(0);
+        when(memberFeignClient.getMember(8L, 1L)).thenReturn(disabled);
+        BizException dis = catchThrowableOfType(
+                () -> payService.createTopupPayment(store101, topupReq("PT-D21-DIS", "10.00", 101L, 8L)), BizException.class);
+        assertThat(dis.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(dis.getMessage()).contains("停用");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment WHERE pay_no = 'PT-D21-DIS'", Integer.class))
+                .isZero();
+
+        // 3) 跨店会员 1002（存在启用，但不在 101 店范围）→ 40301
+        MemberApiDtos.MemberBrief m1002 = new MemberApiDtos.MemberBrief();
+        m1002.setId(1002L);
+        m1002.setStatus(1);
+        when(memberFeignClient.getMember(1002L, 1L)).thenReturn(m1002);
+        BizException crossMember = catchThrowableOfType(
+                () -> payService.createTopupPayment(store101, topupReq("PT-D21-CROSSM", "20.00", 101L, 1002L)),
+                BizException.class);
+        assertThat(crossMember.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(crossMember.getMessage()).contains("会员超出数据范围");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment WHERE pay_no = 'PT-D21-CROSSM'", Integer.class))
+                .isZero();
+
+        // 4) 跨店 storeId 102 → 40301，不落支付单
+        BizException crossStore = catchThrowableOfType(
+                () -> payService.createTopupPayment(store101, topupReq("PT-D21-CROSSS", "30.00", 102L, 7L)),
+                BizException.class);
+        assertThat(crossStore.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(crossStore.getMessage()).contains("门店超出数据范围");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_payment WHERE pay_no = 'PT-D21-CROSSS'", Integer.class))
+                .isZero();
+
+        // 5) 本店会员 + 本店门店 → 成功 INIT；同 payNo 重放幂等
+        PayApiDtos.PaymentVO own = payService.createTopupPayment(store101, topupReq("PT-D21-OK", "20.00", 101L, 7L));
+        assertThat(own.getStatus()).isEqualTo("INIT");
+        assertThat(own.getStoreId()).isEqualTo(101L);
+        assertThat(own.getMemberId()).isEqualTo(7L);
+        assertThat(payService.createTopupPayment(store101, topupReq("PT-D21-OK", "20.00", 101L, 7L)).getId())
+                .isEqualTo(own.getId());
+
+        // 6) ALL 不限门店/会员范围（可为 102 店与 1002 建单）
+        PayApiDtos.PaymentVO allVo = payService.createTopupPayment(ctx("ALL", 1L),
+                topupReq("PT-D21-ALL", "20.00", 102L, 1002L));
+        assertThat(allVo.getStatus()).isEqualTo("INIT");
+        assertThat(allVo.getStoreId()).isEqualTo(102L);
+
+        // 7) BRAND：门店非本品牌 → 40301；本品牌门店 + 本品牌会员 → 成功
+        UserContext brand = ctx("BRAND", 2L);
+        brand.setBrandId(1L);
+        OrgStoreDTO otherBrandStore = new OrgStoreDTO();
+        otherBrandStore.setId(103L);
+        otherBrandStore.setTenantId(1L);
+        otherBrandStore.setBrandId(2L);
+        when(orgFeignClient.getStore(103L)).thenReturn(otherBrandStore);
+        BizException brandDenied = catchThrowableOfType(
+                () -> payService.createTopupPayment(brand, topupReq("PT-D21-BRANDX", "10.00", 103L, 7L)),
+                BizException.class);
+        assertThat(brandDenied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(brandDenied.getMessage()).contains("门店超出数据范围");
+        when(memberFeignClient.memberIdsByScope(eq(1L), eq(1L), any(), anyInt()))
+                .thenReturn(new ArrayList<>(Arrays.asList(7L, 1002L)));
+        PayApiDtos.PaymentVO brandOk = payService.createTopupPayment(brand,
+                topupReq("PT-D21-BRAND", "10.00", 101L, 1002L));
+        assertThat(brandOk.getStatus()).isEqualTo("INIT");
+    }
+
+    @Test
+    @DisplayName("DEF-021：充值结算失败回置 INIT 并清 notify_time（不悬停 SUCCESS），重放回调成功入账且幂等")
+    void def021TopupSettleFailureRevertsAndRetryHeals() {
+        String payNo = newPayment("TOPUP", "TOPUP-D21-SETTLE", "100.00");
+        doThrow(new BizException(ErrorCode.SERVICE_BUSY, "营销服务不可用"))
+                .doReturn(settleResp)
+                .when(marketingFeignClient).settleTopup(any());
+
+        BizException ex = catchThrowableOfType(
+                () -> payService.mockNotify(notifyReq(payNo, "100.00", true)), BizException.class);
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+        // 结算失败：支付单回置 INIT，notify_time 清空，不出现 SUCCESS 悬挂
+        assertThat(payStatus(payNo)).isEqualTo("INIT");
+        assertThat(jdbc.queryForObject("SELECT notify_time FROM pay_payment WHERE pay_no = ?",
+                java.sql.Timestamp.class, payNo)).isNull();
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .isEqualTo("ERROR:营销服务不可用");
+
+        // 重放回调：重新置 SUCCESS 并完成结算，赠金/积分/余额正确回填
+        PayDtos.NotifyVO replay = payService.mockNotify(notifyReq(payNo, "100.00", true));
+        assertThat(replay.getStatus()).isEqualTo("SUCCESS");
+        assertThat(replay.getChanged()).isTrue();
+        assertThat(replay.getGiftAmount()).isEqualByComparingTo("20.00");
+        assertThat(replay.getGiftPoints()).isEqualTo(200);
+        assertThat(replay.getBalance()).isEqualByComparingTo("300.00");
+        assertThat(replay.getBizResult()).isEqualTo("TOPUP:gift=20.00,points=200");
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT notify_time FROM pay_payment WHERE pay_no = ?",
+                java.sql.Timestamp.class, payNo)).isNotNull();
+
+        // 再次回调：状态幂等（changed=false），仍幂等重推结算
+        PayDtos.NotifyVO again = payService.mockNotify(notifyReq(payNo, "100.00", true));
+        assertThat(again.getStatus()).isEqualTo("SUCCESS");
+        assertThat(again.getChanged()).isFalse();
+        assertThat(again.getBizResult()).isEqualTo("TOPUP:gift=20.00,points=200");
+        verify(marketingFeignClient, times(3)).settleTopup(any());
+        assertThat(logCount(payNo)).isEqualTo(3);
     }
 }

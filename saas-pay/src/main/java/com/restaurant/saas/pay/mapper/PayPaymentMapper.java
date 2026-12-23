@@ -22,6 +22,11 @@ public interface PayPaymentMapper extends BaseMapper<PayPayment> {
             + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT'")
     int markFailed(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);
 
+    /** 充值结算失败回滚（DEF-021）：本次刚置 SUCCESS 的支付单回置 INIT 并清空 notify_time，允许回调重试。 */
+    @Update("UPDATE pay_payment SET status = 'INIT', notify_time = NULL, updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'SUCCESS' AND biz_type = 'TOPUP'")
+    int revertSuccess(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);
+
     @Update("UPDATE pay_payment SET status = 'CLOSED', updated_at = CURRENT_TIMESTAMP "
             + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT'")
     int markClosed(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);

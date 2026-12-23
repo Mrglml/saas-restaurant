@@ -4,6 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
+import com.restaurant.saas.api.member.MemberApiDtos;
+import com.restaurant.saas.api.member.MemberFeignClient;
+import com.restaurant.saas.api.org.OrgFeignClient;
+import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.pay.PayApiDtos;
 import com.restaurant.saas.api.support.FeignErrorUtil;
 import com.restaurant.saas.api.trade.TradeApiDtos;
@@ -50,14 +54,19 @@ public class PayService {
     private final PayNotifyLogMapper notifyLogMapper;
     private final TradeFeignClient tradeFeignClient;
     private final MarketingFeignClient marketingFeignClient;
+    private final MemberFeignClient memberFeignClient;
+    private final OrgFeignClient orgFeignClient;
 
     public PayService(PayPaymentMapper paymentMapper, PayRefundMapper refundMapper, PayNotifyLogMapper notifyLogMapper,
-                      TradeFeignClient tradeFeignClient, MarketingFeignClient marketingFeignClient) {
+                      TradeFeignClient tradeFeignClient, MarketingFeignClient marketingFeignClient,
+                      MemberFeignClient memberFeignClient, OrgFeignClient orgFeignClient) {
         this.paymentMapper = paymentMapper;
         this.refundMapper = refundMapper;
         this.notifyLogMapper = notifyLogMapper;
         this.tradeFeignClient = tradeFeignClient;
         this.marketingFeignClient = marketingFeignClient;
+        this.memberFeignClient = memberFeignClient;
+        this.orgFeignClient = orgFeignClient;
     }
 
     public static String nextPayNo() {
@@ -80,6 +89,87 @@ public class PayService {
     }
 
     // ===================== 支付单 =====================
+
+    /**
+     * 对外充值支付单创建（/api/pay/payments，DEF-021）：在幂等返回前完成数据范围与会员校验。
+     * - storeId 非 0：ALL 不限；BRAND 校验门店归属本品牌；STORE/CUSTOM 校验 storeIds 包含；越权 40301；
+     * - memberId：必须存在且启用（不存在 40401、停用 40001），且在操作人会员范围内（越权 40301）。
+     */
+    public PayApiDtos.PaymentVO createTopupPayment(UserContext ctx, PayApiDtos.PaymentCreateReq req) {
+        if (ctx == null || ctx.getTenantId() == null) throw new BizException(ErrorCode.UNAUTHORIZED, "未登录");
+        if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        req.setTenantId(ctx.getTenantId());
+        Long memberId = req.getMemberId();
+        if (memberId == null || memberId <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 必填");
+        Long storeId = req.getStoreId() == null ? 0L : req.getStoreId();
+        if (storeId < 0) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 非法");
+        if (storeId > 0) assertStoreScope(ctx, storeId);
+        assertTopupMember(ctx, memberId);
+        return createPayment(req);
+    }
+
+    private void assertStoreScope(UserContext ctx, Long storeId) {
+        String scope = ctx.getDataScope();
+        if (scope == null) throw new BizException(ErrorCode.FORBIDDEN, "门店超出数据范围");
+        if ("ALL".equals(scope)) return;
+        if ("BRAND".equals(scope)) {
+            OrgStoreDTO store;
+            try {
+                store = orgFeignClient.getStore(storeId);
+            } catch (Exception e) {
+                throw new BizException(ErrorCode.SERVICE_BUSY, "组织服务不可用");
+            }
+            if (store == null || !ctx.getTenantId().equals(store.getTenantId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "门店不存在: " + storeId);
+            }
+            if (ctx.getBrandId() != null && ctx.getBrandId().equals(store.getBrandId())) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "门店超出数据范围");
+        }
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(storeId)) return;
+            throw new BizException(ErrorCode.FORBIDDEN, "门店超出数据范围");
+        }
+        throw new BizException(ErrorCode.FORBIDDEN, "门店超出数据范围");
+    }
+
+    private void assertTopupMember(UserContext ctx, Long memberId) {
+        MemberApiDtos.MemberBrief m;
+        try {
+            m = memberFeignClient.getMember(memberId, ctx.getTenantId());
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (m == null || m.getId() == null) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在: " + memberId);
+        if (m.getStatus() != null && m.getStatus() != 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用: " + memberId);
+        }
+        String scope = ctx.getDataScope();
+        if ("ALL".equals(scope)) return;
+        if (scope == null) throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        List<Long> allowed;
+        try {
+            if ("BRAND".equals(scope)) {
+                if (ctx.getBrandId() == null) throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, 5000);
+            } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+                if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) {
+                    throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+                }
+                allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), 5000);
+            } else {
+                throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+            }
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (allowed == null || !allowed.contains(memberId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "会员超出数据范围");
+        }
+    }
 
     /** 建支付单（幂等：同 tenant + payNo 直接返回已有单）。trade 下单 / 充值共用。 */
     public PayApiDtos.PaymentVO createPayment(PayApiDtos.PaymentCreateReq req) {
@@ -167,6 +257,7 @@ public class PayService {
         if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
         checkAccess(ctx, p);
         boolean success = req.getSuccess() == null || req.getSuccess();
+        boolean revertableTopup = false;
         try {
             if (scale2(req.getAmount()).compareTo(scale2(p.getAmount())) != 0) {
                 throw new BizException(ErrorCode.PAY_AMOUNT_MISMATCH, "回调金额 " + scale2(req.getAmount()).toPlainString()
@@ -199,6 +290,8 @@ public class PayService {
                     throw new BizException(ErrorCode.STATE_CHANGED, "支付单状态已变化: " + p.getStatus());
                 }
                 changed = rows > 0;
+                // 充值结算与「支付成功」解耦（DEF-021）：本次刚置 SUCCESS 且结算失败时回置 INIT，避免悬挂
+                revertableTopup = changed && "TOPUP".equals(p.getBizType());
             } else {
                 throw new BizException(ErrorCode.STATE_CHANGED, "支付单当前状态不可支付: " + p.getStatus());
             }
@@ -248,6 +341,14 @@ public class PayService {
             writeLog(p, req, vo.getBizResult());
             return vo;
         } catch (RuntimeException e) {
+            if (revertableTopup) {
+                try {
+                    paymentMapper.revertSuccess(p.getTenantId(), p.getPayNo());
+                    p = find(p.getTenantId(), p.getPayNo());
+                } catch (Exception re) {
+                    log.error("充值结算失败回滚支付单状态失败 payNo={}", p.getPayNo(), re);
+                }
+            }
             writeLog(p, req, "ERROR:" + e.getMessage());
             throw e;
         }

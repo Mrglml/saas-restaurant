@@ -14,6 +14,7 @@ import com.restaurant.saas.api.trade.TradeApiDtos;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.product.dto.AiDtos;
 import com.restaurant.saas.product.service.AiOrderAssistantService.Dish;
 import org.slf4j.Logger;
@@ -57,13 +58,16 @@ public class OrderAgentTools {
     private final MemberFeignClient memberFeignClient;
     private final MarketingFeignClient marketingFeignClient;
     private final TradeFeignClient tradeFeignClient;
+    private final OrgStoreLookupService orgLookup;
 
     public OrderAgentTools(AiOrderAssistantService assistantService, MemberFeignClient memberFeignClient,
-                           MarketingFeignClient marketingFeignClient, TradeFeignClient tradeFeignClient) {
+                           MarketingFeignClient marketingFeignClient, TradeFeignClient tradeFeignClient,
+                           OrgStoreLookupService orgLookup) {
         this.assistantService = assistantService;
         this.memberFeignClient = memberFeignClient;
         this.marketingFeignClient = marketingFeignClient;
         this.tradeFeignClient = tradeFeignClient;
+        this.orgLookup = orgLookup;
     }
 
     /** 工具执行结果：ok + 中文摘要 + 结构化数据（可含 reply 供规则模式直接作最终回复）。 */
@@ -376,6 +380,8 @@ public class OrderAgentTools {
     private ToolOutcome getMemberInfo(UserContext ctx, JsonNode args) {
         Long memberId = longOf(args, "memberId");
         if (memberId == null || memberId <= 0) return fail("memberId 必填（正整数）", null);
+        ToolOutcome denied = checkMemberScope(ctx, memberId);
+        if (denied != null) return denied;
         MemberApiDtos.MemberBrief m;
         try {
             m = memberFeignClient.getMember(memberId, ctx.getTenantId());
@@ -404,6 +410,8 @@ public class OrderAgentTools {
     private ToolOutcome listMemberCoupons(UserContext ctx, JsonNode args) {
         Long memberId = longOf(args, "memberId");
         if (memberId == null || memberId <= 0) return fail("memberId 必填（正整数）", null);
+        ToolOutcome denied = checkMemberScope(ctx, memberId);
+        if (denied != null) return denied;
         String status = text(args, "status");
         if (StringUtils.hasText(status)) status = status.trim().toUpperCase();
         int limit = intOf(args, "limit", 10);
@@ -484,6 +492,12 @@ public class OrderAgentTools {
             return fail("查询订单 " + orderNo + " 失败：" + (be.getMessage() == null ? e.getMessage() : be.getMessage()), null);
         }
         if (o == null) return fail("订单 " + orderNo + " 不存在", null);
+        // 订单归属门店需在当前操作人数据范围内（DEF-017）：范围外不返回任何订单金额/商品明细
+        try {
+            if (!orderStoreInScope(ctx, o.getStoreId())) return fail("该订单不在您的数据范围内", null);
+        } catch (BizException e) {
+            return fail("查询订单 " + orderNo + " 失败：" + e.getMessage(), null);
+        }
         StringBuilder items = new StringBuilder();
         if (o.getItems() != null) {
             for (TradeApiDtos.OrderItemBrief it : o.getItems()) {
@@ -514,6 +528,54 @@ public class OrderAgentTools {
         data.set("items", MAPPER.valueToTree(o.getItems() == null ? new ArrayList<>() : o.getItems()));
         data.put("reply", reply);
         return ok("订单 " + o.getOrderNo() + " 状态 " + o.getStatus() + "，应付 ¥" + money(o.getPayableAmount()), data);
+    }
+
+    // ===================== 数据范围校验（DEF-017） =====================
+
+    /**
+     * 内部只读接口按租户放行，工具层必须先按操作人数据范围收敛：
+     * ALL 不限；BRAND 本品牌会员；STORE/CUSTOM 本店会员；其他/缺范围一律拒绝。
+     */
+    private boolean memberInScope(UserContext ctx, Long memberId) {
+        String scope = ctx.getDataScope();
+        if (scope == null) return false;
+        if ("ALL".equals(scope)) return true;
+        List<Long> allowed;
+        if ("BRAND".equals(scope)) {
+            if (ctx.getBrandId() == null) return false;
+            allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), ctx.getBrandId(), null, 5000);
+        } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+            if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) return false;
+            allowed = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null, ctx.getStoreIds(), 5000);
+        } else {
+            return false;
+        }
+        return allowed != null && allowed.contains(memberId);
+    }
+
+    /** 会员范围校验：返回 null 表示放行，否则返回失败结果（不返回任何会员/券明细）。 */
+    private ToolOutcome checkMemberScope(UserContext ctx, Long memberId) {
+        try {
+            if (memberInScope(ctx, memberId)) return null;
+        } catch (Exception e) {
+            BizException be = FeignErrorUtil.toBiz(e);
+            return fail("查询会员 #" + memberId + " 失败：" + (be.getMessage() == null ? e.getMessage() : be.getMessage()), null);
+        }
+        return fail("该会员不在您的数据范围内", null);
+    }
+
+    /** 订单归属门店范围：ALL 不限；BRAND 本品牌门店；STORE/CUSTOM 本店；门店不存在/越权均视为范围外。 */
+    private boolean orderStoreInScope(UserContext ctx, Long storeId) {
+        String scope = ctx.getDataScope();
+        if ("ALL".equals(scope)) return true;
+        if (storeId == null || storeId <= 0) return false;
+        try {
+            orgLookup.checkStoreAccess(ctx, storeId);
+            return true;
+        } catch (BizException e) {
+            if (e.getCode() == ErrorCode.FORBIDDEN.getCode() || e.getCode() == ErrorCode.NOT_FOUND.getCode()) return false;
+            throw e;
+        }
     }
 
     // ===================== 参数解析工具 =====================

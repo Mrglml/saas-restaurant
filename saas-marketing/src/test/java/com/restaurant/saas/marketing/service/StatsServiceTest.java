@@ -1,6 +1,9 @@
 package com.restaurant.saas.marketing.service;
 
+import com.restaurant.saas.api.member.MemberFeignClient;
 import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.marketing.dto.OtherDtos;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -8,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -15,10 +19,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,6 +55,9 @@ class StatsServiceTest {
     private JdbcTemplate jdbc;
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private MemberFeignClient memberFeignClient;
 
     @BeforeEach
     void clean() {
@@ -209,7 +223,8 @@ class StatsServiceTest {
     @DisplayName("报表接口：按网关租户上下文隔离（租户 2 只见自己的数据），缺上下文 401/40101")
     void reportEndpointTenantIsolation() throws Exception {
         mockMvc.perform(get("/api/marketing/stats/coupon-points")
-                        .header("X-User-Id", "1").header("X-Tenant-Id", "1").header("X-Permissions", "*"))
+                        .header("X-User-Id", "1").header("X-Tenant-Id", "1").header("X-Data-Scope", "ALL")
+                        .header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.coupon.total").value(5))
@@ -226,7 +241,8 @@ class StatsServiceTest {
                 .andExpect(jsonPath("$.data.pointsByBiz[0].bizType").value("REGISTER"));
 
         mockMvc.perform(get("/api/marketing/stats/coupon-points")
-                        .header("X-User-Id", "1").header("X-Tenant-Id", "2").header("X-Permissions", "*"))
+                        .header("X-User-Id", "1").header("X-Tenant-Id", "2").header("X-Data-Scope", "ALL")
+                        .header("X-Permissions", "*"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.coupon.total").value(1))
                 .andExpect(jsonPath("$.data.points.rewardPointsIssued").value(999))
@@ -237,5 +253,138 @@ class StatsServiceTest {
         mockMvc.perform(get("/api/marketing/stats/coupon-points"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    // ===================== DEF-018 数据范围 =====================
+
+    private UserContext scopeCtx(long tenantId, String scope, long userId, Long... storeIds) {
+        UserContext c = new UserContext();
+        c.setTenantId(tenantId);
+        c.setUserId(userId);
+        c.setDataScope(scope);
+        c.setStoreIds(new ArrayList<>(Arrays.asList(storeIds)));
+        return c;
+    }
+
+    private void insertInstanceOnActivity(long tenantId, long activityId, String code, long memberId,
+                                          String status, String grantType) {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("INSERT INTO mkt_coupon_instance (tenant_id, activity_id, code, member_id, name, coupon_type, "
+                        + "threshold_amount, discount_amount, discount_rate, scope_type, scope_id, valid_from, valid_to, "
+                        + "status, grant_type, transfer_count, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, '测试券', 'FIXED', 50.00, 10.00, 1.00, 'TENANT', ?, ?, ?, ?, ?, 0, ?, ?)",
+                tenantId, activityId, code, memberId, tenantId, now.minusDays(30), now.plusDays(30),
+                status, grantType, now, now);
+    }
+
+    private void insertRewardOnActivity(long tenantId, long activityId, long memberId, String bizType,
+                                        String rewardsJson, String status) {
+        jdbc.update("INSERT INTO mkt_reward_record (tenant_id, member_id, activity_id, biz_key, biz_type, rewards_json, "
+                        + "status, fail_reason) VALUES (?, ?, ?, ?, ?, ?, ?, '')",
+                tenantId, memberId, activityId, "K-" + System.nanoTime(), bizType, rewardsJson, status);
+    }
+
+    @Test
+    @DisplayName("DEF-018：活动报表仅统计范围内活动/会员、越权 activityId 40301；券积分报表按范围会员过滤；ALL 全量；空范围零值")
+    void def018StatsAndReportScopedByDataScope() {
+        jdbc.update("INSERT INTO mkt_activity (id, tenant_id, name, activity_type, scope_type, scope_id, rule_json, "
+                + "start_time, end_time, quota_total, quota_used, status) VALUES "
+                + "(1, 1, '租户券模板', 'COUPON', 'TENANT', 1, '{}', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 100, 0, 'ENABLED'),"
+                + "(2, 1, '101店活动', 'COUPON', 'STORE', 101, '{}', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 100, 0, 'ENABLED'),"
+                + "(3, 1, '102店活动', 'COUPON', 'STORE', 102, '{}', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 100, 0, 'ENABLED'),"
+                + "(10, 1, '积分商城', 'POINTS_MALL', 'TENANT', 1, '{}', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 0, 0, 'ENABLED')");
+        // 活动 2 的券/发奖：1001（101 店）与 1002（102 店）各一条
+        insertInstanceOnActivity(1L, 2L, "CP-A2-101", 1001L, "UNUSED", "MANUAL");
+        insertInstanceOnActivity(1L, 2L, "CP-A2-102", 1002L, "UNUSED", "MANUAL");
+        insertRewardOnActivity(1L, 2L, 1001L, "SIGN_IN", "{\"rewards\":[{\"type\":\"POINT\",\"points\":20}]}", "SUCCESS");
+        insertRewardOnActivity(1L, 2L, 1002L, "SIGN_IN", "{\"rewards\":[{\"type\":\"POINT\",\"points\":30}]}", "SUCCESS");
+
+        when(memberFeignClient.memberIdsByScope(anyLong(), any(), any(), anyInt())).thenAnswer(inv -> {
+            Object brandId = inv.getArgument(1);
+            Object storeIds = inv.getArgument(2);
+            if (brandId instanceof Number) return new ArrayList<>(Arrays.asList(1001L, 1002L));
+            if (storeIds instanceof List) {
+                List<?> ids = (List<?>) storeIds;
+                List<Long> out = new ArrayList<>();
+                if (ids.contains(101L)) out.add(1001L);
+                if (ids.contains(102L)) out.add(1002L);
+                return out;
+            }
+            return new ArrayList<Long>();
+        });
+
+        UserContext store101 = scopeCtx(1L, "STORE", 3L, 101L);
+        UserContext store102 = scopeCtx(1L, "STORE", 4L, 102L);
+        UserContext admin = ctx(1L);
+        UserContext emptyScope = scopeCtx(1L, "STORE", 5L, 999L);
+
+        // ===== 活动效果：门店仅可见本店 STORE 活动；统计按范围会员过滤 =====
+        List<OtherDtos.ActivityStatsVO> s101 = statsService.stats(store101, null);
+        assertThat(s101).extracting(OtherDtos.ActivityStatsVO::getActivityId).containsExactly(2L);
+        assertThat(s101.get(0).getCouponGranted()).isEqualTo(1);
+        assertThat(s101.get(0).getRewardSuccess()).isEqualTo(1);
+        List<OtherDtos.ActivityStatsVO> s102 = statsService.stats(store102, null);
+        assertThat(s102).extracting(OtherDtos.ActivityStatsVO::getActivityId).containsExactly(3L);
+        assertThat(s102.get(0).getCouponGranted()).isZero();
+
+        BizException denied = catchThrowableOfType(() -> statsService.stats(store101, 1L), BizException.class);
+        assertThat(denied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        // 他店活动 #3 对门店 101 越权 40301；对门店 102 可见
+        BizException crossStore = catchThrowableOfType(() -> statsService.stats(store101, 3L), BizException.class);
+        assertThat(crossStore.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        List<OtherDtos.ActivityStatsVO> own102 = statsService.stats(store102, 3L);
+        assertThat(own102).hasSize(1);
+        assertThat(own102.get(0).getActivityId()).isEqualTo(3L);
+        BizException notFound = catchThrowableOfType(() -> statsService.stats(store101, 99999L), BizException.class);
+        assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        List<OtherDtos.ActivityStatsVO> own = statsService.stats(store101, 2L);
+        assertThat(own).hasSize(1);
+        assertThat(own.get(0).getCouponGranted()).isEqualTo(1);
+
+        List<OtherDtos.ActivityStatsVO> allStats = statsService.stats(admin, null);
+        assertThat(allStats).extracting(OtherDtos.ActivityStatsVO::getActivityId).containsExactlyInAnyOrder(1L, 2L, 3L, 10L);
+        OtherDtos.ActivityStatsVO a1 = allStats.stream().filter(v -> v.getActivityId() == 1L).findFirst().orElse(null);
+        OtherDtos.ActivityStatsVO a2 = allStats.stream().filter(v -> v.getActivityId() == 2L).findFirst().orElse(null);
+        OtherDtos.ActivityStatsVO a10 = allStats.stream().filter(v -> v.getActivityId() == 10L).findFirst().orElse(null);
+        assertThat(a1).isNotNull();
+        assertThat(a1.getCouponGranted()).isEqualTo(5);
+        assertThat(a1.getCouponUsed()).isEqualTo(1);
+        assertThat(a1.getRewardSuccess()).isEqualTo(3);
+        assertThat(a1.getRewardFailed()).isEqualTo(1);
+        assertThat(a2.getCouponGranted()).isEqualTo(2);
+        assertThat(a2.getRewardSuccess()).isEqualTo(2);
+        assertThat(a10.getExchangeCount()).isEqualTo(2);
+        List<OtherDtos.ActivityStatsVO> emptyStats = statsService.stats(emptyScope, null);
+        assertThat(emptyStats).isEmpty();
+
+        // ===== 券与积分报表：仅范围内会员 =====
+        OtherDtos.CouponPointsReportVO r101 = statsService.couponPointsReport(store101);
+        assertThat(r101.getCoupon().getTotal()).isEqualTo(2);
+        assertThat(r101.getCoupon().getUnused()).isEqualTo(2);
+        assertThat(r101.getPoints().getRewardSuccessCount()).isEqualTo(2);
+        assertThat(r101.getPoints().getRewardPointsIssued()).isEqualTo(70);
+        assertThat(r101.getPoints().getExchangeCount()).isEqualTo(2);
+        assertThat(r101.getPoints().getExchangePointsCost()).isEqualTo(800);
+
+        OtherDtos.CouponPointsReportVO r102 = statsService.couponPointsReport(store102);
+        assertThat(r102.getCoupon().getTotal()).isEqualTo(2);
+        assertThat(r102.getPoints().getRewardSuccessCount()).isEqualTo(2);
+        assertThat(r102.getPoints().getRewardPointsIssued()).isEqualTo(50);
+        assertThat(r102.getPoints().getExchangeCount()).isZero();
+
+        OtherDtos.CouponPointsReportVO allReport = statsService.couponPointsReport(admin);
+        assertThat(allReport.getCoupon().getTotal()).isEqualTo(7);
+        assertThat(allReport.getPoints().getRewardSuccessCount()).isEqualTo(5);
+        assertThat(allReport.getPoints().getRewardPointsIssued()).isEqualTo(120);
+        assertThat(allReport.getPoints().getExchangeCount()).isEqualTo(2);
+
+        // 空范围：零值报表 + 7 天趋势，不抛 IN () 异常
+        OtherDtos.CouponPointsReportVO zero = statsService.couponPointsReport(emptyScope);
+        assertThat(zero.getCoupon().getTotal()).isZero();
+        assertThat(zero.getCoupon().getUsedRate()).isZero();
+        assertThat(zero.getCouponTrend()).hasSize(7);
+        assertThat(zero.getGrantTypes()).isEmpty();
+        assertThat(zero.getPoints().getRewardSuccessCount()).isZero();
+        assertThat(zero.getPoints().getExchangeCount()).isZero();
     }
 }

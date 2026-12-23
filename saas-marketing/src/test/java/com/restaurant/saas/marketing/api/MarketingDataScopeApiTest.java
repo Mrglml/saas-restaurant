@@ -248,4 +248,61 @@ class MarketingDataScopeApiTest {
         // 确认没有任何越权发券流水/新实例
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance", Integer.class)).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("DEF-018：报表接口按数据范围收敛（券积分报表按范围会员；活动报表仅可见活动；越权 activityId 40301）")
+    void def018ReportsScopedByDataScope() throws Exception {
+        // 券与积分报表：种子仅 1 张券实例（会员 1001 = 门店 101）
+        mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "STORE", null, "101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.coupon.total").value(1))
+                .andExpect(jsonPath("$.data.coupon.unused").value(1));
+        mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "STORE", null, "102"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coupon.total").value(0))
+                .andExpect(jsonPath("$.data.coupon.unused").value(0))
+                .andExpect(jsonPath("$.data.couponTrend", hasSize(7)))
+                .andExpect(jsonPath("$.data.points.rewardSuccessCount").value(0));
+        mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "BRAND", 1L, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coupon.total").value(1));
+        mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "ALL", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coupon.total").value(1));
+
+        // 活动效果报表：门店 101 仅可见 STORE 101 活动 #3；门店 102 无可见活动
+        mockMvc.perform(as(get("/api/marketing/stats/activity"), "STORE", null, "101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].activityId").value(3));
+        mockMvc.perform(as(get("/api/marketing/stats/activity"), "STORE", null, "102"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)));
+        mockMvc.perform(as(get("/api/marketing/stats/activity"), "BRAND", 1L, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].activityId").value(3));
+        mockMvc.perform(as(get("/api/marketing/stats/activity"), "ALL", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(12)));
+
+        // 越权 activityId：门店 101 读 TENANT 活动 #1 / 他店活动 #3 → 40301；本店活动 #3 正常
+        mockMvc.perform(as(get("/api/marketing/stats/activity").param("activityId", "1"), "STORE", null, "101"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(as(get("/api/marketing/stats/activity").param("activityId", "3"), "STORE", null, "102"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(as(get("/api/marketing/stats/activity").param("activityId", "3"), "STORE", null, "101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].activityId").value(3));
+        // ALL 指定活动 #1：正常统计（种子券实例 1 张）
+        mockMvc.perform(as(get("/api/marketing/stats/activity").param("activityId", "1"), "ALL", null, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].activityId").value(1))
+                .andExpect(jsonPath("$.data[0].couponGranted").value(1));
+    }
 }

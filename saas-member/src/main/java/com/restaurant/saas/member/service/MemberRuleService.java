@@ -99,10 +99,43 @@ public class MemberRuleService {
 
     public PageResult<MemMemberRuleAudit> auditPage(UserContext ctx, long pageNum, long pageSize) {
         long size = Math.min(Math.max(pageSize, 1), 100);
-        Page<MemMemberRuleAudit> page = auditMapper.selectPage(new Page<>(Math.max(pageNum, 1), size),
-                new LambdaQueryWrapper<MemMemberRuleAudit>()
-                        .eq(MemMemberRuleAudit::getTenantId, ctx.getTenantId())
-                        .orderByDesc(MemMemberRuleAudit::getId));
+        Long tenantId = ctx.getTenantId();
+        String ds = ctx.getDataScope();
+        LambdaQueryWrapper<MemMemberRuleAudit> qw = new LambdaQueryWrapper<MemMemberRuleAudit>()
+                .eq(MemMemberRuleAudit::getTenantId, tenantId)
+                .orderByDesc(MemMemberRuleAudit::getId);
+        // 数据范围收敛（DEF-022）：ALL 全量；BRAND 本租户+本品牌+本品牌门店；STORE/CUSTOM 仅本店 STORE 审计
+        if ("ALL".equals(ds)) {
+            // 连锁管理员：租户全量
+        } else if ("BRAND".equals(ds)) {
+            Long brandId = ctx.getBrandId();
+            List<Long> brandStoreIds = new ArrayList<>();
+            if (brandId != null) {
+                for (com.restaurant.saas.api.org.OrgStoreDTO s : orgLookup.listStoresSafe(tenantId, null, brandId)) {
+                    if (s.getId() != null) brandStoreIds.add(s.getId());
+                }
+            }
+            final Long bid = brandId;
+            qw.and(w -> {
+                w.nested(x -> x.eq(MemMemberRuleAudit::getScopeType, "TENANT")
+                        .eq(MemMemberRuleAudit::getScopeId, tenantId));
+                if (bid != null) {
+                    w.or(x -> x.eq(MemMemberRuleAudit::getScopeType, "BRAND")
+                            .eq(MemMemberRuleAudit::getScopeId, bid));
+                }
+                if (!brandStoreIds.isEmpty()) {
+                    w.or(x -> x.eq(MemMemberRuleAudit::getScopeType, "STORE")
+                            .in(MemMemberRuleAudit::getScopeId, brandStoreIds));
+                }
+            });
+        } else if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {
+            List<Long> storeIds = ctx.getStoreIds();
+            if (storeIds == null || storeIds.isEmpty()) return PageResult.of(0, new ArrayList<>());
+            qw.eq(MemMemberRuleAudit::getScopeType, "STORE").in(MemMemberRuleAudit::getScopeId, storeIds);
+        } else {
+            return PageResult.of(0, new ArrayList<>());
+        }
+        Page<MemMemberRuleAudit> page = auditMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());
     }
 

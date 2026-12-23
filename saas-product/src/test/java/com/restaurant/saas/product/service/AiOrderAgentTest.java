@@ -39,12 +39,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -355,6 +357,196 @@ class AiOrderAgentTest {
         assertThat(toolsOf(missing)).containsExactly("query_order");
         assertThat(missing.getSteps().get(1).getOk()).isFalse();
         assertThat(missing.getReply()).contains("O2026121899999999").contains("不存在");
+    }
+
+    // ===================== DEF-017 工具数据范围 =====================
+
+    @Test
+    @DisplayName("DEF-017：门店 Agent 查他店会员券/资料/订单 → ok=false 不泄漏明细；本店正常；ALL/BRAND 受范围约束；storeId 越权仍 40301")
+    void def017ToolDataScope() {
+        // 101 店范围可见会员 1001，102 店范围可见 1002，品牌范围可见两人
+        doReturn(new ArrayList<>(Collections.singletonList(1001L)))
+                .when(memberFeignClient).memberIdsByScope(1L, null, Collections.singletonList(101L), 5000);
+        doReturn(new ArrayList<>(Collections.singletonList(1002L)))
+                .when(memberFeignClient).memberIdsByScope(1L, null, Collections.singletonList(102L), 5000);
+        doReturn(new ArrayList<>(Arrays.asList(1001L, 1002L)))
+                .when(memberFeignClient).memberIdsByScope(1L, 1L, null, 5000);
+
+        MemberApiDtos.MemberBrief m1001 = new MemberApiDtos.MemberBrief();
+        m1001.setId(1001L);
+        m1001.setName("张小明");
+        m1001.setPhoneMask("139****0301");
+        m1001.setTierNo(2);
+        m1001.setGrowth(360);
+        m1001.setPoints(120);
+        m1001.setBalance(new BigDecimal("88.50"));
+        m1001.setStatus(1);
+        doReturn(m1001).when(memberFeignClient).getMember(1001L, 1L);
+        doReturn(null).when(memberFeignClient).getMember(1002L, 2L);
+
+        MarketingApiDtos.MemberCouponsResp ownCoupons = new MarketingApiDtos.MemberCouponsResp();
+        ownCoupons.setMemberId(1001L);
+        ownCoupons.setTotal(1);
+        ownCoupons.setUsable(1);
+        MarketingApiDtos.MemberCouponBrief c1 = new MarketingApiDtos.MemberCouponBrief();
+        c1.setInstanceId(7001L);
+        c1.setActivityId(100L);
+        c1.setName("满100减20券");
+        c1.setCouponType("FIXED");
+        c1.setThresholdAmount(new BigDecimal("100"));
+        c1.setDiscountAmount(new BigDecimal("20"));
+        c1.setStatus("USABLE");
+        ownCoupons.setCoupons(Collections.singletonList(c1));
+        doReturn(ownCoupons).when(marketingFeignClient).memberCoupons(1001L, 1L, "USABLE", 10);
+
+        TradeApiDtos.OrderBrief ownOrder = new TradeApiDtos.OrderBrief();
+        ownOrder.setOrderNo("O2026122200000001");
+        ownOrder.setOrderType("NORMAL");
+        ownOrder.setStatus("PAID");
+        ownOrder.setStoreId(101L);
+        ownOrder.setMemberId(1001L);
+        ownOrder.setTotalAmount(new BigDecimal("32.00"));
+        ownOrder.setPromoAmount(BigDecimal.ZERO);
+        ownOrder.setCouponAmount(BigDecimal.ZERO);
+        ownOrder.setPointsAmount(BigDecimal.ZERO);
+        ownOrder.setPayableAmount(new BigDecimal("32.00"));
+        ownOrder.setPaidAmount(new BigDecimal("32.00"));
+        ownOrder.setItems(Collections.emptyList());
+        doReturn(ownOrder).when(tradeFeignClient).orderBrief("O2026122200000001", 1L);
+
+        TradeApiDtos.OrderBrief otherOrder = new TradeApiDtos.OrderBrief();
+        otherOrder.setOrderNo("O2026122200000002");
+        otherOrder.setOrderType("NORMAL");
+        otherOrder.setStatus("PAID");
+        otherOrder.setStoreId(102L);
+        otherOrder.setMemberId(1002L);
+        otherOrder.setPayableAmount(new BigDecimal("66.00"));
+        otherOrder.setPaidAmount(new BigDecimal("66.00"));
+        TradeApiDtos.OrderItemBrief otherItem = new TradeApiDtos.OrderItemBrief();
+        otherItem.setProductName("机密商品");
+        otherItem.setQty(1);
+        otherOrder.setItems(Collections.singletonList(otherItem));
+        doReturn(otherOrder).when(tradeFeignClient).orderBrief("O2026122200000002", 1L);
+
+        UserContext store101 = ctx("STORE", Collections.singletonList(101L));
+        store101.setBrandId(1L);
+
+        // 门店请求他店会员（请求体 memberId）→ 工具 ok=false，不调内部会员/券接口、不泄漏券明细
+        AiDtos.OrderAgentVO infoDenied = ask(store101, 101L, 1002L, "查一下会员的积分和余额");
+        assertThat(infoDenied.isSuccess()).isFalse();
+        assertThat(toolsOf(infoDenied)).containsExactly("get_member_info");
+        assertThat(infoDenied.getSteps().get(1).getOk()).isFalse();
+        assertThat(infoDenied.getReply()).contains("该会员不在您的数据范围内").doesNotContain("积分");
+        verify(memberFeignClient, never()).getMember(1002L, 1L);
+
+        AiDtos.OrderAgentVO couponDenied = ask(store101, 101L, 1002L, "查一下这个会员的可用优惠券");
+        assertThat(couponDenied.isSuccess()).isFalse();
+        assertThat(toolsOf(couponDenied)).containsExactly("list_member_coupons");
+        assertThat(couponDenied.getSteps().get(1).getOk()).isFalse();
+        assertThat(couponDenied.getReply()).contains("该会员不在您的数据范围内").doesNotContain("满减").doesNotContain("券名称");
+        verify(marketingFeignClient, never()).memberCoupons(eq(1002L), anyLong(), any(), anyInt());
+
+        // 消息中提取会员 ID 同路径拒绝（不能只校验请求体 memberId）
+        AiDtos.OrderAgentVO msgDenied = ask(store101, 101L, null, "会员1002有哪些可用的券？");
+        assertThat(msgDenied.isSuccess()).isFalse();
+        assertThat(msgDenied.getReply()).contains("该会员不在您的数据范围内");
+        verify(marketingFeignClient, never()).memberCoupons(eq(1002L), anyLong(), any(), anyInt());
+
+        // 他店订单 → 不返回金额/商品明细
+        AiDtos.OrderAgentVO orderDenied = ask(store101, 101L, null, "帮我查订单 O2026122200000002 状态");
+        assertThat(orderDenied.isSuccess()).isFalse();
+        assertThat(toolsOf(orderDenied)).containsExactly("query_order");
+        assertThat(orderDenied.getSteps().get(1).getOk()).isFalse();
+        assertThat(orderDenied.getReply()).contains("该订单不在您的数据范围内")
+                .doesNotContain("66.00").doesNotContain("机密商品");
+
+        // 本店会员/本店订单正常
+        AiDtos.OrderAgentVO infoOk = ask(store101, 101L, 1001L, "查一下会员的积分和余额");
+        assertThat(infoOk.isSuccess()).isTrue();
+        assertThat(infoOk.getReply()).contains("会员 #1001").contains("积分 120");
+        AiDtos.OrderAgentVO couponOk = ask(store101, 101L, 1001L, "查一下这个会员的可用优惠券");
+        assertThat(couponOk.isSuccess()).isTrue();
+        assertThat(couponOk.getReply()).contains("满100减20券");
+        AiDtos.OrderAgentVO orderOk = ask(store101, 101L, null, "帮我查订单 O2026122200000001 状态");
+        assertThat(orderOk.isSuccess()).isTrue();
+        assertThat(orderOk.getReply()).contains("状态 PAID").contains("应付 ¥32.00");
+
+        // 门店请求他店 storeId 仍 40301
+        BizException storeDenied = catchThrowableOfType(
+                () -> ask(store101, 102L, null, "你好"), BizException.class);
+        assertThat(storeDenied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // 品牌范围可见本品牌两店会员；他品牌范围（空集合）拒绝
+        UserContext brand = ctx("BRAND", null);
+        brand.setBrandId(1L);
+        MarketingApiDtos.MemberCouponsResp brandCoupons = new MarketingApiDtos.MemberCouponsResp();
+        brandCoupons.setMemberId(1002L);
+        brandCoupons.setTotal(0);
+        brandCoupons.setUsable(0);
+        doReturn(brandCoupons).when(marketingFeignClient).memberCoupons(1002L, 1L, "USABLE", 10);
+        AiDtos.OrderAgentVO brandOk = ask(brand, 101L, 1002L, "查一下这个会员的可用优惠券");
+        assertThat(brandOk.isSuccess()).isTrue();
+        assertThat(brandOk.getReply()).contains("会员 #1002");
+        doReturn(new ArrayList<Long>())
+                .when(memberFeignClient).memberIdsByScope(1L, 1L, null, 5000);
+        AiDtos.OrderAgentVO brandDenied = ask(brand, 101L, 1002L, "查一下这个会员的可用优惠券");
+        assertThat(brandDenied.isSuccess()).isFalse();
+        assertThat(brandDenied.getReply()).contains("该会员不在您的数据范围内");
+
+        // 跨租户仍隔离：租户 2 账号访问租户 1 门店 → 40401；会员内部接口也按租户返回 null
+        UserContext tenant2 = ctx("ALL", null);
+        tenant2.setTenantId(2L);
+        BizException crossTenant = catchThrowableOfType(
+                () -> ask(tenant2, 101L, 1002L, "查一下会员的积分和余额"), BizException.class);
+        assertThat(crossTenant.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(crossTenant.getMessage()).contains("门店不存在");
+        verify(memberFeignClient, never()).getMember(1002L, 2L);
+    }
+
+    @Test
+    @DisplayName("DEF-020：客服 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
+    void def020RunHistoryScopedByOperator() {
+        UserContext storeUser1 = ctx("STORE", Collections.singletonList(101L));
+        storeUser1.setUserId(9001L);
+        UserContext storeUser2 = ctx("STORE", Collections.singletonList(101L));
+        storeUser2.setUserId(9002L);
+
+        AiDtos.OrderAgentVO run1 = ask(storeUser1, 101L, null, "你好");
+        AiDtos.OrderAgentVO run2 = ask(storeUser2, 101L, null, "你好");
+        assertThat(run1.getRunId()).isNotNull();
+        assertThat(run2.getRunId()).isNotNull();
+        assertThat(run1.getRunId()).isNotEqualTo(run2.getRunId());
+
+        // 门店 9002：仅见自己的 run，列表不回 steps
+        com.restaurant.saas.common.result.PageResult<AiDtos.OrderAgentHistoryVO> page2 =
+                runLogService.page(storeUser2, 1, 10);
+        assertThat(page2.getTotal()).isEqualTo(1);
+        assertThat(page2.getList().get(0).getId()).isEqualTo(run2.getRunId());
+        assertThat(page2.getList().get(0).getSteps()).isEmpty();
+        // 本人详情可读含 steps
+        AiDtos.OrderAgentHistoryVO own = runLogService.detail(storeUser2, run2.getRunId());
+        assertThat(own.getId()).isEqualTo(run2.getRunId());
+        assertThat(own.getSteps()).isNotEmpty();
+        // 读他人（9001）run 详情 → 40301
+        BizException denied = catchThrowableOfType(
+                () -> runLogService.detail(storeUser2, run1.getRunId()), BizException.class);
+        assertThat(denied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(denied.getMessage()).contains("无权查看");
+        // 门店 9001 只见自己的 run
+        assertThat(runLogService.page(storeUser1, 1, 10).getList())
+                .extracting(AiDtos.OrderAgentHistoryVO::getId).containsExactly(run1.getRunId());
+
+        // 链主 ALL 可见本租户全部 2 条
+        assertThat(runLogService.page(all(), 1, 10).getTotal()).isEqualTo(2);
+        assertThat(runLogService.detail(all(), run1.getRunId()).getId()).isEqualTo(run1.getRunId());
+        assertThat(runLogService.detail(all(), run2.getRunId()).getId()).isEqualTo(run2.getRunId());
+
+        // 跨租户仍 40401
+        UserContext other = ctx("ALL", null);
+        other.setTenantId(2L);
+        assertThat(runLogService.page(other, 1, 10).getTotal()).isZero();
+        BizException nf = catchThrowableOfType(() -> runLogService.detail(other, run1.getRunId()), BizException.class);
+        assertThat(nf.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
     }
 
     // ===================== 大模型 Function Calling 循环 =====================

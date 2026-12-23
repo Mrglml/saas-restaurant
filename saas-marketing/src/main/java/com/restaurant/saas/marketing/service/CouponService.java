@@ -172,7 +172,7 @@ public class CouponService {
     }
 
     /** 当前数据范围内的会员 ID（ALL 返回 null 表示不限；BRAND 按品牌；STORE/CUSTOM 按注册门店；无范围返回空列表）。 */
-    private List<Long> scopedMemberIds(UserContext ctx, int limit) {
+    public List<Long> scopedMemberIds(UserContext ctx, int limit) {
         String ds = ctx.getDataScope();
         if ("ALL".equals(ds)) return null;
         if ("BRAND".equals(ds)) {

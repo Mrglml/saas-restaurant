@@ -500,4 +500,46 @@ class MemberRuleServiceTest {
         assertThat(big.getTotal()).isEqualTo(3);
         assertThat(big.getList()).hasSize(3);
     }
+
+    @Test
+    @DisplayName("DEF-022：规则审计按数据范围收敛（门店仅本店 STORE；品牌本品牌+下门店+租户；链主全量；越界不见）")
+    void def022AuditPageScopedByDataScope() {
+        ruleService.setRules(chainAdmin(), setReq("TENANT", null, item("SIGN_IN.POINTS", "6")));
+        ruleService.setRules(chainAdmin(), setReq("BRAND", BRAND_A, item("MEMBER.DISCOUNT", "0.86")));
+        ruleService.setRules(chainAdmin(), setReq("STORE", STORE_A1, item("GROWTH.PER_YUAN", "3")));
+        ruleService.setRules(chainAdmin(), setReq("STORE", STORE_A2, item("GROWTH.PER_YUAN", "4")));
+        ruleService.setRules(chainAdmin(), setReq("STORE", STORE_B1, item("GROWTH.PER_YUAN", "5")));
+        // 租户 2 的审计不应出现在租户 1 任何范围
+        insertRule(2L, "TENANT", 2L, "MEMBER.DISCOUNT", "0.99");
+        effectiveService.invalidateTenant(2L);
+        ruleService.setRules(ctx(2L, "ALL", 9L, null), setReq("TENANT", null, item("MEMBER.DISCOUNT", "0.98")));
+
+        // 门店 101：仅 STORE/101
+        PageResult<MemMemberRuleAudit> s101 = ruleService.auditPage(ctx(TENANT, "STORE", 5L, null, STORE_A1), 1, 50);
+        assertThat(s101.getTotal()).isEqualTo(1);
+        assertThat(s101.getList().get(0).getScopeType()).isEqualTo("STORE");
+        assertThat(s101.getList().get(0).getScopeId()).isEqualTo(STORE_A1);
+
+        // 门店 102：仅 STORE/102
+        PageResult<MemMemberRuleAudit> s102 = ruleService.auditPage(ctx(TENANT, "STORE", 6L, null, STORE_A2), 1, 50);
+        assertThat(s102.getTotal()).isEqualTo(1);
+        assertThat(s102.getList().get(0).getScopeId()).isEqualTo(STORE_A2);
+
+        // 空门店范围 / 未知范围：空页
+        assertThat(ruleService.auditPage(ctx(TENANT, "STORE", 7L, null), 1, 50).getTotal()).isZero();
+        assertThat(ruleService.auditPage(ctx(TENANT, null, 8L, null), 1, 50).getTotal()).isZero();
+
+        // 品牌 11：TENANT/1 + BRAND/11 + STORE/101、STORE/102（不含 STORE/103 与租户 2）
+        PageResult<MemMemberRuleAudit> brand = ruleService.auditPage(ctx(TENANT, "BRAND", 2L, BRAND_A), 1, 50);
+        assertThat(brand.getTotal()).isEqualTo(4);
+        assertThat(brand.getList()).extracting(MemMemberRuleAudit::getScopeType)
+                .containsExactlyInAnyOrder("TENANT", "BRAND", "STORE", "STORE");
+        assertThat(brand.getList().stream().filter(a -> "STORE".equals(a.getScopeType()))
+                .map(MemMemberRuleAudit::getScopeId)).containsExactlyInAnyOrder(STORE_A1, STORE_A2);
+
+        // 链主 ALL：租户 1 全量 5 条，不含租户 2
+        PageResult<MemMemberRuleAudit> all = ruleService.auditPage(chainAdmin(), 1, 50);
+        assertThat(all.getTotal()).isEqualTo(5);
+        assertThat(all.getList()).allMatch(a -> TENANT.equals(a.getTenantId()));
+    }
 }

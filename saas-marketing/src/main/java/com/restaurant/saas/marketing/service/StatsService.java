@@ -21,22 +21,28 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 活动效果统计（P1 简化版：券发放/核销、发奖成功/失败、兑换次数）。 */
+/** 活动效果统计（P1 简化版：券发放/核销、发奖成功/失败、兑换次数）；报表与列表均按操作人数据范围收敛（DEF-018）。 */
 @Service
 public class StatsService {
 
+    private final ActivityService activityService;
+    private final CouponService couponService;
     private final MktActivityMapper activityMapper;
     private final MktCouponInstanceMapper instanceMapper;
     private final MktRewardRecordMapper rewardMapper;
     private final MktPointsExchangeMapper exchangeMapper;
 
-    public StatsService(MktActivityMapper activityMapper, MktCouponInstanceMapper instanceMapper,
+    public StatsService(ActivityService activityService, CouponService couponService,
+                        MktActivityMapper activityMapper, MktCouponInstanceMapper instanceMapper,
                         MktRewardRecordMapper rewardMapper, MktPointsExchangeMapper exchangeMapper) {
+        this.activityService = activityService;
+        this.couponService = couponService;
         this.activityMapper = activityMapper;
         this.instanceMapper = instanceMapper;
         this.rewardMapper = rewardMapper;
@@ -44,12 +50,20 @@ public class StatsService {
     }
 
     public List<OtherDtos.ActivityStatsVO> stats(UserContext ctx, Long activityId) {
-        LambdaQueryWrapper<MktActivity> qw = new LambdaQueryWrapper<MktActivity>()
-                .eq(MktActivity::getTenantId, ctx.getTenantId())
-                .orderByDesc(MktActivity::getId)
-                .last("LIMIT 100");
-        if (activityId != null) qw.eq(MktActivity::getId, activityId);
-        List<MktActivity> acts = activityMapper.selectList(qw);
+        List<MktActivity> acts;
+        if (activityId != null) {
+            // 指定活动需在当前操作人数据范围内：不存在 40401、越权 40301
+            acts = Collections.singletonList(activityService.requireAccessible(ctx, activityId));
+        } else {
+            LambdaQueryWrapper<MktActivity> qw = new LambdaQueryWrapper<MktActivity>()
+                    .eq(MktActivity::getTenantId, ctx.getTenantId());
+            if (!activityService.applyListDataScope(ctx, qw)) return new ArrayList<>();
+            qw.orderByDesc(MktActivity::getId).last("LIMIT 100");
+            acts = activityMapper.selectList(qw);
+        }
+        // 涉及会员的统计同样按操作人数据范围过滤（ALL 不限；范围为空直接全 0）
+        List<Long> scopedMemberIds = couponService.scopedMemberIds(ctx, 5000);
+        boolean emptyScope = scopedMemberIds != null && scopedMemberIds.isEmpty();
         List<OtherDtos.ActivityStatsVO> list = new ArrayList<>();
         for (MktActivity a : acts) {
             OtherDtos.ActivityStatsVO vo = new OtherDtos.ActivityStatsVO();
@@ -59,27 +73,43 @@ public class StatsService {
             vo.setStatus(a.getStatus());
             vo.setQuotaTotal(a.getQuotaTotal() == null ? 0 : a.getQuotaTotal());
             vo.setQuotaUsed(a.getQuotaUsed() == null ? 0 : a.getQuotaUsed());
-            vo.setCouponGranted(count(instanceMapper.selectCount(new LambdaQueryWrapper<MktCouponInstance>()
-                    .eq(MktCouponInstance::getTenantId, ctx.getTenantId())
-                    .eq(MktCouponInstance::getActivityId, a.getId()))));
-            vo.setCouponUsed(count(instanceMapper.selectCount(new LambdaQueryWrapper<MktCouponInstance>()
-                    .eq(MktCouponInstance::getTenantId, ctx.getTenantId())
-                    .eq(MktCouponInstance::getActivityId, a.getId())
-                    .eq(MktCouponInstance::getStatus, "USED"))));
-            vo.setRewardSuccess(count(rewardMapper.selectCount(new LambdaQueryWrapper<MktRewardRecord>()
-                    .eq(MktRewardRecord::getTenantId, ctx.getTenantId())
-                    .eq(MktRewardRecord::getActivityId, a.getId())
-                    .eq(MktRewardRecord::getStatus, "SUCCESS"))));
-            vo.setRewardFailed(count(rewardMapper.selectCount(new LambdaQueryWrapper<MktRewardRecord>()
-                    .eq(MktRewardRecord::getTenantId, ctx.getTenantId())
-                    .eq(MktRewardRecord::getActivityId, a.getId())
-                    .eq(MktRewardRecord::getStatus, "FAILED"))));
-            vo.setExchangeCount(count(exchangeMapper.selectCount(new LambdaQueryWrapper<MktPointsExchange>()
-                    .eq(MktPointsExchange::getTenantId, ctx.getTenantId())
-                    .eq(MktPointsExchange::getActivityId, a.getId()))));
+            int granted = 0, used = 0, rewardSuccess = 0, rewardFailed = 0, exchangeCount = 0;
+            if (!emptyScope) {
+                granted = count(instanceMapper.selectCount(withMemberScope(new LambdaQueryWrapper<MktCouponInstance>()
+                        .eq(MktCouponInstance::getTenantId, ctx.getTenantId())
+                        .eq(MktCouponInstance::getActivityId, a.getId()), MktCouponInstance::getMemberId, scopedMemberIds)));
+                used = count(instanceMapper.selectCount(withMemberScope(new LambdaQueryWrapper<MktCouponInstance>()
+                        .eq(MktCouponInstance::getTenantId, ctx.getTenantId())
+                        .eq(MktCouponInstance::getActivityId, a.getId())
+                        .eq(MktCouponInstance::getStatus, "USED"), MktCouponInstance::getMemberId, scopedMemberIds)));
+                rewardSuccess = count(rewardMapper.selectCount(withMemberScope(new LambdaQueryWrapper<MktRewardRecord>()
+                        .eq(MktRewardRecord::getTenantId, ctx.getTenantId())
+                        .eq(MktRewardRecord::getActivityId, a.getId())
+                        .eq(MktRewardRecord::getStatus, "SUCCESS"), MktRewardRecord::getMemberId, scopedMemberIds)));
+                rewardFailed = count(rewardMapper.selectCount(withMemberScope(new LambdaQueryWrapper<MktRewardRecord>()
+                        .eq(MktRewardRecord::getTenantId, ctx.getTenantId())
+                        .eq(MktRewardRecord::getActivityId, a.getId())
+                        .eq(MktRewardRecord::getStatus, "FAILED"), MktRewardRecord::getMemberId, scopedMemberIds)));
+                exchangeCount = count(exchangeMapper.selectCount(withMemberScope(new LambdaQueryWrapper<MktPointsExchange>()
+                        .eq(MktPointsExchange::getTenantId, ctx.getTenantId())
+                        .eq(MktPointsExchange::getActivityId, a.getId()), MktPointsExchange::getMemberId, scopedMemberIds)));
+            }
+            vo.setCouponGranted(granted);
+            vo.setCouponUsed(used);
+            vo.setRewardSuccess(rewardSuccess);
+            vo.setRewardFailed(rewardFailed);
+            vo.setExchangeCount(exchangeCount);
             list.add(vo);
         }
         return list;
+    }
+
+    /** scopedMemberIds 为 null 表示 ALL 不限；否则追加 member_id IN 条件。 */
+    private <T> LambdaQueryWrapper<T> withMemberScope(LambdaQueryWrapper<T> qw,
+                                                      com.baomidou.mybatisplus.core.toolkit.support.SFunction<T, ?> memberColumn,
+                                                      List<Long> scopedMemberIds) {
+        if (scopedMemberIds != null) qw.in(memberColumn, scopedMemberIds);
+        return qw;
     }
 
     private int count(Integer c) {
@@ -97,10 +127,14 @@ public class StatsService {
     public OtherDtos.CouponPointsReportVO couponPointsReport(UserContext ctx) {
         Long tenantId = ctx.getTenantId();
         OtherDtos.CouponPointsReportVO vo = new OtherDtos.CouponPointsReportVO();
+        // 数据范围：STORE/CUSTOM 仅本店会员、BRAND 仅本品牌会员、ALL 不限（DEF-018）；范围为空直接零值报表
+        List<Long> scopedMemberIds = couponService.scopedMemberIds(ctx, 5000);
+        boolean emptyScope = scopedMemberIds != null && scopedMemberIds.isEmpty();
 
         // ===== 券 =====
-        List<MktCouponInstance> instances = instanceMapper.selectList(new LambdaQueryWrapper<MktCouponInstance>()
-                .eq(MktCouponInstance::getTenantId, tenantId));
+        List<MktCouponInstance> instances = emptyScope ? Collections.emptyList()
+                : instanceMapper.selectList(withMemberScope(new LambdaQueryWrapper<MktCouponInstance>()
+                        .eq(MktCouponInstance::getTenantId, tenantId), MktCouponInstance::getMemberId, scopedMemberIds));
         OtherDtos.CouponSummary cs = new OtherDtos.CouponSummary();
         Map<String, Integer> grantCounts = new LinkedHashMap<>();
         LocalDate today = LocalDate.now();
@@ -152,8 +186,9 @@ public class StatsService {
         vo.setGrantTypes(grantTypes);
 
         // ===== 积分 / 发奖 =====
-        List<MktRewardRecord> records = rewardMapper.selectList(new LambdaQueryWrapper<MktRewardRecord>()
-                .eq(MktRewardRecord::getTenantId, tenantId));
+        List<MktRewardRecord> records = emptyScope ? Collections.emptyList()
+                : rewardMapper.selectList(withMemberScope(new LambdaQueryWrapper<MktRewardRecord>()
+                        .eq(MktRewardRecord::getTenantId, tenantId), MktRewardRecord::getMemberId, scopedMemberIds));
         OtherDtos.PointsSummary ps = new OtherDtos.PointsSummary();
         int rewardSuccess = 0, rewardFailed = 0;
         long pointsIssued = 0, growthIssued = 0;
@@ -198,8 +233,9 @@ public class StatsService {
         ps.setRewardPointsIssued(pointsIssued);
         ps.setRewardGrowthIssued(growthIssued);
 
-        List<MktPointsExchange> exchanges = exchangeMapper.selectList(new LambdaQueryWrapper<MktPointsExchange>()
-                .eq(MktPointsExchange::getTenantId, tenantId));
+        List<MktPointsExchange> exchanges = emptyScope ? Collections.emptyList()
+                : exchangeMapper.selectList(withMemberScope(new LambdaQueryWrapper<MktPointsExchange>()
+                        .eq(MktPointsExchange::getTenantId, tenantId), MktPointsExchange::getMemberId, scopedMemberIds));
         int exCount = 0;
         long exPoints = 0;
         BigDecimal exCash = BigDecimal.ZERO;

@@ -226,7 +226,7 @@ public class ActivityService {
      * 列表数据范围收敛（与详情/写校验 checkScopeWritable 保持一致，避免「列表可见、详情 40301」）：
      * ALL 不限；STORE/CUSTOM 仅 scope_type=STORE 且 scope_id ∈ 本店；BRAND 仅本品牌 + 本品牌门店；其他返回空。
      */
-    private boolean applyListDataScope(UserContext ctx, LambdaQueryWrapper<MktActivity> qw) {
+    boolean applyListDataScope(UserContext ctx, LambdaQueryWrapper<MktActivity> qw) {
         String ds = ctx.getDataScope() == null ? "" : ctx.getDataScope();
         if ("ALL".equals(ds)) return true;
         if ("BRAND".equals(ds)) {

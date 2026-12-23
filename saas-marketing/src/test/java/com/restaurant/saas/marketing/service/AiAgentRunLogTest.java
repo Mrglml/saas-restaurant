@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -222,8 +223,7 @@ class AiAgentRunLogTest {
 
     @Test
     @DisplayName("详情参数校验：id 为空 40001、不存在 40401")
-    void detailValidation() {
-        BizException e1 = catchThrowableOfType(() -> runLogService.detail(ctx(), null), BizException.class);
+    void detailValidation() {        BizException e1 = catchThrowableOfType(() -> runLogService.detail(ctx(), null), BizException.class);
         assertThat(e1.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         BizException e2 = catchThrowableOfType(() -> runLogService.detail(ctx(), 999999L), BizException.class);
         assertThat(e2.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
@@ -259,5 +259,81 @@ class AiAgentRunLogTest {
                 "SELECT start_time FROM mkt_activity WHERE id = ?", java.time.LocalDateTime.class, id);
         assertThat(start).isBeforeOrEqualTo(now.plusSeconds(1));
         assertThat(start).isAfter(now.minusMinutes(1));
+    }
+
+    // ===================== DEF-020 执行历史数据范围 =====================
+
+    private Long insertRun(Long tenantId, Long userId, String goal) {
+        jdbc.update("INSERT INTO ai_agent_run (tenant_id, agent_type, user_id, goal, source, source_label, success, "
+                        + "reply, step_count, total_elapsed_ms, activity_ids, steps_json, created_at) "
+                        + "VALUES (?, 'MARKETING', ?, ?, 'AGENT_RULE', 'test', 1, 'ok', 1, 10, '', "
+                        + "'[{\"index\":1,\"thought\":\"t\"}]', CURRENT_TIMESTAMP)",
+                tenantId, userId, goal);
+        return jdbc.queryForObject("SELECT MAX(id) FROM ai_agent_run", Long.class);
+    }
+
+    private UserContext storeCtx(long userId, Long... storeIds) {
+        UserContext c = ctx();
+        c.setUserId(userId);
+        c.setDataScope("STORE");
+        c.setStoreIds(Arrays.asList(storeIds));
+        return c;
+    }
+
+    @Test
+    @DisplayName("DEF-020：营销 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
+    void def020RunHistoryScopedByOperator() throws Exception {
+        jdbc.update("DELETE FROM ai_agent_run");
+        Long runCa = insertRun(1L, 9001L, "DEF020-CA");
+        Long runStore = insertRun(1L, 9002L, "DEF020-STORE");
+        Long runOtherTenant = insertRun(2L, 9001L, "DEF020-T2");
+        try {
+            // 门店账号 9002：仅见自己的 run，列表不含 steps
+            com.restaurant.saas.common.result.PageResult<AiDtos.AgentRunHistoryVO> page9002 =
+                    runLogService.page(storeCtx(9002L, 101L), 1, 10);
+            assertThat(page9002.getTotal()).isEqualTo(1);
+            assertThat(page9002.getList().get(0).getId()).isEqualTo(runStore);
+            assertThat(page9002.getList().get(0).getGoal()).isEqualTo("DEF020-STORE");
+            assertThat(page9002.getList().get(0).getSteps()).isEmpty();
+            // 本人详情可见完整轨迹
+            assertThat(runLogService.detail(storeCtx(9002L, 101L), runStore).getSteps()).hasSize(1);
+            // 读链主/他人 run 详情 → 40301
+            BizException denied = catchThrowableOfType(
+                    () -> runLogService.detail(storeCtx(9002L, 101L), runCa), BizException.class);
+            assertThat(denied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+            assertThat(denied.getMessage()).contains("无权查看");
+            // 门店 9001 只见自己的 run
+            assertThat(runLogService.page(storeCtx(9001L, 101L), 1, 10).getList())
+                    .extracting(AiDtos.AgentRunHistoryVO::getId).containsExactly(runCa);
+            // 链主 ALL：可见本租户全部（2 条），不含其他租户
+            assertThat(runLogService.page(ctx(), 1, 10).getTotal()).isEqualTo(2);
+            assertThat(runLogService.detail(ctx(), runCa).getId()).isEqualTo(runCa);
+            assertThat(runLogService.detail(ctx(), runStore).getId()).isEqualTo(runStore);
+            // 跨租户仍 40401
+            UserContext tenant2 = ctx();
+            tenant2.setTenantId(2L);
+            assertThat(runLogService.page(tenant2, 1, 10).getTotal()).isEqualTo(1);
+            assertThat(runLogService.page(tenant2, 1, 10).getList().get(0).getId()).isEqualTo(runOtherTenant);
+            BizException nf = catchThrowableOfType(() -> runLogService.detail(tenant2, runCa), BizException.class);
+            assertThat(nf.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+
+            // MockMvc：门店 9002 只拿到 1 条；读链主详情 40301
+            mockMvc.perform(get("/api/marketing/ai/agent/runs")
+                            .param("pageNum", "1").param("pageSize", "10")
+                            .header("X-User-Id", "9002").header("X-Tenant-Id", "1")
+                            .header("X-Data-Scope", "STORE").header("X-Store-Ids", "101")
+                            .header("X-Permissions", "*"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.list[0].id").value(runStore));
+            mockMvc.perform(get("/api/marketing/ai/agent/runs/" + runCa)
+                            .header("X-User-Id", "9002").header("X-Tenant-Id", "1")
+                            .header("X-Data-Scope", "STORE").header("X-Store-Ids", "101")
+                            .header("X-Permissions", "*"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(40301));
+        } finally {
+            jdbc.update("DELETE FROM ai_agent_run WHERE goal LIKE 'DEF020-%'");
+        }
     }
 }

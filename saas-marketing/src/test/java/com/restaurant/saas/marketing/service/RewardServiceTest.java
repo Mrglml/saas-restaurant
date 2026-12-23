@@ -27,11 +27,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -568,6 +573,70 @@ class RewardServiceTest {
 
         PageResult<MktRewardRecord> clamped = rewardService.pageRecords(ctx(TENANT), 0, 2, null, null, null);
         assertThat(clamped.getList()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("DEF-019：奖励记录按数据范围收敛（门店仅本店会员、memberId 越权空页、ALL 全量）；retry 越权 40301")
+    void def019PageRecordsScopedAndRetryScopeDenied() {
+        insertRecord(TENANT, 1001L, 100L, "K-S101", "SUCCESS");
+        insertRecord(TENANT, 1002L, 100L, "K-S102", "SUCCESS");
+        insertRecord(TENANT, 1002L, 100L, "K-S102-F", "FAILED");
+        Long failedId = jdbc.queryForObject("SELECT id FROM mkt_reward_record WHERE biz_key = 'K-S102-F'", Long.class);
+        when(memberFeignClient.memberIdsByScope(anyLong(), any(), any(), anyInt())).thenAnswer(inv -> {
+            Object brandId = inv.getArgument(1);
+            Object storeIds = inv.getArgument(2);
+            if (brandId instanceof Number) return new ArrayList<>(Arrays.asList(1001L, 1002L));
+            if (storeIds instanceof List) {
+                List<?> ids = (List<?>) storeIds;
+                if (ids.contains(101L)) return new ArrayList<>(Collections.singletonList(1001L));
+                if (ids.contains(102L)) return new ArrayList<>(Collections.singletonList(1002L));
+            }
+            return new ArrayList<Long>();
+        });
+        UserContext s101 = scopeCtx(TENANT, "STORE", 3L, 101L);
+        UserContext s102 = scopeCtx(TENANT, "STORE", 4L, 102L);
+
+        // 门店 101 仅见本店会员 1001 的记录
+        PageResult<MktRewardRecord> p101 = rewardService.pageRecords(s101, 1, 20, null, null, null);
+        assertThat(p101.getTotal()).isEqualTo(1);
+        assertThat(p101.getList()).extracting(MktRewardRecord::getBizKey).containsExactly("K-S101");
+        assertThat(p101.getList().get(0).getMemberId()).isEqualTo(1001L);
+        // 指定范围外 memberId=1002 → 空页（不暴露存在性/记录）
+        assertThat(rewardService.pageRecords(s101, 1, 20, 1002L, null, null).getTotal()).isZero();
+        // 指定本店会员 1001 → 1 条
+        assertThat(rewardService.pageRecords(s101, 1, 20, 1001L, null, null).getTotal()).isEqualTo(1);
+        // 门店 102 仅见 1002 的 2 条（SUCCESS + FAILED）
+        assertThat(rewardService.pageRecords(s102, 1, 20, null, null, null).getTotal()).isEqualTo(2);
+        assertThat(rewardService.pageRecords(s102, 1, 20, null, null, "FAILED").getTotal()).isEqualTo(1);
+        // ALL 全量 3 条
+        assertThat(rewardService.pageRecords(ctx(TENANT), 1, 20, null, null, null).getTotal()).isEqualTo(3);
+        // 空范围：零记录且不抛 IN () 异常
+        assertThat(rewardService.pageRecords(scopeCtx(TENANT, "STORE", 5L, 999L), 1, 20, null, null, null).getTotal())
+                .isZero();
+        // 跨租户隔离不受影响
+        assertThat(rewardService.pageRecords(ctx(2L), 1, 20, null, null, null).getTotal()).isZero();
+
+        // retry 越权：门店 101 重试 102 店会员的失败记录 → 40301，不改记录状态
+        BizException denied = catchThrowableOfType(() -> rewardService.retry(s101, failedId), BizException.class);
+        assertThat(denied.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(denied.getMessage()).contains("超出数据范围");
+        assertThat(jdbc.queryForObject("SELECT status FROM mkt_reward_record WHERE id = ?", String.class, failedId))
+                .isEqualTo("FAILED");
+        // 本店门店 102 / ALL 通过范围校验进入业务（活动 100 不存在 → 40401，非 40301）
+        BizException biz = catchThrowableOfType(() -> rewardService.retry(s102, failedId), BizException.class);
+        assertThat(biz.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(biz.getMessage()).contains("活动不存在");
+        BizException bizAll = catchThrowableOfType(() -> rewardService.retry(ctx(TENANT), failedId), BizException.class);
+        assertThat(bizAll.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    private static UserContext scopeCtx(Long tenantId, String scope, Long userId, Long... storeIds) {
+        UserContext c = new UserContext();
+        c.setTenantId(tenantId);
+        c.setUserId(userId);
+        c.setDataScope(scope);
+        c.setStoreIds(new ArrayList<>(Arrays.asList(storeIds)));
+        return c;
     }
 
     private void insertRecord(Long tenantId, Long memberId, Long activityId, String bizKey, String status) {
