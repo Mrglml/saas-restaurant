@@ -37,7 +37,7 @@
             <artifactId>lombok</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- RocketMQ 客户端（M3 异步事件：会员事件/发奖解耦） -->
+        <!-- RocketMQ 客户端（会员事件异步发奖解耦） -->
         <dependency>
             <groupId>org.apache.rocketmq</groupId>
             <artifactId>rocketmq-client</artifactId>

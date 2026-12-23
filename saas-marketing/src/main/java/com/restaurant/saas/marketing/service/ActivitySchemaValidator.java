@@ -187,7 +187,7 @@ public class ActivitySchemaValidator {
                 if (isRewardType(typeCode)) {
                     validateRewardRule(typeCode, r);
                 }
-                // 其余 P1 玩法：保留 rule_json 透传（Handler TODO）
+                // 其余暂未开放的玩法：rule_json 原样保留
                 break;
         }
         return rule.toString();

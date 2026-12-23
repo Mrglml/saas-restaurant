@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 购物车（M3 业务补全）：按 租户 + 门店 + 会员 维护；同商品同规格合并数量（1~99）；
+ * 购物车：按租户 + 门店 + 会员维护；同商品同规格合并数量（1~99）；
  * 列表实时通过 saas-product 内部批量算价接口取生效价/名称/可售状态（失败时降级只返回条目，不阻断）。
  * 结算复用现有下单链路：前端取购物车 items → POST /api/trade/calculate → POST /api/trade/orders。
  */

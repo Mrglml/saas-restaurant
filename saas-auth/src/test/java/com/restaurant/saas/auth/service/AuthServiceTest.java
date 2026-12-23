@@ -30,7 +30,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 登录服务单测：Mockito 隔离 Feign，断言登录审计（成功 / 密码错误 / 账号不存在 / 查找异常 / 停用）
- * 均按口径写入 saas-infra，且审计或 touch 失败不影响登录主流程。
+ * 均写入 saas-infra，且审计或 touch 失败不影响登录主流程。
  */
 class AuthServiceTest {
 

@@ -41,7 +41,7 @@ public interface MktCouponInstanceMapper extends BaseMapper<MktCouponInstance> {
             + "WHERE tenant_id = #{tenantId} AND status = 'LOCKED' AND locked_until < CURRENT_TIMESTAMP")
     int unlockExpired(@Param("tenantId") Long tenantId);
 
-    /** 定时任务：全局过期未使用券（单机版简化，不区分租户）。 */
+    /** 定时任务：全局过期未使用券（不区分租户）。 */
     @Update("UPDATE mkt_coupon_instance SET status = 'EXPIRED', updated_at = CURRENT_TIMESTAMP "
             + "WHERE status = 'UNUSED' AND valid_to < CURRENT_TIMESTAMP")
     int expireAllUnused();

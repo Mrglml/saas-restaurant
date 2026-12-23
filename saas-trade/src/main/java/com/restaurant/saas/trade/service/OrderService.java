@@ -390,7 +390,7 @@ public class OrderService {
             it.setProductName(TradeSupport.truncate(p.getProductName() == null ? ("商品#" + p.getProductId()) : p.getProductName(), 128));
             it.setSpec(TradeSupport.truncate(p.getSpec() == null ? "" : p.getSpec(), 64));
             BigDecimal unit = TradeSupport.scale2(p.getEffectivePrice());
-            // M2 简化：门店生效价作为原价快照；活动/会员减免明细落 trade_order_promo 与 calc_steps_json
+            // 以门店生效价作为原价快照；活动/会员减免明细落 trade_order_promo 与 calc_steps_json
             it.setUnitPrice(unit);
             it.setPromoUnitPrice(unit);
             it.setFinalUnitPrice(unit);
@@ -692,7 +692,7 @@ public class OrderService {
         o.setReleaseDone(1);
     }
 
-    /** 退款成功后的资源处理：回补库存、返还抵扣积分（券已核销不退回；已发奖励默认不追回，TODO M3）。 */
+    /** 全额退款后的资源处理：回补库存、返还抵扣积分（券已核销不退回；活动奖励追回见 revokeOrderRewards）。 */
     private void releaseRefunded(TradeOrder o) {
         if (o.getReleaseDone() != null && o.getReleaseDone() == 1) return;
         List<TradeOrderItem> items = support.itemsOf(o.getId());

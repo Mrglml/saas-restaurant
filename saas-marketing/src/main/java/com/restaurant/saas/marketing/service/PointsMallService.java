@@ -57,7 +57,7 @@ public class PointsMallService {
     }
 
     public List<MktActivityItem> listItems(UserContext ctx, Long activityId) {
-        // 读口径与活动详情一致：指定活动需可访问；缺省取当前数据范围内可管理的积分商城
+        // 与活动详情一致：指定活动需可访问；缺省取当前数据范围内可管理的积分商城
         MktActivity activity = activityId != null ? requireAccessibleMall(ctx, activityId) : firstMall(ctx);
         if (activity == null) return new ArrayList<>();
         return itemMapper.selectList(new LambdaQueryWrapper<MktActivityItem>()

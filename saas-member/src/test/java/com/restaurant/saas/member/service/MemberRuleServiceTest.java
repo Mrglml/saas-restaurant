@@ -503,7 +503,7 @@ class MemberRuleServiceTest {
 
     @Test
     @DisplayName("规则审计按数据范围收敛（门店仅本店 STORE；品牌本品牌+下门店+租户；链主全量；越界不见）")
-    void def022AuditPageScopedByDataScope() {
+    void auditPageScopedByDataScope() {
         ruleService.setRules(chainAdmin(), setReq("TENANT", null, item("SIGN_IN.POINTS", "6")));
         ruleService.setRules(chainAdmin(), setReq("BRAND", BRAND_A, item("MEMBER.DISCOUNT", "0.86")));
         ruleService.setRules(chainAdmin(), setReq("STORE", STORE_A1, item("GROWTH.PER_YUAN", "3")));

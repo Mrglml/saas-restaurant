@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 数据范围收敛回归（TC-DS-001~006 + 打标/流水）：
+ * 会员数据范围测试（列表/详情/写路径 + 打标/流水）：
  * 真实 H2 + Flyway 种子（会员 1001 西湖店 101 / 1002 滨江店 102，均品牌 1）；Org/Marketing Feign Mock。
  */
 @SpringBootTest(properties = {
@@ -56,7 +56,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-001/002：门店店长会员列表仅本店会员（101→1001；102→1002）")
+    @DisplayName("门店店长会员列表仅本店会员（101→1001；102→1002）")
     void storeManagerListsOnlyOwnStoreMembers() throws Exception {
         mockMvc.perform(as(get("/api/member/members").param("pageNum", "1").param("pageSize", "50"), "STORE", null, "101"))
                 .andExpect(status().isOk())
@@ -68,7 +68,7 @@ class MemberDataScopeApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].id").value(1002));
-        // CUSTOM 同 STORE 口径；无门店直接空页
+        // CUSTOM 与 STORE 规则一致；无门店直接空页
         mockMvc.perform(as(get("/api/member/members"), "CUSTOM", null, "102"))
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.list[0].id").value(1002));
@@ -78,7 +78,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-003：连锁(ALL)/品牌(BRAND 1) 返回 1001+1002，其他品牌为空")
+    @DisplayName("连锁(ALL)/品牌(BRAND 1) 返回 1001+1002，其他品牌为空")
     void chainAndBrandSeeInScopeMembers() throws Exception {
         mockMvc.perform(as(get("/api/member/members"), "ALL", null, null))
                 .andExpect(jsonPath("$.data.total").value(2))
@@ -93,7 +93,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-004：跨店会员详情 40301；本店详情 200")
+    @DisplayName("跨店会员详情 40301；本店详情 200")
     void crossStoreDetailForbidden() throws Exception {
         mockMvc.perform(as(get("/api/member/members/1002"), "STORE", null, "101"))
                 .andExpect(status().isForbidden())
@@ -116,7 +116,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-005：跨店改资料 40301 且库内数据未变")
+    @DisplayName("跨店改资料 40301 且库内数据未变")
     void crossStoreUpdateForbiddenAndUnchanged() throws Exception {
         mockMvc.perform(as(put("/api/member/members/1002").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"越权改名\"}"), "STORE", null, "101"))
@@ -134,7 +134,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-006：跨店调积分 40301、积分未变；跨店流水/打标同样 40301")
+    @DisplayName("跨店调积分 40301、积分未变；跨店流水/打标同样 40301")
     void crossStoreAdjustPointsForbidden() throws Exception {
         mockMvc.perform(as(post("/api/member/members/1002/points/adjust").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"delta\":10,\"remark\":\"越权调分\"}"), "STORE", null, "101"))
@@ -157,7 +157,7 @@ class MemberDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-010(会员侧)：门店可分群/标签元数据只读，分群人数与预览按本店会员收敛，门店不可管理分群")
+    @DisplayName("门店可分群/标签元数据只读，分群人数与预览按本店会员收敛，门店不可管理分群")
     void storeSegmentsScopedAndReadOnly() throws Exception {
         // 标签为租户级字典（不含会员明细）
         mockMvc.perform(as(get("/api/member/tags"), "STORE", null, "101"))

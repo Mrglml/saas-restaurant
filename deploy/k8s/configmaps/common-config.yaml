@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: saas-restaurant
 data:
-  # M3 前默认关闭 Nacos 注册，服务间通过 SAAS_*_URL 直连 Service
+  # 默认关闭 Nacos 注册，服务间通过 SAAS_*_URL 直连 Service
   NACOS_ENABLED: "false"
   SAAS_AUTH_URL: "http://saas-auth:8101"
   SAAS_SYSTEM_URL: "http://saas-system:8102"

@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 订单统计聚合集成测试：真实 H2 + Flyway + MyBatis-Plus 查询条件，验证数据范围（ALL/BRAND/STORE/会员）
- * 与指标口径（已支付含后续退款、营销让利=促销+券+积分、7 日趋势、门店 TOP5）。
+ * 与指标定义（已支付含后续退款、营销让利=促销+券+积分、7 日趋势、门店 TOP5）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:saas_trade_stats_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",

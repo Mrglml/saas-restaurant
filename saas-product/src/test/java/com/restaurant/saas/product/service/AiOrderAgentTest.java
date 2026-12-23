@@ -363,7 +363,7 @@ class AiOrderAgentTest {
 
     @Test
     @DisplayName("门店 Agent 查他店会员券/资料/订单 → ok=false 不泄漏明细；本店正常；ALL/BRAND 受范围约束；storeId 越权仍 40301")
-    void def017ToolDataScope() {
+    void toolDataScope() {
         // 101 店范围可见会员 1001，102 店范围可见 1002，品牌范围可见两人
         doReturn(new ArrayList<>(Collections.singletonList(1001L)))
                 .when(memberFeignClient).memberIdsByScope(1L, null, Collections.singletonList(101L), 5000);
@@ -505,7 +505,7 @@ class AiOrderAgentTest {
 
     @Test
     @DisplayName("客服 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
-    void def020RunHistoryScopedByOperator() {
+    void runHistoryScopedByOperator() {
         UserContext storeUser1 = ctx("STORE", Collections.singletonList(101L));
         storeUser1.setUserId(9001L);
         UserContext storeUser2 = ctx("STORE", Collections.singletonList(101L));

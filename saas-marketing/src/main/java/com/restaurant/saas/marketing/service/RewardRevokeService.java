@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 退款追回活动奖励（M3 业务补全）：
+ * 退款追回活动奖励：
  * <ul>
  *   <li>按订单支付成功时发放的奖励记录（mkt_reward_record.bizKey = orderNo）计算累计应追回积分/成长值：floor(总奖励 × 累计退款 / 实付)；</li>
  *   <li>每次退款只追回「累计应追回 − 已追回」的差额（增量追回，全额退完则追回剩余全部）；</li>

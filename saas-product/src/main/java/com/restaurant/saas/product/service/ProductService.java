@@ -315,7 +315,7 @@ public class ProductService {
                 return vo;
             }
         }
-        // M1 库存按商品维度（prod_product_store.stock），SKU 维度库存 TODO(M2 秒杀)
+        // 门店库存按商品维度校验（prod_product_store.stock），不区分 SKU
         if (store.getStock() == null || store.getStock() < item.getQty()) {
             vo.setReason("库存不足");
             return vo;

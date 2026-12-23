@@ -20,9 +20,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 会员事件发布器（M3）：事务提交后优先发送 RocketMQ Topic {@code MEMBER_EVENT}（saas.mq.enabled=true），
- * 由 saas-marketing 消费后异步发奖；MQ 未启用或发送失败时降级为原有同步 Feign 调用 {@code /internal/marketing/rewards/dispatch}，
- * 保证单机/无 MQ 环境行为不变且不阻塞会员主流程。
+ * 会员事件发布器：事务提交后优先发送 RocketMQ Topic {@code MEMBER_EVENT}（saas.mq.enabled=true），
+ * 由 saas-marketing 消费后异步发奖；MQ 未启用或发送失败时降级为同步 Feign 调用 {@code /internal/marketing/rewards/dispatch}，
+ * 单机或无 MQ 环境行为不变，且不阻塞会员主流程。
  */
 @Component
 public class MemberEventRelayPublisher implements MemberEventPublisher {
@@ -84,7 +84,7 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
         dispatchSync(message);
     }
 
-    /** 同步降级路径：调用营销内部发奖接口（M2 行为，保持兼容）。 */
+    /** 同步降级路径：直接调用营销内部发奖接口。 */
     private void dispatchSync(MemberEventMessage message) {
         try {
             MarketingApiDtos.DispatchReq req = new MarketingApiDtos.DispatchReq();

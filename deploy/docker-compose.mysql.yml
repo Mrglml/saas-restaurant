@@ -2,7 +2,7 @@
 # 用法：docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.mysql.yml up -d --build
 # 说明：
 #  - 生产请改用托管 MySQL / 云 RDS + 最小权限账号，并把 SPRING_FLYWAY_LOCATIONS 设为 classpath:db/migration（不跑演示种子）
-#  - 本文件与 MySQL 驱动的真实连通性需在具备 Docker 的环境验证（本机当前无 Docker）
+#  - 本文件与 MySQL 驱动的连通性需在具备 Docker 的环境验证
 name: saas-restaurant
 
 x-mysql-common: &mysql-common

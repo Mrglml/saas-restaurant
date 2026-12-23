@@ -1,6 +1,6 @@
 package com.restaurant.saas.api.mq;
 
-/** RocketMQ Topic 常量（M3 异步事件）。 */
+/** RocketMQ Topic 常量。 */
 public final class MqTopics {
 
     /** 会员事件（REGISTER / OPEN_CARD / JOIN_MEMBER / SIGN_IN / INVITE_REGISTER / LEVEL_UP）。 */

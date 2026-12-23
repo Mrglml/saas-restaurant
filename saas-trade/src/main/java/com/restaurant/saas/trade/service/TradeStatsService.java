@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * 订单统计（数据报表用）：严格按 UserContext 数据范围收敛（ALL/BRAND/STORE/member）。
- * 演示环境订单量小，直接按范围查出后在内存聚合；生产量级应改为 SQL GROUP BY + 预聚合表（TODO M3）。
+ * 演示环境订单量小，直接按范围查出后在内存聚合；生产量级应改为 SQL GROUP BY + 预聚合表。
  */
 @Service
 public class TradeStatsService {

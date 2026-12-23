@@ -26,7 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * 网关操作日志单测：断言只记录写请求、模块/动作/URI/状态码/耗时/追踪号/TraceId/IP 口径，
+ * 网关操作日志单测：断言只记录写请求、模块/动作/URI/状态码/耗时/追踪号/TraceId/IP 字段，
  * 以及白名单路径（登录、支付模拟回调、actuator、internal）与异常吞掉不影响响应。
  */
 class OperLogGlobalFilterTest {

@@ -31,7 +31,7 @@ import java.util.Set;
  *   <li>已绑定但不再命中 → 仅移除 source=AUTO 的绑定，手工 MANUAL 绑定保留；</li>
  *   <li>标签停用 / 改为 MANUAL → 清理该标签全部 AUTO 绑定。</li>
  * </ul>
- * TODO(M3)：多实例部署时定时任务需加分布式锁（Redis/XXL-Job）避免重复执行。
+ * 定时任务入口见 {@link TagAutoJob}（多实例由分布式锁保证仅一个实例执行）。
  */
 @Service
 public class TagAutoService {

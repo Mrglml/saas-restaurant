@@ -19,6 +19,10 @@ logs/
 .workbuddy/
 *.miora
 
-# 本地临时 UI 验收脚本/截图（不入库）
+# Python
+__pycache__/
+*.py[cod]
+
+# 本地临时检查脚本与截图
 .tmp-uicheck/
 ui-regression/

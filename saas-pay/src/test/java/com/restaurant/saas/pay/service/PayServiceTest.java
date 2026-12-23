@@ -660,7 +660,7 @@ class PayServiceTest {
 
     @Test
     @DisplayName("建充值单校验会员存在/启用与数据范围、门店范围；本店正常；ALL/BRAND 受控；不落越权支付单")
-    void def021TopupCreateValidationAndScope() {
+    void topupCreateValidationAndScope() {
         UserContext store101 = ctx("STORE", 3L, 101L);
 
         // 1) 不存在会员 999999 → 40401，不落支付单
@@ -743,7 +743,7 @@ class PayServiceTest {
 
     @Test
     @DisplayName("充值结算失败回置 INIT 并清 notify_time（不悬停 SUCCESS），重放回调成功入账且幂等")
-    void def021TopupSettleFailureRevertsAndRetryHeals() {
+    void topupSettleFailureRevertsAndRetryHeals() {
         String payNo = newPayment("TOPUP", "TOPUP-D21-SETTLE", "100.00");
         doThrow(new BizException(ErrorCode.SERVICE_BUSY, "营销服务不可用"))
                 .doReturn(settleResp)

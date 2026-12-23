@@ -3,7 +3,11 @@
 .gitignore
 .idea
 *.iml
-docs
+.workbuddy
+*.miora
+.tmp-uicheck
+ui-regression
+__pycache__
 deploy/k8s
 frontend/admin/node_modules
 frontend/admin/dist

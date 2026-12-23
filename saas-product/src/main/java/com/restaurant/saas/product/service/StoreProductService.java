@@ -216,7 +216,7 @@ public class StoreProductService {
         row.setUpdatedAt(LocalDateTime.now());
         storeMapper.updateById(row);
         productCache.evictStore(tenantId, storeId);
-        // TODO(Redis): 同步写 {t:tid}:stock:{storeId}:{skuKey}，运行期以 Redis 为准
+        // 库存以数据库为准；后续若引入 Redis 库存缓存，需同步写 {t:tid}:stock:{storeId}:{skuKey}
         return toStockVO(storeId, productId, skuId, row.getStock());
     }
 
@@ -256,7 +256,7 @@ public class StoreProductService {
         return new InternalDtos.StockOpVO(failed.isEmpty(), failed);
     }
 
-    /** 核销：reserve 时已真正扣减 DB 库存快照，settle 无需再动；TODO(M2 Redis) 释放冻结记录。 */
+    /** 核销：reserve 时已扣减 DB 库存，settle 无需再动。 */
     public InternalDtos.StockOpVO settle(InternalDtos.StockOpReq req) {
         validateStockOp(req);
         return new InternalDtos.StockOpVO(true, new ArrayList<>());

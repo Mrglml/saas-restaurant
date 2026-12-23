@@ -286,7 +286,7 @@ class StatsServiceTest {
 
     @Test
     @DisplayName("活动报表仅统计范围内活动/会员、越权 activityId 40301；券积分报表按范围会员过滤；ALL 全量；空范围零值")
-    void def018StatsAndReportScopedByDataScope() {
+    void statsAndReportScopedByDataScope() {
         jdbc.update("INSERT INTO mkt_activity (id, tenant_id, name, activity_type, scope_type, scope_id, rule_json, "
                 + "start_time, end_time, quota_total, quota_used, status) VALUES "
                 + "(1, 1, '租户券模板', 'COUPON', 'TENANT', 1, '{}', '2026-01-01 00:00:00', '2027-12-31 23:59:59', 100, 0, 'ENABLED'),"

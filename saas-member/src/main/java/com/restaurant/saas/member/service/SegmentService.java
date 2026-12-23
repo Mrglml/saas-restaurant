@@ -34,7 +34,7 @@ import java.util.Set;
  * 会员分群：条件 DSL 解析（支持 and/or/not 嵌套）。
  * 字段：level, growth, points, balance, total_amount, order_count, avg_amount,
  * last_order_days, register_days, tag, store；操作符：= != >= <= > < in not_in。
- * TODO(容量)：当前为演示量级全量内存计算，数据量大时下推 SQL 并走离线任务固化。
+ * 当前按演示数据量在内存中全量计算；数据量增大后可下推 SQL 并改为离线任务固化。
  */
 @Service
 public class SegmentService {

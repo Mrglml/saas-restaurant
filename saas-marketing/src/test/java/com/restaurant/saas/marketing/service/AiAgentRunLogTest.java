@@ -282,18 +282,18 @@ class AiAgentRunLogTest {
 
     @Test
     @DisplayName("营销 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
-    void def020RunHistoryScopedByOperator() throws Exception {
+    void runHistoryScopedByOperator() throws Exception {
         jdbc.update("DELETE FROM ai_agent_run");
-        Long runCa = insertRun(1L, 9001L, "DEF020-CA");
-        Long runStore = insertRun(1L, 9002L, "DEF020-STORE");
-        Long runOtherTenant = insertRun(2L, 9001L, "DEF020-T2");
+        Long runCa = insertRun(1L, 9001L, "RUN-CA");
+        Long runStore = insertRun(1L, 9002L, "RUN-STORE");
+        Long runOtherTenant = insertRun(2L, 9001L, "RUN-T2");
         try {
             // 门店账号 9002：仅见自己的 run，列表不含 steps
             com.restaurant.saas.common.result.PageResult<AiDtos.AgentRunHistoryVO> page9002 =
                     runLogService.page(storeCtx(9002L, 101L), 1, 10);
             assertThat(page9002.getTotal()).isEqualTo(1);
             assertThat(page9002.getList().get(0).getId()).isEqualTo(runStore);
-            assertThat(page9002.getList().get(0).getGoal()).isEqualTo("DEF020-STORE");
+            assertThat(page9002.getList().get(0).getGoal()).isEqualTo("RUN-STORE");
             assertThat(page9002.getList().get(0).getSteps()).isEmpty();
             // 本人详情可见完整轨迹
             assertThat(runLogService.detail(storeCtx(9002L, 101L), runStore).getSteps()).hasSize(1);
@@ -333,7 +333,7 @@ class AiAgentRunLogTest {
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value(40301));
         } finally {
-            jdbc.update("DELETE FROM ai_agent_run WHERE goal LIKE 'DEF020-%'");
+            jdbc.update("DELETE FROM ai_agent_run WHERE goal LIKE 'RUN-%'");
         }
     }
 }

@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 事件型发奖集成测试（真实 H2 + Flyway + MyBatis-Plus，Mock 会员/组织 Feign）：
- * 事件匹配与触发口径、幂等重放、每人一次、订单奖励按金额/次数、部分失败落 FAILED 与重试自愈、
+ * 事件匹配与触发条件、幂等重放、每人一次、订单奖励按金额/次数、部分失败落 FAILED 与重试自愈、
  * 券+积分+成长值发放、租户/品牌/门店范围与组织降级、分页筛选。
  */
 @SpringBootTest(properties = {
@@ -577,7 +577,7 @@ class RewardServiceTest {
 
     @Test
     @DisplayName("奖励记录按数据范围收敛（门店仅本店会员、memberId 越权空页、ALL 全量）；retry 越权 40301")
-    void def019PageRecordsScopedAndRetryScopeDenied() {
+    void pageRecordsScopedAndRetryScopeDenied() {
         insertRecord(TENANT, 1001L, 100L, "K-S101", "SUCCESS");
         insertRecord(TENANT, 1002L, 100L, "K-S102", "SUCCESS");
         insertRecord(TENANT, 1002L, 100L, "K-S102-F", "FAILED");

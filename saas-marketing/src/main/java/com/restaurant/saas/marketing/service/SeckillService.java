@@ -18,7 +18,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** 秒杀活动库存预占/回补（mkt_activity_sku 独立于日常库存；Redis Lua 版 TODO(M3)）。 */
+/** 秒杀活动库存预占/回补（mkt_activity_sku 独立于日常库存）。 */
 @Service
 public class SeckillService {
 

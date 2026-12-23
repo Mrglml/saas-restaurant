@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * /014 积分商城范围回归（真实 H2 + Flyway 种子活动 #10 TENANT 积分商城）：
+ * 积分商城数据范围测试（真实 H2 + Flyway 种子活动 #10 TENANT 积分商城）：
  * 门店/品牌不可维护租户级商城兑换品明细；门店只能为范围内会员兑换；品牌限本品牌会员；连锁管理员正常。
  */
 @SpringBootTest(properties = {

@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# 一键部署：kubectl apply -k deploy/k8s
+# 部署：kubectl apply -k deploy/k8s
 # 镜像升级示例：kubectl set image deployment/saas-gateway saas-gateway=registry.example.com/saas/saas-gateway:2.0.0 -n saas
 # 或在下方 images 段统一替换 name / newTag 后重新 apply -k。
 namespace: saas

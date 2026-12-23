@@ -16,7 +16,7 @@ export interface UserProfile {
 
 /**
  * 令牌放 sessionStorage（按标签页隔离），不使用 localStorage、不放 URL。
- * 后端当前仅签发 30 分钟 access token，暂无 refresh token 接口（见 README TODO）。
+ * 后端当前仅签发 30 分钟 access token，未提供 refresh token 接口。
  */
 export function getToken(): string {
   return sessionStorage.getItem(TOKEN_KEY) || ''

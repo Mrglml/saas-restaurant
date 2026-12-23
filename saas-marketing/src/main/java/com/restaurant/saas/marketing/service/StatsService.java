@@ -27,7 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 活动效果统计（P1 简化版：券发放/核销、发奖成功/失败、兑换次数）；报表与列表均按操作人数据范围收敛。 */
+/** 活动效果统计：券发放/核销、发奖成功/失败、兑换次数；报表与列表均按操作人数据范围收敛。 */
 @Service
 public class StatsService {
 
@@ -122,7 +122,7 @@ public class StatsService {
     /**
      * 券与积分报表：券状态分布/核销率/转赠次数、发放渠道分布、近 7 日发放与核销趋势，
      * 以及发奖记录积分/成长发放（按事件类型）、积分商城兑换次数与消耗。
-     * TODO M3：数据量大后迁移到 SQL 聚合或离线报表，当前为租户内明细拉取后内存汇总（与演示规模匹配）。
+     * 当前在内存汇总租户内明细；数据量增大后可迁移到 SQL 聚合或离线报表。
      */
     public OtherDtos.CouponPointsReportVO couponPointsReport(UserContext ctx) {
         Long tenantId = ctx.getTenantId();

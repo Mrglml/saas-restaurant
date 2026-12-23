@@ -15,9 +15,8 @@
 
 ## 新手必读
 
-- 在线演示：<http://47.98.59.19>，登录后可按概览看板的「演示路径建议」走一遍主流程
-- 本地启动：见 [快速开始](#快速开始)
-- AI 能力默认关闭（`AI_ENABLED=false`）；未配置 `AI_API_KEY` 或调用失败时自动降级内置规则，可离线演示；配置 OpenAI 兼容模型后可用 Function Calling（已用 `deepseek-chat` 实测）
+- 本地启动：见 [快速开始](#快速开始)；登录后可按概览看板的「演示路径建议」走一遍主流程
+- AI 助手与 Agent 默认关闭（`AI_ENABLED=false`）；未配置 `AI_API_KEY` 或调用失败时走内置规则，启用方式见[快速开始](#快速开始)
 
 演示账号（租户 `weiduoduo`，口令 `123456`）：
 
@@ -74,7 +73,7 @@
 |---|---|
 | 租户管理 | 多租户隔离（`weiduoduo`、`xiaochen`）；租户停用或不存在时登录拦截 |
 | 用户管理 | 账号分页、新建、改密、启停、角色分配；接口不下发密码哈希 |
-| 角色与菜单 | 角色、菜单与按钮权限点配置；`sys_menu.permission` 为权限点真源 |
+| 角色与菜单 | 角色、菜单与按钮权限点配置；权限点定义在 `sys_menu.permission` |
 | 接口级 RBAC | `@RequiresPermission` + `PermissionInterceptor`，支持精确值、`前缀:*`、`*` 以及 OR / AND 组合；无权限返回 40301，未登录返回 40101 |
 | 数据范围 | `ALL / BRAND / STORE / CUSTOM` 贯穿列表、详情、写路径与报表；跨店、跨品牌返回 40301，空范围返回空页 |
 | 身份头防伪 | 网关校验 JWT 后剥离外部 `X-User-*`、`X-Permissions`、`X-Data-Scope`、`X-Internal-Token`，按 claim 重建后下发；下游 `UserContextFilter` 重建 `UserContext` |
@@ -286,16 +285,16 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | `saas-infra` | 8 | 登录与操作日志写入截断、租户隔离筛选、接口权限 |
 | **合计** | **409** | **51 个测试类**（0 失败 / 0 错误 / 0 跳过） |
 
-### 实测与验收
+### 运行验证
 
 | 项目 | 结果 |
 |---|---|
 | 后端 `mvn test` | 409/409 通过（51 个测试类；H2 + Flyway + MockMvc，无外部中间件依赖） |
 | 前端 `npm run build` | `vue-tsc --noEmit` 与 `vite build` 通过 |
 | 端到端冒烟 | `scripts/e2e_smoke_test.py` 经网关覆盖登录、会员、商品、营销、交易、支付与越权检查 |
-| 公网验收 | 26 个页面暗色主题与移动端（360 / 390px）无横向溢出；RBAC、AI 推荐加购、支付退款与积分商城回归通过 |
+| 公网环境 | 26 个页面在 360 / 390px 宽度下无横向溢出；RBAC、AI 推荐加购、支付退款与积分商城流程可用 |
 | 云上部署 | 阿里云轻量 4核8G：10 个服务健康；Flyway 初始化 8 个 schema 共 55 张表；Redis、RocketMQ、Nacos 联通；重启后数据保留 |
-| 真实模型 | `deepseek-chat` Function Calling：点餐助手、客服 Agent、活动草案与营销 Agent 均返回预期 `source`（营销 Agent 发券 2/2） |
+| 真实模型 | `deepseek-chat` Function Calling：点餐助手、客服 Agent、活动草案与营销 Agent 均返回预期 `source` |
 
 > 尚未验证：性能压测与容量基线（不给出 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose 与 Kubernetes 在真实环境运行（仅做过 YAML 解析与结构校验）；HTTPS、域名备案、真实支付渠道验签、refreshToken 等生产化项暂未接入。
 

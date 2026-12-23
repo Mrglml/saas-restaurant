@@ -334,7 +334,7 @@ class CouponServiceTest {
     }
 
     @Test
-    @DisplayName("有效期口径：FIXED 按 fixedFrom/fixedTo；PERCENT 写入折扣率与零门槛")
+    @DisplayName("有效期规则：FIXED 按 fixedFrom/fixedTo；PERCENT 写入折扣率与零门槛")
     void grantValidityModes() {
         String fixedRule = "{\"couponType\":\"FIXED\",\"thresholdAmount\":50.00,\"discountAmount\":10.00,\"discountRate\":1.00,"
                 + "\"validType\":\"FIXED\",\"fixedFrom\":\"2026-12-01 00:00:00\",\"fixedTo\":\"2027-12-31 23:59:59\",\"perMemberLimit\":1}";
@@ -794,7 +794,7 @@ class CouponServiceTest {
     }
 
     @Test
-    @DisplayName("status=USABLE 语义为 UNUSED 且在有效期内；内部查券 usable 计数同口径")
+    @DisplayName("status=USABLE 语义为 UNUSED 且在有效期内；内部查券 usable 计数与之一致")
     void usableStatusSemantics() {
         LocalDateTime now = LocalDateTime.now().withNano(0);
         insertInstance(TENANT, 100L, "CP-U1", 2001L, "UNUSED", now.minusHours(1), now.plusDays(3), null, null, 0);
@@ -859,7 +859,7 @@ class CouponServiceTest {
         CouponDtos.GrantRequest req = new CouponDtos.GrantRequest();
         req.setTemplateId(tplId);
         req.setMemberIds(Arrays.asList(999999L, 2002L, 2001L));
-        req.setBizNo("BATCH-DEF015");
+        req.setBizNo("BATCH-001");
         CouponDtos.GrantBatchVO vo = couponService.grantBatch(ctx(TENANT), req);
 
         assertThat(vo.getSuccessIds()).containsExactly(2001L);

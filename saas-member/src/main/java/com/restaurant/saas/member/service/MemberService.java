@@ -754,7 +754,7 @@ public class MemberService {
             if (tag != null && m.getTenantId().equals(tag.getTenantId())) tags.add(tag);
         }
         vo.setTags(tags);
-        // TODO(M2)：聚合 couponCount（marketing Feign）与最近订单（trade Feign）
+        // 详情暂未聚合优惠券数量（marketing）与最近订单（trade）
         return vo;
     }
 }

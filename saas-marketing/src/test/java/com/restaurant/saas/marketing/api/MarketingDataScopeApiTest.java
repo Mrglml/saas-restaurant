@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 数据范围收敛回归（TC-DS-007~010 营销侧）+ 列表/详情一致性：
+ * 营销数据范围测试：列表/详情按数据范围收敛且保持一致：
  * 真实 H2 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
  * Org / Member Feign 被 Mock（品牌 1 门店 [101,102]；门店 101→会员[1001]、102→[1002]）。
  */
@@ -112,7 +112,7 @@ class MarketingDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-007：活动列表按数据范围收敛（store102 不见 STORE 101 #3；门店不见 TENANT 活动）")
+    @DisplayName("活动列表按数据范围收敛（store102 不见 STORE 101 #3；门店不见 TENANT 活动）")
     void activityListScopedByDataScope() throws Exception {
         mockMvc.perform(as(get("/api/marketing/activities").param("pageSize", "100"), "STORE", null, "101"))
                 .andExpect(status().isOk())
@@ -136,7 +136,7 @@ class MarketingDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-008：列表与详情一致（列表内每个活动详情均 200；不可见活动详情 40301）")
+    @DisplayName("列表与详情一致（列表内每个活动详情均 200；不可见活动详情 40301）")
     void listAndDetailConsistent() throws Exception {
         String[][] contexts = {{"STORE", "", "101"}, {"STORE", "", "102"}, {"BRAND", "1", ""}, {"ALL", "", ""}};
         for (String[] c : contexts) {
@@ -165,7 +165,7 @@ class MarketingDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-009：券模板列表按范围收敛（store102 不含 STORE 101 模板 #3；门店不含 TENANT 模板）")
+    @DisplayName("券模板列表按范围收敛（store102 不含 STORE 101 模板 #3；门店不含 TENANT 模板）")
     void couponTemplatesScoped() throws Exception {
         mockMvc.perform(as(get("/api/marketing/coupon-templates").param("pageSize", "50"), "STORE", null, "101"))
                 .andExpect(status().isOk())
@@ -185,7 +185,7 @@ class MarketingDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("TC-DS-010：券实例/精准营销按范围收敛；门店不可见/执行 TENANT 级活动（40301）")
+    @DisplayName("券实例/精准营销按范围收敛；门店不可见/执行 TENANT 级活动（40301）")
     void couponInstancesCampaignAndExecuteScoped() throws Exception {
         // 券实例 #3001 属会员 1001（门店 101）
         mockMvc.perform(as(get("/api/marketing/coupon-instances").param("pageSize", "50"), "STORE", null, "101"))
@@ -251,7 +251,7 @@ class MarketingDataScopeApiTest {
 
     @Test
     @DisplayName("报表接口按数据范围收敛（券积分报表按范围会员；活动报表仅可见活动；越权 activityId 40301）")
-    void def018ReportsScopedByDataScope() throws Exception {
+    void reportsScopedByDataScope() throws Exception {
         // 券与积分报表：种子仅 1 张券实例（会员 1001 = 门店 101）
         mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "STORE", null, "101"))
                 .andExpect(status().isOk())
