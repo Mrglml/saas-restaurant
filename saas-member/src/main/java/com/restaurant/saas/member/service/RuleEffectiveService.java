@@ -35,7 +35,7 @@ public class RuleEffectiveService {
     private static final Duration TTL = Duration.ofMinutes(10);
     private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
 
-    /** 系统默认值（docs/03 §3.1）。 */
+    /** 系统默认值。 */
     public static final Map<String, String> DEFAULTS;
 
     static {

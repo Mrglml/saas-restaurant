@@ -57,7 +57,7 @@ public class SaasWebAutoConfiguration {
             SimpleModule module = new SimpleModule();
             module.addSerializer(LocalDateTime.class, new LocalDateTimeSerializer(DATE_TIME));
             module.addDeserializer(LocalDateTime.class, new LocalDateTimeDeserializer(DATE_TIME));
-            // 金额/比率统一按两位小数字符串出参（docs/08 §5.1）
+            // 金额/比率统一按两位小数字符串出参
             module.addSerializer(BigDecimal.class, new JsonSerializer<BigDecimal>() {
                 @Override
                 public void serialize(BigDecimal value, JsonGenerator gen, SerializerProvider serializers)

@@ -35,7 +35,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 8 步试算引擎（docs/05 §4）：
+ * 8 步试算引擎：
  * ① ITEM_PRICE 商品促销价/折扣（取最低，促销价优先）→ ② QTY 商品满量（每商品最优 1 个）→ ③ COMBO（P2 预留）
  * → ④ MEMBER 会员折扣 → ⑤ FULL 满减/满折/满赠（互斥取最大/门槛最高 1 个）→ ⑥ COUPON 1 张（门槛按⑤后余额）
  * → ⑦ POINTS 积分抵扣（≤余额×MAX_DEDUCT_RATE）→ ⑧ 支付后发奖（不在试算内，由 RewardService 处理）。

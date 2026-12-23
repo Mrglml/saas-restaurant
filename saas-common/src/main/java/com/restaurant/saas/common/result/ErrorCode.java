@@ -1,6 +1,6 @@
 package com.restaurant.saas.common.result;
 
-/** 错误码（与 docs/08-技术规格书.md §6 一致）。 */
+/** 统一错误码。 */
 public enum ErrorCode {
     SUCCESS(0, "成功", 200),
     BAD_REQUEST(40001, "参数或规则值非法", 400),

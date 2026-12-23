@@ -9,7 +9,7 @@ import java.math.RoundingMode;
 import java.util.List;
 
 /**
- * 生效价 = override ? sale_price : (SKU 价 ?? suggest_price)（docs/05 §3）。
+ * 生效价 = override ? sale_price : (SKU 价 ?? suggest_price)。
  * 指定 skuId 时取该 SKU 价；否则取最低的有效 SKU 价，没有 SKU 用建议价。
  */
 public final class PriceResolver {

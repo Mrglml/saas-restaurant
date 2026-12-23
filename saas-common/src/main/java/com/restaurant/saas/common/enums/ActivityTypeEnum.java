@@ -1,7 +1,7 @@
 package com.restaurant.saas.common.enums;
 
 /**
- * 营销活动类型（与 docs/08-技术规格书.md §4.1 一致）。
+ * 营销活动类型。
  * 60 个玩法 + 1 个配置载体 COUPON（券模板），全部落 mkt_activity 一张表，用 activity_type 区分。
  * priority: P0 首期必做 / P1 二期 / P2 仅登记枚举（创建返回 40001）。
  */

@@ -88,7 +88,7 @@ public class MemberService {
         }
         if (tierNo != null) qw.eq(MemMember::getTierNo, tierNo);
         if (status != null) qw.eq(MemMember::getStatus, status);
-        // 数据范围收敛（docs/03 §2.2）：ALL=租户全部；BRAND=本品牌会员；STORE/CUSTOM=本店会员
+        // 数据范围收敛：ALL=租户全部；BRAND=本品牌会员；STORE/CUSTOM=本店会员
         String dataScope = ctx.getDataScope();
         if ("ALL".equals(dataScope)) {
             // 不限

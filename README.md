@@ -22,10 +22,7 @@
 ## 🐶 新手必读
 
 - 在线演示：[http://47.98.59.19](http://47.98.59.19)（登录后建议按「概览看板」右下角「演示路径建议」走一遍）
-- 本地启动：见下方「🚀 快速开始」，完整环境与部署见 [`docs/17-部署与运维手册.md`](docs/17-部署与运维手册.md)
-- 接口清单：[`docs/15-API接口文档.md`](docs/15-API接口文档.md)
-- 页面规格：[`docs/14-页面与交互规格.md`](docs/14-页面与交互规格.md)
-- 测试与验收：[`docs/16-测试与验收报告.md`](docs/16-测试与验收报告.md)
+- 本地启动：见下方「🚀 快速开始」
 - AI 相关：未配置 `AI_API_KEY` 时自动走内置规则，离线可演示；配置后使用 OpenAI 兼容模型（已用 `deepseek-chat` 实测 Function Calling）
 
 ---
@@ -55,26 +52,9 @@
 
 ### 架构图
 
-```text
-                         ┌──────────────────────────────────────────────┐
-                         │           商家后台 frontend/admin             │
-                         │  Vue 3 · Vite · Element Plus · Pinia（26 页）  │
-                         └───────────────────────┬──────────────────────┘
-                                                 │ /api（Nginx 反向代理 / Vite dev proxy）
-                                                 ▼
-                         ┌──────────────────────────────────────────────┐
-                         │             saas-gateway :8100               │
-                         │   JWT 校验 · 剥离伪造头 · 注入 X-User-* 等    │
-                         │   /api/** 路由 · 操作日志（脱敏） · CORS       │
-                         └───┬──────┬──────┬──────┬──────┬──────┬───────┘
-                             ▼      ▼      ▼      ▼      ▼      ▼
-     auth 8101 · system 8102 · infra 8103 · org 8104 · member 8105
-     product 8106 · marketing 8107 · trade 8108 · pay 8109
-     └───────── OpenFeign /internal/**（X-Internal-Token，网关不转发）─────────┘
+![食刻云平台架构图](assets/architecture.svg)
 
-  数据：MySQL 8（8 schema，Flyway）/ H2（本地·测试）
-  中间件：Redis（两级缓存 + 分布式锁）· RocketMQ（MEMBER_EVENT）· Nacos（注册发现）
-```
+> 链路：`商家后台 → saas-gateway :8100（JWT 校验 / 剥离伪造头 / 路由）→ 10 个业务微服务`；服务间只走 OpenFeign `/internal/**`（`X-Internal-Token`，网关不转发），禁止跨库 JOIN；数据落 MySQL 8 / H2 的 8 个独立 schema（Flyway 管理 55 张业务表），Redis / RocketMQ / Nacos 按需启用，不可用时自动降级。
 
 ### 运行形态
 
@@ -95,7 +75,7 @@
 | `scripts/e2e_smoke_test.py` | 经网关端到端冒烟 22 项（登录、会员、商品、营销、交易、支付、越权） |
 | `scripts/datascope_probe.py` | 数据范围越权探针（多角色对比列表 / 详情 / 写接口） |
 | `.github/workflows/ci.yml` | CI：后端 `mvn -B test`（JDK 8）+ 前端 `npm ci && npm run build`（Node 20） |
-| `docs/` | 00~17 共 18 篇文档（见文末文档包） |
+| `assets/architecture.svg` | 平台架构图 |
 
 ---
 
@@ -305,8 +285,8 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 
 - 登录：租户 `weiduoduo`，账号 `chain_admin` / `brand_admin` / `store_mgr_101` / `store_mgr_102`，口令 `123456`。
 - 接口：经网关 `http://localhost:8100/api/...`，除 `/api/auth/login` 外需带 `Authorization: Bearer <token>`。
-- 可选中间件与 AI：`NACOS_ENABLED=true`（+ `NACOS_ADDR`）、`SAAS_REDIS_ENABLED=true`、`SAAS_MQ_ENABLED=true`；`AI_ENABLED=true` + `AI_API_KEY`（仅环境变量）。完整环境变量见 [`deploy/.env.example`](deploy/.env.example) 与 [`docs/17`](docs/17-部署与运维手册.md)。
-- 云上部署：`docs/17` §10.1.1（MySQL 8 实测）/ §10.1.2（Redis / RocketMQ / Nacos 实测）；Compose / K8s 清单用法见 `docs/17` §5 / §6。
+- 可选中间件与 AI：`NACOS_ENABLED=true`（+ `NACOS_ADDR`）、`SAAS_REDIS_ENABLED=true`、`SAAS_MQ_ENABLED=true`；`AI_ENABLED=true` + `AI_API_KEY`（仅环境变量）。完整环境变量见 [`deploy/.env.example`](deploy/.env.example)。
+- 云上与容器部署：`deploy/docker-compose.yml`（MySQL 覆盖文件 `deploy/docker-compose.mysql.yml`）、`deploy/k8s/` 与 `deploy/nginx/admin.conf`；生产切 MySQL 8 需同时设置 `DB_DRIVER=com.mysql.cj.jdbc.Driver`、`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`。
 
 ---
 
@@ -340,24 +320,7 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | 云端部署 | 阿里云轻量 4核8G / Ubuntu 22.04：10 服务健康 10/10；Flyway 8 库 55 张业务表；Redis / RocketMQ / Nacos 实测通过；重启数据保留 |
 | 真实大模型 | `deepseek-chat` Function Calling 实测：点餐助手 `LLM`、客服 Agent `AGENT_LLM`、活动草案 `LLM`、营销 Agent `AGENT_LLM`（发券 2/2） |
 
-> 如实标注的未做项：性能压测与容量基线（不写 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose / Kubernetes 真实环境实跑（仅 YAML 解析与结构断言）；HTTPS / 域名备案、真实支付渠道验签、refreshToken 等生产化安全项（当前演示阶段暂缓，详见 `docs/16`）。
-
----
-
-## 📚 文档包（`docs/`，00~24 共 25 篇 + `v1/` 归档）
-
-| 编号 | 文档 | 内容 |
-|---|---|---|
-| 00~07 | 功能蓝图 / 项目概览 / 需求分析 / PRD / 功能清单 / 核心流程 / 商业分析 / 合规提示 | 需求与规划层（v2.0） |
-| 08 | 技术规格书 | 55 张表 DDL、61 个活动类型枚举、`rule_json` 校验、错误码、OpenAPI 摘要 |
-| 09 | 系统设计 | 微服务架构、权限、缓存、容量、高可用、一致性 |
-| 10 | 工程规范与部署 | 目录规范、编码规范、Compose / K8s 设计、CI、成本 |
-| 11~12 | 测试与验收标准 / 工程约束清单 | 用例设计、红线与 TODO |
-| 13 | 视觉设计系统 | **Ember Noir 暗夜鎏金**暗色令牌真源 `tokens.css` × Element Plus 暗色变量、布局、组件、移动端适配、状态映射、图表与无障碍规范 |
-| 14 | 页面与交互规格 | 25 个业务路由逐页规格、角色与数据范围差异、演示路径 |
-| 15 | API 接口文档 | 公共约定、错误码、对外 REST 与内部 Feign 清单、调用链、示例 |
-| 16 | 测试与验收报告 | 用例与结果、迭代修复记录、风险 R1~R9、验收对照 |
-| 17 | 部署与运维手册 | 拓扑、本地 / Compose / K8s、云上 MySQL 8 实测（§10.1.1）、M3 中间件实测（§10.1.2）、故障排查、安全基线 |
+> 如实标注的未做项：性能压测与容量基线（不写 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose / Kubernetes 真实环境实跑（仅 YAML 解析与结构断言）；HTTPS / 域名备案、真实支付渠道验签、refreshToken 等生产化安全项（当前演示阶段暂缓）。
 
 ---
 
@@ -374,8 +337,8 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 - 本项目为餐饮 SaaS 商家运营后台（演示环境）：所有会员、订单、支付、优惠券均为演示数据，支付与退款由 `mock-notify` 模拟，不接入真实资金渠道。
 - 演示环境口令统一为 `123456`，仅用于公网演示；生产部署请替换 `JWT_SECRET`、`INTERNAL_TOKEN`、数据库口令并关闭 `PAY_MOCK_ENABLED`。
 - 项目未声明开源许可证；如参考或复用代码 / 文档，请注明来源，并遵守所引用第三方框架（Spring、Vue、Element Plus 等）各自的开源协议。
-- 技术栈为 Boot 2.7.18 / Spring Cloud 2021.0.9（JDK 8），生产项目请按 `docs/12` TODO 规划升级至 Boot 3.x + JDK 17。
+- 技术栈为 Boot 2.7.18 / Spring Cloud 2021.0.9（JDK 8），生产项目建议规划升级至 Boot 3.x + JDK 17。
 
 ---
 
-> 演示入口：**[http://47.98.59.19](http://47.98.59.19)**　·　文档：[`docs/`](docs/)
+> 演示入口：**[http://47.98.59.19](http://47.98.59.19)**

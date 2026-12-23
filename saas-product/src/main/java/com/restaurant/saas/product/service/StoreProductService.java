@@ -142,7 +142,7 @@ public class StoreProductService {
         }
         Long tenantId = ctx.getTenantId();
         ProdProductStore row = requireStoreRow(tenantId, storeId, productId);
-        // override=false 时保留 salePrice 但不参与计算（docs/05 §3）
+        // override=false 时保留 salePrice 但不参与计算
         row.setSalePrice(req.getSalePrice().setScale(2, RoundingMode.HALF_UP));
         row.setPriceOverride(Boolean.TRUE.equals(req.getOverride()) ? 1 : 0);
         row.setUpdatedAt(LocalDateTime.now());

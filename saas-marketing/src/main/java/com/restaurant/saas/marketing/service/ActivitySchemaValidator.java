@@ -16,7 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** 活动 rule_json 按 activity_type 校验（docs/08 §7.2）；P2 玩法直接 40001。 */
+/** 活动 rule_json 按 activity_type 校验；P2 玩法直接 40001。 */
 @Service
 public class ActivitySchemaValidator {
 

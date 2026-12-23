@@ -10,7 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** 会员规则 key 与取值校验（docs/08 §7.1）。 */
+/** 会员规则 key 与取值校验。 */
 public final class RuleValueValidator {
 
     public static final String MEMBER_DISCOUNT = "MEMBER.DISCOUNT";

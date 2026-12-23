@@ -429,7 +429,7 @@ class GroupBuyServiceTest {
         TradeDtos.GroupBuyGroupVO created = groupBuyService.createGroup(ctx(7L), createReq(null, 1));
         Long groupId = created.getId();
 
-        // 已参加者再参团 → 40001（对齐 docs/15 §2.8）
+        // 已参加者再参团 → 40001
         BizException dup = catchThrowableOfType(() -> groupBuyService.joinGroup(ctx(7L), groupId, joinReq(7L, 1)), BizException.class);
         assertThat(dup.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(dup.getMessage()).contains("已参加");

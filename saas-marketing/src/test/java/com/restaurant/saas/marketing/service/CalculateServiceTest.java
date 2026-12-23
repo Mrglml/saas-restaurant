@@ -37,7 +37,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 /**
- * 8 步试算引擎黄金用例（docs/05 §4）：
+ * 8 步试算引擎黄金用例：
  * ITEM_PRICE → QTY → COMBO → MEMBER → FULL → COUPON → POINTS → (支付后发奖)。
  * 纯单元测试：mock 活动查询/会员远程/券服务，仅券的 deductOf 走真实实现。
  */

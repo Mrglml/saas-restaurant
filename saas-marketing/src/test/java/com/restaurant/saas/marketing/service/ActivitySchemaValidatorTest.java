@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-/** 活动 rule_json 按活动类型校验（docs/08 §7.2）。纯单元测试，无 Spring 上下文。 */
+/** 活动 rule_json 按活动类型校验。纯单元测试，无 Spring 上下文。 */
 class ActivitySchemaValidatorTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

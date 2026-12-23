@@ -26,7 +26,7 @@ import java.util.Map;
  * 会员规则写路径与访问控制：
  * - 改默认（TENANT/BRAND）= SET_DEFAULT，只写本层行；
  * - 门店覆盖（STORE）= OVERRIDE，门店只能写/删自己的 STORE 行；
- * - 强制下发 = FORCE_PUSH，删下层覆盖 + 写本层默认 + 审计（docs/05 §2）。
+ * - 强制下发 = FORCE_PUSH，删下层覆盖 + 写本层默认 + 审计。
  */
 @Service
 public class MemberRuleService {
