@@ -794,7 +794,7 @@ class CouponServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-008：status=USABLE 语义为 UNUSED 且在有效期内；内部查券 usable 计数同口径")
+    @DisplayName("status=USABLE 语义为 UNUSED 且在有效期内；内部查券 usable 计数同口径")
     void usableStatusSemantics() {
         LocalDateTime now = LocalDateTime.now().withNano(0);
         insertInstance(TENANT, 100L, "CP-U1", 2001L, "UNUSED", now.minusHours(1), now.plusDays(3), null, null, 0);
@@ -843,7 +843,7 @@ class CouponServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-015：批量发券校验会员存在/启用——不存在或停用记 failed 不落券实例；正常会员不受影响")
+    @DisplayName("批量发券校验会员存在/启用——不存在或停用记 failed 不落券实例；正常会员不受影响")
     void grantBatchRejectsMissingOrDisabledMember() {
         Long tplId = enabledFixedTemplate(5, 10);
         MemberApiDtos.MemberBrief ok = new MemberApiDtos.MemberBrief();
@@ -875,7 +875,7 @@ class CouponServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-015：券包发放校验目标会员存在——不存在 40401，不生成券实例")
+    @DisplayName("券包发放校验目标会员存在——不存在 40401，不生成券实例")
     void grantPackRejectsMissingMember() {
         Long tpl = enabledFixedTemplate(5, 10);
         ActivityDtos.ItemReq item = new ActivityDtos.ItemReq();

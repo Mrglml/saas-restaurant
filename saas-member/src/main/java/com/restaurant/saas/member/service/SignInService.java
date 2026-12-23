@@ -46,7 +46,7 @@ public class SignInService {
     @Transactional
     public MemberDtos.SignInVO signIn(UserContext ctx, Long memberId) {
         if (memberId == null) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 不能为空");
-        // 数据范围（DEF-006）：门店/品牌账号只能给范围内会员签到，越权 40301
+        // 数据范围：门店/品牌账号只能给范围内会员签到，越权 40301
         MemMember member = memberService.requireAccessible(ctx, memberId);
         if (member.getStatus() == null || member.getStatus() != 1) {
             throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用");

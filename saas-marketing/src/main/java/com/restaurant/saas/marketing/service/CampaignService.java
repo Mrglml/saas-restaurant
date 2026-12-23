@@ -135,7 +135,7 @@ public class CampaignService {
         if (!"COUPON".equals(tpl.getActivityType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "couponActivityId 必须指向 COUPON 券模板");
         }
-        // 批次号精确到毫秒+随机后缀，避免同一秒内重复执行触发 uk_join_member(activity_id, member_id, biz_no) 冲突（DEF-009）
+        // 批次号精确到毫秒+随机后缀，避免同一秒内重复执行触发 uk_join_member(activity_id, member_id, biz_no) 冲突
         String batchNo = "CMP" + id + "-"
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 4);
@@ -143,7 +143,7 @@ public class CampaignService {
         vo.setActivityId(id);
         List<Long> memberIds = fetchSegmentMembers(tenantId, segmentId, 2000);
         vo.setTotal(memberIds.size());
-        // 按操作人数据范围过滤分群快照成员（DEF-005）：超出范围的会员记 SKIPPED，不发放券
+        // 按操作人数据范围过滤分群快照成员：超出范围的会员记 SKIPPED，不发放券
         List<Long> allowedMemberIds = scopedMemberIds(ctx);
         for (Long memberId : memberIds) {
             MktActivityJoin join = new MktActivityJoin();

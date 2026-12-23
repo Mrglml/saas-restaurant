@@ -71,7 +71,7 @@ public class AiAgentRunService {
         LambdaQueryWrapper<AiAgentRun> qw = new LambdaQueryWrapper<AiAgentRun>()
                 .eq(AiAgentRun::getTenantId, ctx.getTenantId())
                 .eq(AiAgentRun::getAgentType, AGENT_MARKETING);
-        // 数据范围（DEF-020）：仅 ALL 可看本租户全部执行记录；其余按执行人收敛
+        // 数据范围：仅 ALL 可看本租户全部执行记录；其余按执行人收敛
         if (!"ALL".equals(ctx.getDataScope())) {
             if (ctx.getUserId() == null) return PageResult.of(0, new ArrayList<>());
             qw.eq(AiAgentRun::getUserId, ctx.getUserId());
@@ -91,7 +91,7 @@ public class AiAgentRunService {
                 .eq(AiAgentRun::getAgentType, AGENT_MARKETING)
                 .last("LIMIT 1"));
         if (r == null) throw new BizException(ErrorCode.NOT_FOUND, "执行记录不存在: " + id);
-        // 数据范围（DEF-020）：非 ALL 仅可读本人执行记录，他人记录 40301（跨租户仍 40401）
+        // 数据范围：非 ALL 仅可读本人执行记录，他人记录 40301（跨租户仍 40401）
         if (!"ALL".equals(ctx.getDataScope())
                 && (ctx.getUserId() == null || !ctx.getUserId().equals(r.getUserId()))) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权查看该执行记录");

@@ -91,7 +91,7 @@ public class PayService {
     // ===================== 支付单 =====================
 
     /**
-     * 对外充值支付单创建（/api/pay/payments，DEF-021）：在幂等返回前完成数据范围与会员校验。
+     * 对外充值支付单创建（/api/pay/payments）：在幂等返回前完成数据范围与会员校验。
      * - storeId 非 0：ALL 不限；BRAND 校验门店归属本品牌；STORE/CUSTOM 校验 storeIds 包含；越权 40301；
      * - memberId：必须存在且启用（不存在 40401、停用 40001），且在操作人会员范围内（越权 40301）。
      */
@@ -290,7 +290,7 @@ public class PayService {
                     throw new BizException(ErrorCode.STATE_CHANGED, "支付单状态已变化: " + p.getStatus());
                 }
                 changed = rows > 0;
-                // 充值结算与「支付成功」解耦（DEF-021）：本次刚置 SUCCESS 且结算失败时回置 INIT，避免悬挂
+                // 充值结算与「支付成功」解耦：本次刚置 SUCCESS 且结算失败时回置 INIT，避免悬挂
                 revertableTopup = changed && "TOPUP".equals(p.getBizType());
             } else {
                 throw new BizException(ErrorCode.STATE_CHANGED, "支付单当前状态不可支付: " + p.getStatus());
@@ -371,7 +371,7 @@ public class PayService {
     }
 
     /**
-     * 对外退款入口（/api/pay/refunds）：需登录并按支付单归属校验数据范围（DEF-012）。
+     * 对外退款入口（/api/pay/refunds）：需登录并按支付单归属校验数据范围。
      * 订单类支付单（bizType=ORDER）不允许绕过订单状态机直接退款，须走 /api/trade/orders/{orderNo}/refund。
      */
     public PayApiDtos.RefundVO refund(UserContext ctx, PayApiDtos.RefundReq req) {

@@ -261,7 +261,7 @@ class AiAgentRunLogTest {
         assertThat(start).isAfter(now.minusMinutes(1));
     }
 
-    // ===================== DEF-020 执行历史数据范围 =====================
+    // ===================== 执行历史数据范围 =====================
 
     private Long insertRun(Long tenantId, Long userId, String goal) {
         jdbc.update("INSERT INTO ai_agent_run (tenant_id, agent_type, user_id, goal, source, source_label, success, "
@@ -281,7 +281,7 @@ class AiAgentRunLogTest {
     }
 
     @Test
-    @DisplayName("DEF-020：营销 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
+    @DisplayName("营销 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
     void def020RunHistoryScopedByOperator() throws Exception {
         jdbc.update("DELETE FROM ai_agent_run");
         Long runCa = insertRun(1L, 9001L, "DEF020-CA");

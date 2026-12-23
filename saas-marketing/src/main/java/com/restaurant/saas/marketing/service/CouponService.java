@@ -150,7 +150,7 @@ public class CouponService {
         return PageResult.of(page.getTotal(), page.getRecords());
     }
 
-    /** 发券前校验会员存在且启用（DEF-015）：不存在 40401、停用 40001。 */
+    /** 发券前校验会员存在且启用：不存在 40401、停用 40001。 */
     private void requireMemberForGrant(Long tenantId, Long memberId) {
         if (memberId == null || memberId <= 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");
@@ -241,7 +241,7 @@ public class CouponService {
         for (Long memberId : memberIds) {
             if (memberId == null) continue;
             try {
-                // 会员存在性/启用校验（DEF-015）：不存在/已停用记入 failed，不生成孤儿券实例
+                // 会员存在性/启用校验：不存在/已停用记入 failed，不生成孤儿券实例
                 requireMemberForGrant(tenantId, memberId);
                 MarketingApiDtos.GrantResp r = grantOne(tenantId, tpl.getId(), memberId, "MANUAL", bizNo, ctx.getUserId(), 1);
                 if (Boolean.TRUE.equals(r.getSkipped())) {
@@ -401,7 +401,7 @@ public class CouponService {
         if (!"ENABLED".equals(pack.getStatus())) {
             throw new BizException(ErrorCode.ACTIVITY_NOT_IN_TIME, "券包未启用");
         }
-        // 券包目标会员同样校验存在性/启用（DEF-015）
+        // 券包目标会员同样校验存在性/启用
         requireMemberForGrant(tenantId, memberId);
         List<MktActivityItem> items = activityService.itemsOf(tenantId, packId);
         if (items.isEmpty()) throw new BizException(ErrorCode.BAD_REQUEST, "券包内无券");

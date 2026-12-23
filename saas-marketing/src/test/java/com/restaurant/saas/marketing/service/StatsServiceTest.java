@@ -255,7 +255,7 @@ class StatsServiceTest {
                 .andExpect(jsonPath("$.code").value(40101));
     }
 
-    // ===================== DEF-018 数据范围 =====================
+    // ===================== 数据范围 =====================
 
     private UserContext scopeCtx(long tenantId, String scope, long userId, Long... storeIds) {
         UserContext c = new UserContext();
@@ -285,7 +285,7 @@ class StatsServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-018：活动报表仅统计范围内活动/会员、越权 activityId 40301；券积分报表按范围会员过滤；ALL 全量；空范围零值")
+    @DisplayName("活动报表仅统计范围内活动/会员、越权 activityId 40301；券积分报表按范围会员过滤；ALL 全量；空范围零值")
     void def018StatsAndReportScopedByDataScope() {
         jdbc.update("INSERT INTO mkt_activity (id, tenant_id, name, activity_type, scope_type, scope_id, rule_json, "
                 + "start_time, end_time, quota_total, quota_used, status) VALUES "

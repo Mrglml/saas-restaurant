@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * DEF-013/014 积分商城范围回归（真实 H2 + Flyway 种子活动 #10 TENANT 积分商城）：
+ * /014 积分商城范围回归（真实 H2 + Flyway 种子活动 #10 TENANT 积分商城）：
  * 门店/品牌不可维护租户级商城兑换品明细；门店只能为范围内会员兑换；品牌限本品牌会员；连锁管理员正常。
  */
 @SpringBootTest(properties = {
@@ -108,7 +108,7 @@ class PointsMallScopeApiTest {
     }
 
     @Test
-    @DisplayName("DEF-013：门店为 102 店会员兑换 40301 且不扣分/不落码/库存不变；本店会员 1001 兑换成功")
+    @DisplayName("门店为 102 店会员兑换 40301 且不扣分/不落码/库存不变；本店会员 1001 兑换成功")
     void storeExchangeScopedToOwnMembers() throws Exception {
         // 跨店会员 1002 → 40301
         mockMvc.perform(as(post("/api/marketing/points-mall/exchanges").contentType(MediaType.APPLICATION_JSON)
@@ -140,7 +140,7 @@ class PointsMallScopeApiTest {
     }
 
     @Test
-    @DisplayName("DEF-013：品牌管理员可为本品牌会员 1002 兑换；范围外品牌会员 40301")
+    @DisplayName("品牌管理员可为本品牌会员 1002 兑换；范围外品牌会员 40301")
     void brandExchangeScopedToBrandMembers() throws Exception {
         mockMvc.perform(as(post("/api/marketing/points-mall/exchanges").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"itemId\":" + giftItemId + ",\"qty\":1,\"memberId\":1002}"), "BRAND", 1L, null))
@@ -156,7 +156,7 @@ class PointsMallScopeApiTest {
     }
 
     @Test
-    @DisplayName("DEF-013：不存在的会员（ALL 账号）40401 且不扣分/不发码")
+    @DisplayName("不存在的会员（ALL 账号）40401 且不扣分/不发码")
     void exchangeMissingMemberRejected() throws Exception {
         mockMvc.perform(as(post("/api/marketing/points-mall/exchanges").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"itemId\":" + giftItemId + ",\"qty\":1,\"memberId\":999999}"), "ALL", null, null))
@@ -167,7 +167,7 @@ class PointsMallScopeApiTest {
     }
 
     @Test
-    @DisplayName("DEF-014：门店/品牌不可新增/修改租户级积分商城兑换品，也不可读租户级明细；连锁管理员正常")
+    @DisplayName("门店/品牌不可新增/修改租户级积分商城兑换品，也不可读租户级明细；连锁管理员正常")
     void tenantMallItemsProtected() throws Exception {
         String body = "{\"itemId\":9999,\"refType\":\"GIFT\",\"qty\":1,\"pointsPrice\":5,\"stockTotal\":2,\"perLimit\":1,\"sort\":1}";
         // 门店/品牌新增租户级兑换品 → 40301 不落库

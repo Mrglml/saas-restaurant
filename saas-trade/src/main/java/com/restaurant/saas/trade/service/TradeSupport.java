@@ -188,7 +188,7 @@ public class TradeSupport {
         throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
     }
 
-    // ===================== 写路径数据范围（DEF-003） =====================
+    // ===================== 写路径数据范围 =====================
 
     /** 门店写/试算范围：ALL 放行；STORE/CUSTOM 要求 storeId ∈ storeIds；BRAND 要求门店属本品牌。越权 40301。 */
     public void assertStoreAccess(UserContext ctx, Long storeId) {

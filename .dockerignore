@@ -1,7 +1,6 @@
 # Docker 构建上下文裁剪：各服务镜像只需 COPY <module>/target/<jar>
 .git
 .gitignore
-.workbuddy
 .idea
 *.iml
 docs

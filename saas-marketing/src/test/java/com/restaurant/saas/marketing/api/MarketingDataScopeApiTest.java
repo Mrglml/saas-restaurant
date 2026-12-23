@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * DEF-001 数据范围收敛回归（TC-DS-007~010 营销侧）+ 列表/详情一致性：
+ * 数据范围收敛回归（TC-DS-007~010 营销侧）+ 列表/详情一致性：
  * 真实 H2 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
  * Org / Member Feign 被 Mock（品牌 1 门店 [101,102]；门店 101→会员[1001]、102→[1002]）。
  */
@@ -250,7 +250,7 @@ class MarketingDataScopeApiTest {
     }
 
     @Test
-    @DisplayName("DEF-018：报表接口按数据范围收敛（券积分报表按范围会员；活动报表仅可见活动；越权 activityId 40301）")
+    @DisplayName("报表接口按数据范围收敛（券积分报表按范围会员；活动报表仅可见活动；越权 activityId 40301）")
     void def018ReportsScopedByDataScope() throws Exception {
         // 券与积分报表：种子仅 1 张券实例（会员 1001 = 门店 101）
         mockMvc.perform(as(get("/api/marketing/stats/coupon-points"), "STORE", null, "101"))

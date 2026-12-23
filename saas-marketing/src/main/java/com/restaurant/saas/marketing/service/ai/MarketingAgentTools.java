@@ -394,7 +394,7 @@ public class MarketingAgentTools {
             MemberApiDtos.SegmentCreateReq req = new MemberApiDtos.SegmentCreateReq();
             req.setTenantId(ctx.getTenantId());
             req.setOperatorId(ctx.getUserId() == null ? 0L : ctx.getUserId());
-            // 透传操作人数据范围（DEF-004）：门店/自定义账号不可借内部接口创建租户级分群
+            // 透传操作人数据范围：门店/自定义账号不可借内部接口创建租户级分群
             req.setDataScope(ctx.getDataScope() == null ? "STORE" : ctx.getDataScope());
             req.setBrandId(ctx.getBrandId());
             req.setStoreIds(ctx.getStoreIds());

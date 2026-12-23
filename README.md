@@ -25,9 +25,7 @@
 - 本地启动：见下方「🚀 快速开始」，完整环境与部署见 [`docs/17-部署与运维手册.md`](docs/17-部署与运维手册.md)
 - 接口清单：[`docs/15-API接口文档.md`](docs/15-API接口文档.md)
 - 页面规格：[`docs/14-页面与交互规格.md`](docs/14-页面与交互规格.md)
-- 测试与验收：[`docs/16-测试与验收报告.md`](docs/16-测试与验收报告.md)、[`docs/19-全链路测试报告（2026-12-21实测）.md`](docs/19-全链路测试报告（2026-12-21实测）.md)
-- 缺陷与修复：[`docs/20`](docs/20-缺陷单-DEF-001-数据范围未收敛（2026-12-21）.md) ~ [`docs/23`](docs/23-需要修复的问题清单（2026-12-22全功能实测）.md)（DEF-001~016 全部关闭）
-- 交接开发：[`AGENT_CONTEXT.md`](AGENT_CONTEXT.md) → [`AGENTS.md`](AGENTS.md) → [`docs/18-迭代维护协议.md`](docs/18-迭代维护协议.md)
+- 测试与验收：[`docs/16-测试与验收报告.md`](docs/16-测试与验收报告.md)
 - AI 相关：未配置 `AI_API_KEY` 时自动走内置规则，离线可演示；配置后使用 OpenAI 兼容模型（已用 `deepseek-chat` 实测 Function Calling）
 
 ---
@@ -97,8 +95,7 @@
 | `scripts/e2e_smoke_test.py` | 经网关端到端冒烟 22 项（登录、会员、商品、营销、交易、支付、越权） |
 | `scripts/datascope_probe.py` | 数据范围越权探针（多角色对比列表 / 详情 / 写接口） |
 | `.github/workflows/ci.yml` | CI：后端 `mvn -B test`（JDK 8）+ 前端 `npm ci && npm run build`（Node 20） |
-| `docs/` | 00~24 共 25 篇文档（见文末文档包）+ `v1/` 单体版归档 |
-| `.image/` | README 演示截图（2026-12-22 Ember Noir 暗夜鎏金主题，公网 Playwright 截图） |
+| `docs/` | 00~17 共 18 篇文档（见文末文档包） |
 
 ---
 
@@ -277,27 +274,6 @@
 
 ---
 
-## 🐷 演示图
-
-> 截图来自 2026-12-22 Ember Noir 主题公网 Playwright 回归，演示账号 `chain_admin`（截图归档：`.image/`）。
-
-**登录 & 概览看板**
-
-[![登录](.image/login.jpg)](.image/login.jpg)
-[![概览看板](.image/dashboard.jpg)](.image/dashboard.jpg)
-
-**AI 智能客服 & 购物车自动算价**
-
-[![AI 客服 Agent 推荐与一键加购](.image/ai-order-agent.jpg)](.image/ai-order-agent.jpg)
-[![AI 推荐带入购物车并算价](.image/cart-from-ai.jpg)](.image/cart-from-ai.jpg)
-
-**移动端 390px（抽屉侧栏）**
-
-[![移动端看板](.image/mobile-dashboard.jpg)](.image/mobile-dashboard.jpg)
-[![移动端抽屉菜单](.image/mobile-drawer.jpg)](.image/mobile-drawer.jpg)
-
----
-
 ## 🚀 快速开始
 
 环境：JDK 8、Maven 3.6+、Node 20（仅构建前端需要）。默认 H2 内存库 + Flyway，无需安装 MySQL / Redis / RocketMQ / Nacos。
@@ -360,11 +336,11 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | 后端全量 `mvn clean test` | **397/397 通过**（50 个测试类；H2 + Flyway + MockMvc，无外部中间件依赖） |
 | 前端 `npm run build` | `vue-tsc --noEmit` + `vite build` 通过 |
 | 端到端冒烟 `scripts/e2e_smoke_test.py` | 经网关 22 项通过（登录、会员、商品、营销、交易、支付、越权） |
-| 公网验收（Playwright + 接口脚本） | **Ember Noir 全站暗色 + 移动端适配 31/31**（26 页面巡检、抽屉 / 弹窗 / 表格卡片化、360 / 390px 无横向溢出）；移动端回归 36/36；AI 推荐一键加购 16/16；RBAC 24/24；DEF-012~016 21/21 |
+| 公网验收（Playwright + 接口脚本） | **Ember Noir 全站暗色 + 移动端适配 31/31**（26 页面巡检、抽屉 / 弹窗 / 表格卡片化、360 / 390px 无横向溢出）；移动端回归 36/36；AI 推荐一键加购 16/16；RBAC 24/24；支付退款与积分商城回归 21/21 |
 | 云端部署 | 阿里云轻量 4核8G / Ubuntu 22.04：10 服务健康 10/10；Flyway 8 库 55 张业务表；Redis / RocketMQ / Nacos 实测通过；重启数据保留 |
 | 真实大模型 | `deepseek-chat` Function Calling 实测：点餐助手 `LLM`、客服 Agent `AGENT_LLM`、活动草案 `LLM`、营销 Agent `AGENT_LLM`（发券 2/2） |
 
-> 如实标注的未做项：性能压测与容量基线（不写 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose / Kubernetes 真实环境实跑（仅 YAML 解析与结构断言）；HTTPS / 域名备案、真实支付渠道验签、refreshToken 等生产化安全项（当前演示阶段暂缓，详见 `docs/16` §4~§7、`docs/19` §5）。
+> 如实标注的未做项：性能压测与容量基线（不写 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose / Kubernetes 真实环境实跑（仅 YAML 解析与结构断言）；HTTPS / 域名备案、真实支付渠道验签、refreshToken 等生产化安全项（当前演示阶段暂缓，详见 `docs/16`）。
 
 ---
 
@@ -380,13 +356,8 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | 13 | 视觉设计系统 | **Ember Noir 暗夜鎏金**暗色令牌真源 `tokens.css` × Element Plus 暗色变量、布局、组件、移动端适配、状态映射、图表与无障碍规范 |
 | 14 | 页面与交互规格 | 25 个业务路由逐页规格、角色与数据范围差异、演示路径 |
 | 15 | API 接口文档 | 公共约定、错误码、对外 REST 与内部 Feign 清单、调用链、示例 |
-| 16 | 测试与验收报告 | 用例与结果、B1~B38 修复记录、风险 R1~R9、验收对照 |
+| 16 | 测试与验收报告 | 用例与结果、迭代修复记录、风险 R1~R9、验收对照 |
 | 17 | 部署与运维手册 | 拓扑、本地 / Compose / K8s、云上 MySQL 8 实测（§10.1.1）、M3 中间件实测（§10.1.2）、故障排查、安全基线 |
-| 18 | 迭代维护协议 | 上下文继承、真源优先级、红线、已知坑、变更 SOP、文档地图 |
-| 19 | 全链路测试报告（2026-12-21 实测） | 独立复测证据、越权与并发专项、准入建议 |
-| 20~23 | 缺陷单与修复清单（DEF-001~016） | 逐项根因、修复方案、回归证据与公网实测记录 |
-| 24 | 技术备忘与联调实测（自 README 归档） | 原 README 的启动命令、M2 / M3 实现口径、历次联调实测与简化口径 |
-| 配套 | `AGENT_CONTEXT.md` / `AGENTS.md` | 项目决策记忆 / 迭代维护协议精简版（后续接手先读） |
 
 ---
 
@@ -407,4 +378,4 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 
 ---
 
-> 演示入口：**[http://47.98.59.19](http://47.98.59.19)**　·　文档：[`docs/`](docs/)　·　交接：[`AGENT_CONTEXT.md`](AGENT_CONTEXT.md)
+> 演示入口：**[http://47.98.59.19](http://47.98.59.19)**　·　文档：[`docs/`](docs/)

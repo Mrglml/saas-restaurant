@@ -104,7 +104,7 @@ public class MemberRuleService {
         LambdaQueryWrapper<MemMemberRuleAudit> qw = new LambdaQueryWrapper<MemMemberRuleAudit>()
                 .eq(MemMemberRuleAudit::getTenantId, tenantId)
                 .orderByDesc(MemMemberRuleAudit::getId);
-        // 数据范围收敛（DEF-022）：ALL 全量；BRAND 本租户+本品牌+本品牌门店；STORE/CUSTOM 仅本店 STORE 审计
+        // 数据范围收敛：ALL 全量；BRAND 本租户+本品牌+本品牌门店；STORE/CUSTOM 仅本店 STORE 审计
         if ("ALL".equals(ds)) {
             // 连锁管理员：租户全量
         } else if ("BRAND".equals(ds)) {

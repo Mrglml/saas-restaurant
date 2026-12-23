@@ -56,7 +56,7 @@ public class PayController {
             req.setBizNo(req.getPayNo());
         }
         if (req.getStoreId() == null) req.setStoreId(0L);
-        // 数据范围与会员存在性校验在幂等返回前完成（DEF-021：不存在会员/跨店会员/跨店 storeId 直接拒绝）
+        // 数据范围与会员存在性校验在幂等返回前完成（不存在会员/跨店会员/跨店 storeId 直接拒绝）
         return R.ok(payService.createTopupPayment(ctx, req));
     }
 

@@ -27,7 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 活动效果统计（P1 简化版：券发放/核销、发奖成功/失败、兑换次数）；报表与列表均按操作人数据范围收敛（DEF-018）。 */
+/** 活动效果统计（P1 简化版：券发放/核销、发奖成功/失败、兑换次数）；报表与列表均按操作人数据范围收敛。 */
 @Service
 public class StatsService {
 
@@ -127,7 +127,7 @@ public class StatsService {
     public OtherDtos.CouponPointsReportVO couponPointsReport(UserContext ctx) {
         Long tenantId = ctx.getTenantId();
         OtherDtos.CouponPointsReportVO vo = new OtherDtos.CouponPointsReportVO();
-        // 数据范围：STORE/CUSTOM 仅本店会员、BRAND 仅本品牌会员、ALL 不限（DEF-018）；范围为空直接零值报表
+        // 数据范围：STORE/CUSTOM 仅本店会员、BRAND 仅本品牌会员、ALL 不限；范围为空直接零值报表
         List<Long> scopedMemberIds = couponService.scopedMemberIds(ctx, 5000);
         boolean emptyScope = scopedMemberIds != null && scopedMemberIds.isEmpty();
 

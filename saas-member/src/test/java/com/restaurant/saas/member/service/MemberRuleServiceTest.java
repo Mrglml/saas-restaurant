@@ -392,7 +392,7 @@ class MemberRuleServiceTest {
                 item("MEMBER.DISCOUNT", "0.85"), item("POINT.MAX_DEDUCT_RATE", "0.30")));
 
         RuleDtos.ForcePushVO vo = ruleService.forcePush(chainAdmin(), setReq("TENANT", null, item("MEMBER.DISCOUNT", "0.93")));
-        // 清理：STORE 101 覆盖 1 条 + BRAND 11 的 DISCOUNT 覆盖 1 条，均计入 removedOverrides（DEF-010）
+        // 清理：STORE 101 覆盖 1 条 + BRAND 11 的 DISCOUNT 覆盖 1 条，均计入 removedOverrides
         assertThat(vo.getRemovedOverrides()).isEqualTo(2);
         assertThat(vo.getVersion()).isEqualTo(2);
 
@@ -502,7 +502,7 @@ class MemberRuleServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-022：规则审计按数据范围收敛（门店仅本店 STORE；品牌本品牌+下门店+租户；链主全量；越界不见）")
+    @DisplayName("规则审计按数据范围收敛（门店仅本店 STORE；品牌本品牌+下门店+租户；链主全量；越界不见）")
     void def022AuditPageScopedByDataScope() {
         ruleService.setRules(chainAdmin(), setReq("TENANT", null, item("SIGN_IN.POINTS", "6")));
         ruleService.setRules(chainAdmin(), setReq("BRAND", BRAND_A, item("MEMBER.DISCOUNT", "0.86")));

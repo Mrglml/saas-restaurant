@@ -41,13 +41,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(R.fail(ErrorCode.BAD_REQUEST, "缺少参数 " + e.getParameterName()));
     }
 
-    /** 请求体不是合法 JSON / 无法反序列化 → 参数错误 40001（DEF-023，不落入 50000）。 */
+    /** 请求体不是合法 JSON / 无法反序列化 → 参数错误 40001（不落入 50000）。 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<R<Void>> handleUnreadable(HttpMessageNotReadableException e) {
         return ResponseEntity.badRequest().body(R.fail(ErrorCode.BAD_REQUEST, "请求体格式错误"));
     }
 
-    /** 路径/查询参数类型不匹配 → 参数错误 40001（DEF-023）。 */
+    /** 路径/查询参数类型不匹配 → 参数错误 40001。 */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<R<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return ResponseEntity.badRequest().body(R.fail(ErrorCode.BAD_REQUEST, "参数类型错误: " + e.getName()));

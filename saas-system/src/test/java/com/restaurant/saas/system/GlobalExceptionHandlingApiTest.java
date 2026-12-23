@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 全局异常映射回归（DEF-023）：真实 H2 + MockMvc，探针控制器覆盖 @RequestBody / 查询参数 / 路径参数。
+ * 全局异常映射回归：真实 H2 + MockMvc，探针控制器覆盖 @RequestBody / 查询参数 / 路径参数。
  * 非法 JSON、参数类型错误统一返回 40001 参数类错误，不再落入兜底 500/50000；既有缺参映射保持不变。
  */
 @SpringBootTest(properties = {
@@ -60,7 +60,7 @@ class GlobalExceptionHandlingApiTest {
     }
 
     @Test
-    @DisplayName("DEF-023：非法 JSON 请求体 → HTTP 400 + code=40001 请求体格式错误（非 500/50000）；合法 JSON 正常")
+    @DisplayName("非法 JSON 请求体 → HTTP 400 + code=40001 请求体格式错误（非 500/50000）；合法 JSON 正常")
     void malformedJsonReturns40001() throws Exception {
         mockMvc.perform(post("/__probe/body").contentType(MediaType.APPLICATION_JSON).content("{bad json"))
                 .andExpect(status().isBadRequest())
@@ -73,7 +73,7 @@ class GlobalExceptionHandlingApiTest {
     }
 
     @Test
-    @DisplayName("DEF-023：查询/路径参数类型错误 → HTTP 400 + code=40001 参数类型错误: <name>（非 50000）")
+    @DisplayName("查询/路径参数类型错误 → HTTP 400 + code=40001 参数类型错误: <name>（非 50000）")
     void argumentTypeMismatchReturns40001() throws Exception {
         mockMvc.perform(get("/__probe/query").param("id", "abc"))
                 .andExpect(status().isBadRequest())
@@ -86,7 +86,7 @@ class GlobalExceptionHandlingApiTest {
     }
 
     @Test
-    @DisplayName("DEF-023 回归：缺参映射保持 40001「缺少参数」不变")
+    @DisplayName("回归：缺参映射保持 40001「缺少参数」不变")
     void existingMissingParamMappingUnchanged() throws Exception {
         mockMvc.perform(get("/__probe/query"))
                 .andExpect(status().isBadRequest())

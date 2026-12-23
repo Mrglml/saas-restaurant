@@ -288,7 +288,7 @@ public class RewardService {
         LambdaQueryWrapper<MktRewardRecord> qw = new LambdaQueryWrapper<MktRewardRecord>()
                 .eq(MktRewardRecord::getTenantId, ctx.getTenantId())
                 .orderByDesc(MktRewardRecord::getId);
-        // 数据范围（DEF-019）：非 ALL 仅返回范围内会员记录；范围为空或指定范围外 memberId 返回空页
+        // 数据范围：非 ALL 仅返回范围内会员记录；范围为空或指定范围外 memberId 返回空页
         List<Long> scoped = couponService.scopedMemberIds(ctx, 5000);
         if (scoped != null) {
             if (scoped.isEmpty()) return PageResult.of(0, new ArrayList<>());
@@ -307,7 +307,7 @@ public class RewardService {
         if (rec == null || !ctx.getTenantId().equals(rec.getTenantId())) {
             throw new BizException(ErrorCode.NOT_FOUND, "发奖记录不存在");
         }
-        // 数据范围（DEF-019）：非 ALL 不可重试范围外会员的记录
+        // 数据范围：非 ALL 不可重试范围外会员的记录
         List<Long> scoped = couponService.scopedMemberIds(ctx, 5000);
         if (scoped != null && (scoped.isEmpty() || !scoped.contains(rec.getMemberId()))) {
             throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");

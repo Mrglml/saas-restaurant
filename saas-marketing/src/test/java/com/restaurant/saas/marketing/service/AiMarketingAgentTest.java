@@ -398,7 +398,7 @@ class AiMarketingAgentTest {
     }
 
     @Test
-    @DisplayName("DEF-004：门店账号运行发券 Agent 透传 dataScope=STORE，建分群被拒后停止，不创建券模板/活动")
+    @DisplayName("门店账号运行发券 Agent 透传 dataScope=STORE，建分群被拒后停止，不创建券模板/活动")
     void storeManagerAgentCannotCreateTenantSegment() {
         UserContext store = new UserContext();
         store.setTenantId(1L);

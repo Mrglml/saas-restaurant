@@ -498,7 +498,7 @@ public class MemberService {
             throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
         }
         String phone = req.getPhone().trim();
-        // 写路径数据范围（DEF-006）：门店/品牌账号只能在本范围门店开卡、入会、新建会员
+        // 写路径数据范围：门店/品牌账号只能在本范围门店开卡、入会、新建会员
         Long registerStoreId = resolveRegisterStoreId(actor, tenantId, req.getRegisterStoreId());
         List<MemMember> exists = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
                 .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, phone));

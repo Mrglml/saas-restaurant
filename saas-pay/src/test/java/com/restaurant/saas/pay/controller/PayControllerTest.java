@@ -82,7 +82,7 @@ class PayControllerTest {
     }
 
     @Test
-    @DisplayName("DEF-012：/api/pay/refunds 需登录并透传 UserContext 做范围校验")
+    @DisplayName("/api/pay/refunds 需登录并透传 UserContext 做范围校验")
     void refundRequiresLoginAndPassesContext() {
         PayService service = mock(PayService.class);
         PayController controller = new PayController(service, true);

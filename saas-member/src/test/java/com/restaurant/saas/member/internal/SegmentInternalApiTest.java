@@ -79,7 +79,7 @@ class SegmentInternalApiTest {
     }
 
     @Test
-    @DisplayName("DEF-004：内部建分群透传操作人范围——STORE 创建租户级分群 40301 不落库；BRAND 允许并刷新快照")
+    @DisplayName("内部建分群透传操作人范围——STORE 创建租户级分群 40301 不落库；BRAND 允许并刷新快照")
     void createSegmentRespectsOperatorScope() throws Exception {
         mockMvc.perform(post("/internal/member/segments")
                         .header("X-Internal-Token", INTERNAL_TOKEN)

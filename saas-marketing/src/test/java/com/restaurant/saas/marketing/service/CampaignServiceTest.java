@@ -370,7 +370,7 @@ class CampaignServiceTest {
         List<Map<String, Object>> joins = joins(cid);
         assertThat(joins).hasSize(2);
         String batchNo = str(joins.get(0), "BIZ_NO");
-        // 批次号 CMP{id}-{yyyyMMddHHmmssSSS}-{4位随机}，同秒重复执行也不冲突（DEF-009）
+        // 批次号 CMP{id}-{yyyyMMddHHmmssSSS}-{4位随机}，同秒重复执行也不冲突
         assertThat(batchNo).startsWith("CMP" + cid + "-").hasSize(("CMP" + cid + "-").length() + 22)
                 .matches("CMP" + cid + "-\\d{17}-[0-9a-f]{4}");
         assertThat(str(joins.get(1), "BIZ_NO")).isEqualTo(batchNo);
@@ -429,7 +429,7 @@ class CampaignServiceTest {
         assertThat(instanceCount()).isEqualTo(2);
         assertThat(quotaUsed(tplId)).isEqualTo(2);
 
-        // 再执行一次（可能同一秒内）：批次号唯一 + 幂等跳过，不新增券、不增配额（DEF-009）
+        // 再执行一次（可能同一秒内）：批次号唯一 + 幂等跳过，不新增券、不增配额
         CampaignDtos.ExecuteVO second = campaignService.execute(ctx(TENANT), cid);
         assertThat(second.getTotal()).isEqualTo(2);
         assertThat(second.getSent()).isZero();
@@ -525,7 +525,7 @@ class CampaignServiceTest {
         draftReq.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
         draftReq.setQuotaTotal(10);
         Long draftTpl = couponService.createTemplate(ctx(TENANT), draftReq).getId();
-        // DEF-016：启用阶段即校验券模板须为 ENABLED
+        // 启用阶段即校验券模板须为 ENABLED
         Long draftCampaign = createCampaign("模板未启用", rule(13L, draftTpl, 1, true)).getId();
         BizException enableDraft = catchThrowableOfType(
                 () -> activityService.updateStatus(ctx(TENANT), draftCampaign, "ENABLED"), BizException.class);
@@ -716,7 +716,7 @@ class CampaignServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-009：同一秒连续执行 skipGranted=false 的活动，第二次幂等跳过记 SKIPPED，无 DuplicateKeyException/失败")
+    @DisplayName("同一秒连续执行 skipGranted=false 的活动，第二次幂等跳过记 SKIPPED，无 DuplicateKeyException/失败")
     void repeatExecuteSameSecondIsIdempotentSkip() {
         Long tplId = enabledTemplate(5, 10);
         Long cid = createEnabledCampaign("同秒重复执行", rule(11L, tplId, 1, false));
@@ -741,7 +741,7 @@ class CampaignServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-005：门店账号执行精准营销仅向本店会员发券，分群内跨店会员记 SKIPPED 超出数据范围且不产生券实例")
+    @DisplayName("门店账号执行精准营销仅向本店会员发券，分群内跨店会员记 SKIPPED 超出数据范围且不产生券实例")
     void storeExecuteSkipsOutOfScopeMembers() {
         UserContext store = new UserContext();
         store.setTenantId(TENANT);
@@ -799,7 +799,7 @@ class CampaignServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-016：门店引用租户级券模板建 campaign → 创建即 40301 不落库；本店券模板正常创建/启用")
+    @DisplayName("门店引用租户级券模板建 campaign → 创建即 40301 不落库；本店券模板正常创建/启用")
     void campaignCreationValidatesCouponTemplateScope() {
         com.restaurant.saas.api.org.OrgStoreDTO storeDto = new com.restaurant.saas.api.org.OrgStoreDTO();
         storeDto.setId(101L);
@@ -852,7 +852,7 @@ class CampaignServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-016：启用 campaign 时引用券模板未启用 → 40001 明确提示（创建可草稿，启用前模板须已启用）")
+    @DisplayName("启用 campaign 时引用券模板未启用 → 40001 明确提示（创建可草稿，启用前模板须已启用）")
     void campaignEnableRequiresTemplateEnabled() {
         CouponDtos.CouponTemplateReq tr = new CouponDtos.CouponTemplateReq();
         tr.setName("草稿券模板");

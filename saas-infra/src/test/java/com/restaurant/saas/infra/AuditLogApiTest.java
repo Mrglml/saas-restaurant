@@ -231,7 +231,7 @@ class AuditLogApiTest {
     }
 
     @Test
-    @DisplayName("DEF-007：审计日志查询按权限点拦截——无 infra 权限 40301，带 * 200")
+    @DisplayName("审计日志查询按权限点拦截——无 infra 权限 40301，带 * 200")
     void auditQueriesRequirePermission() throws Exception {
         String limited = "member:member:list";
         mockMvc.perform(get("/api/infra/login-logs").header(TENANT, "1").header(USER, "1001")

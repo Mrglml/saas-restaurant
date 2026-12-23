@@ -576,7 +576,7 @@ class RewardServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-019：奖励记录按数据范围收敛（门店仅本店会员、memberId 越权空页、ALL 全量）；retry 越权 40301")
+    @DisplayName("奖励记录按数据范围收敛（门店仅本店会员、memberId 越权空页、ALL 全量）；retry 越权 40301")
     void def019PageRecordsScopedAndRetryScopeDenied() {
         insertRecord(TENANT, 1001L, 100L, "K-S101", "SUCCESS");
         insertRecord(TENANT, 1002L, 100L, "K-S102", "SUCCESS");

@@ -62,7 +62,7 @@ public class SeckillOrderService {
         long memberId = req.getMemberId() != null && req.getMemberId() > 0 ? req.getMemberId()
                 : (ctx.getUserId() == null ? 0L : ctx.getUserId());
         if (memberId <= 0) throw new BizException(ErrorCode.UNAUTHORIZED, "秒杀下单需登录会员");
-        // 数据范围（DEF-003）：会员、门店、活动适用门店三重校验（越权 40301）
+        // 数据范围：会员、门店、活动适用门店三重校验（越权 40301）
         support.assertMemberAccess(ctx, req.getMemberId());
         MarketingApiDtos.ActivitySnapshot snap = requireSnapshot(tenantId, req.getActivityId());
         long storeId = resolveStoreId(ctx, snap, req.getStoreId());

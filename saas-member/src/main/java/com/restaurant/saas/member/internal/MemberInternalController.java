@@ -167,7 +167,7 @@ public class MemberInternalController {
         sr.setName(req.getName());
         sr.setRuleJson(req.getRuleJson());
         sr.setStatus(1);
-        // 复用 SegmentService.requireSegmentManage：STORE/CUSTOM 创建租户级分群被拒 40301（DEF-004）
+        // 复用 SegmentService.requireSegmentManage：STORE/CUSTOM 创建租户级分群被拒 40301
         MemSegment seg = segmentService.create(ctx, sr);
         int count = 0;
         if (!Boolean.FALSE.equals(req.getRefresh())) {

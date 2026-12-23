@@ -599,7 +599,7 @@ class PayServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-012：对外退款按数据范围校验→跨店 40301 且不落退款单；ORDER 支付单禁止绕过订单状态机（40001）")
+    @DisplayName("对外退款按数据范围校验→跨店 40301 且不落退款单；ORDER 支付单禁止绕过订单状态机（40001）")
     void externalRefundScopeAndOrderGuard() {
         // 102 店订单支付单
         PayApiDtos.PaymentCreateReq r = createReq("PT-REF-SCOPE", "ORDER", "O-REF-SCOPE", "50.00");
@@ -645,7 +645,7 @@ class PayServiceTest {
                 Integer.class)).isEqualTo(1);
     }
 
-    // ===================== DEF-021 充值创建校验与回调状态机 =====================
+    // ===================== 充值创建校验与回调状态机 =====================
 
     private PayApiDtos.PaymentCreateReq topupReq(String payNo, String amount, Long storeId, Long memberId) {
         PayApiDtos.PaymentCreateReq r = new PayApiDtos.PaymentCreateReq();
@@ -659,7 +659,7 @@ class PayServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-021：建充值单校验会员存在/启用与数据范围、门店范围；本店正常；ALL/BRAND 受控；不落越权支付单")
+    @DisplayName("建充值单校验会员存在/启用与数据范围、门店范围；本店正常；ALL/BRAND 受控；不落越权支付单")
     void def021TopupCreateValidationAndScope() {
         UserContext store101 = ctx("STORE", 3L, 101L);
 
@@ -742,7 +742,7 @@ class PayServiceTest {
     }
 
     @Test
-    @DisplayName("DEF-021：充值结算失败回置 INIT 并清 notify_time（不悬停 SUCCESS），重放回调成功入账且幂等")
+    @DisplayName("充值结算失败回置 INIT 并清 notify_time（不悬停 SUCCESS），重放回调成功入账且幂等")
     void def021TopupSettleFailureRevertsAndRetryHeals() {
         String payNo = newPayment("TOPUP", "TOPUP-D21-SETTLE", "100.00");
         doThrow(new BizException(ErrorCode.SERVICE_BUSY, "营销服务不可用"))

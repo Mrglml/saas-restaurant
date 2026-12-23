@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * DEF-003 交易域写路径数据范围回归：门店账号对非本店门店的试算/加购/下单/秒杀/拼团全部 40301，本店正常；品牌越权 40301。
+ * 交易域写路径数据范围回归：门店账号对非本店门店的试算/加购/下单/秒杀/拼团全部 40301，本店正常；品牌越权 40301。
  * 真实 H2 + Flyway + MockMvc；远端 Feign（org/product/marketing/member/pay）Mock。
  */
 @SpringBootTest(properties = {

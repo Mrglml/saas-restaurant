@@ -57,7 +57,7 @@ public class PointsMallService {
     }
 
     public List<MktActivityItem> listItems(UserContext ctx, Long activityId) {
-        // 读口径与活动详情一致（DEF-014）：指定活动需可访问；缺省取当前数据范围内可管理的积分商城
+        // 读口径与活动详情一致：指定活动需可访问；缺省取当前数据范围内可管理的积分商城
         MktActivity activity = activityId != null ? requireAccessibleMall(ctx, activityId) : firstMall(ctx);
         if (activity == null) return new ArrayList<>();
         return itemMapper.selectList(new LambdaQueryWrapper<MktActivityItem>()
@@ -69,7 +69,7 @@ public class PointsMallService {
 
     public MktActivityItem addItem(UserContext ctx, Long activityId, OtherDtos.PointsItemReq req) {
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
-        // 活动范围校验（DEF-014）：门店/品牌不可维护租户级积分商城明细，越权 40301
+        // 活动范围校验：门店/品牌不可维护租户级积分商城明细，越权 40301
         MktActivity activity;
         if (activityId != null) {
             activity = requireAccessibleMall(ctx, activityId);
@@ -131,7 +131,7 @@ public class PointsMallService {
         if (it == null || !ctx.getTenantId().equals(it.getTenantId()) || !"POINTS_ITEM".equals(it.getItemType())) {
             throw new BizException(ErrorCode.NOT_FOUND, "兑换品不存在: " + itemId);
         }
-        // 所属积分商城活动需在当前操作人数据范围内（DEF-014）
+        // 所属积分商城活动需在当前操作人数据范围内
         MktActivity mall = requireMall(ctx.getTenantId(), it.getActivityId());
         checkMallAccess(ctx, mall);
         if (req.getPointsPrice() != null) {
@@ -162,7 +162,7 @@ public class PointsMallService {
         Long tenantId = ctx.getTenantId();
         Long memberId = req.getMemberId() != null ? req.getMemberId() : ctx.getUserId();
         if (memberId == null || memberId <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 必填");
-        // 会员数据范围校验（DEF-013）：门店仅可为本店会员兑换，品牌限本品牌会员，越权 40301
+        // 会员数据范围校验：门店仅可为本店会员兑换，品牌限本品牌会员，越权 40301
         assertMemberInScope(ctx, memberId);
         requireMemberExists(tenantId, memberId);
         int qty = req.getQty() == null ? 1 : req.getQty();
@@ -297,7 +297,7 @@ public class PointsMallService {
         return a;
     }
 
-    /** 积分商城活动需同时对租户存在且在当前操作人数据范围内（DEF-014）。 */
+    /** 积分商城活动需同时对租户存在且在当前操作人数据范围内。 */
     private MktActivity requireAccessibleMall(UserContext ctx, Long activityId) {
         MktActivity a = requireMall(ctx.getTenantId(), activityId);
         checkMallAccess(ctx, a);
@@ -361,7 +361,7 @@ public class PointsMallService {
         }
     }
 
-    /** 会员必须存在且启用（DEF-013/015 同源校验）。 */
+    /** 会员必须存在且启用（/015 同源校验）。 */
     private void requireMemberExists(Long tenantId, Long memberId) {
         MemberApiDtos.MemberBrief m;
         try {

@@ -406,7 +406,7 @@ public class ActivityService {
     }
 
     /**
-     * 精准营销（COUPON_DIRECTED）引用的券模板校验（DEF-016）：
+     * 精准营销（COUPON_DIRECTED）引用的券模板校验：
      * 创建/修改/启用时即校验券模板在当前操作人数据范围内；启用时还要求模板已启用，避免「可创建可启用不可执行」。
      */
     private void validateDirectedCampaignRef(UserContext ctx, MktActivity a, boolean enabling) {

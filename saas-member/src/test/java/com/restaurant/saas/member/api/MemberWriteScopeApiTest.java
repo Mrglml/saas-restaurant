@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * DEF-006 会员写接口数据范围/配置写权限回归：跨店建会员/开卡/入会/签到 40301、门店改标签/等级 40301、本店写正常。
+ * 会员写接口数据范围/配置写权限回归：跨店建会员/开卡/入会/签到 40301、门店改标签/等级 40301、本店写正常。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:saas_member_write_scope_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",

@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * DEF-001 数据范围收敛回归（TC-DS-001~006 + 打标/流水）：
+ * 数据范围收敛回归（TC-DS-001~006 + 打标/流水）：
  * 真实 H2 + Flyway 种子（会员 1001 西湖店 101 / 1002 滨江店 102，均品牌 1）；Org/Marketing Feign Mock。
  */
 @SpringBootTest(properties = {

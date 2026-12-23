@@ -359,10 +359,10 @@ class AiOrderAgentTest {
         assertThat(missing.getReply()).contains("O2026121899999999").contains("不存在");
     }
 
-    // ===================== DEF-017 工具数据范围 =====================
+    // ===================== 工具数据范围 =====================
 
     @Test
-    @DisplayName("DEF-017：门店 Agent 查他店会员券/资料/订单 → ok=false 不泄漏明细；本店正常；ALL/BRAND 受范围约束；storeId 越权仍 40301")
+    @DisplayName("门店 Agent 查他店会员券/资料/订单 → ok=false 不泄漏明细；本店正常；ALL/BRAND 受范围约束；storeId 越权仍 40301")
     void def017ToolDataScope() {
         // 101 店范围可见会员 1001，102 店范围可见 1002，品牌范围可见两人
         doReturn(new ArrayList<>(Collections.singletonList(1001L)))
@@ -504,7 +504,7 @@ class AiOrderAgentTest {
     }
 
     @Test
-    @DisplayName("DEF-020：客服 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
+    @DisplayName("客服 Agent 执行历史按执行人收敛（门店仅见自己 run、读他人详情 40301；链主全部；跨租户 40401；列表无 steps）")
     void def020RunHistoryScopedByOperator() {
         UserContext storeUser1 = ctx("STORE", Collections.singletonList(101L));
         storeUser1.setUserId(9001L);

@@ -344,7 +344,7 @@ class SystemAuthApiTest {
     }
 
     @Test
-    @DisplayName("DEF-007：系统管理接口按权限点拦截——无 system 权限 40301，带 * 200")
+    @DisplayName("系统管理接口按权限点拦截——无 system 权限 40301，带 * 200")
     void systemEndpointsRequireSystemPermission() throws Exception {
         String limited = "marketing:activity:write,member:member:list";
         mockMvc.perform(get("/api/system/users").header("X-User-Id", "3").header("X-Tenant-Id", "1")

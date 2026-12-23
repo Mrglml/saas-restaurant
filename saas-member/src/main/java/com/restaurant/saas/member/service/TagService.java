@@ -192,7 +192,7 @@ public class TagService {
         return new ArrayList<>(tagIds);
     }
 
-    /** 租户级标签仅连锁/品牌管理员可维护，门店账号只读（DEF-006）。 */
+    /** 租户级标签仅连锁/品牌管理员可维护，门店账号只读。 */
     private void requireConfigManage(UserContext ctx) {
         String ds = ctx == null ? null : ctx.getDataScope();
         if ("STORE".equals(ds) || "CUSTOM".equals(ds)) {

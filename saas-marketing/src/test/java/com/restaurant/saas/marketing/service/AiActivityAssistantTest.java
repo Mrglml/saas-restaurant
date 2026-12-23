@@ -441,7 +441,7 @@ class AiActivityAssistantTest {
     }
 
     @Test
-    @DisplayName("门店账号（STORE）：草案默认范围为本店，确认创建落 STORE+本店 storeId（修复 DEF-002）")
+    @DisplayName("门店账号（STORE）：草案默认范围为本店，确认创建落 STORE+本店 storeId（修复 ）")
     void storeManagerScopeDefaults() {
         UserContext store = new UserContext();
         store.setTenantId(1L);

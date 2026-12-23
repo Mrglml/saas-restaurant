@@ -15,8 +15,9 @@ node_modules/
 *.log
 logs/
 
-# workspace internal memory
+# workspace internal metadata
 .workbuddy/
+*.miora
 
 # 本地临时 UI 验收脚本/截图（不入库）
 .tmp-uicheck/

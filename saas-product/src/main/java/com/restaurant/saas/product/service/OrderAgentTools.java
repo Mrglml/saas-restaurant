@@ -492,7 +492,7 @@ public class OrderAgentTools {
             return fail("查询订单 " + orderNo + " 失败：" + (be.getMessage() == null ? e.getMessage() : be.getMessage()), null);
         }
         if (o == null) return fail("订单 " + orderNo + " 不存在", null);
-        // 订单归属门店需在当前操作人数据范围内（DEF-017）：范围外不返回任何订单金额/商品明细
+        // 订单归属门店需在当前操作人数据范围内：范围外不返回任何订单金额/商品明细
         try {
             if (!orderStoreInScope(ctx, o.getStoreId())) return fail("该订单不在您的数据范围内", null);
         } catch (BizException e) {
@@ -530,7 +530,7 @@ public class OrderAgentTools {
         return ok("订单 " + o.getOrderNo() + " 状态 " + o.getStatus() + "，应付 ¥" + money(o.getPayableAmount()), data);
     }
 
-    // ===================== 数据范围校验（DEF-017） =====================
+    // ===================== 数据范围校验 =====================
 
     /**
      * 内部只读接口按租户放行，工具层必须先按操作人数据范围收敛：
