@@ -1,5 +1,10 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getToken } from '@/utils/auth'
+import { useAuthStore } from '@/stores/auth'
+
+/** 默认落地页：所有登录角色均可访问 */
+const HOME_PATH = '/dashboard'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -11,7 +16,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layouts/AdminLayout.vue'),
-    redirect: '/dashboard',
+    redirect: HOME_PATH,
     children: [
       {
         path: 'dashboard',
@@ -23,155 +28,158 @@ const routes: RouteRecordRaw[] = [
         path: 'report',
         name: 'report',
         component: () => import('@/views/report/ReportView.vue'),
-        meta: { title: '数据报表' }
+        meta: { title: '数据报表', permission: 'trade:stats:read' }
       },
       {
         path: 'ai/order',
         name: 'ai-order',
         component: () => import('@/views/ai/OrderAssistantView.vue'),
-        meta: { title: 'AI 智能客服' }
+        meta: { title: 'AI 智能客服', permission: 'product:ai:use' }
       },
       {
         path: 'ai/campaign',
         name: 'ai-campaign',
         component: () => import('@/views/ai/CampaignAssistantView.vue'),
-        meta: { title: 'AI 营销助手' }
+        meta: { title: 'AI 营销助手', permission: 'marketing:ai:use' }
       },
       {
         path: 'ai/insight',
         name: 'ai-insight',
         component: () => import('@/views/ai/InsightAssistantView.vue'),
-        meta: { title: '经营参谋' }
+        meta: { title: '经营参谋', permission: 'insight:ai:use' }
       },
       {
         path: 'member/rules',
         name: 'member-rules',
         component: () => import('@/views/member/MemberRulesView.vue'),
-        meta: { title: '会员规则' }
+        meta: { title: '会员规则', permission: 'member:rule:list' }
       },
       {
         path: 'member/members',
         name: 'members',
         component: () => import('@/views/member/MembersView.vue'),
-        meta: { title: '会员管理' }
+        meta: { title: '会员管理', permission: 'member:member:list' }
       },
       {
         path: 'member/tags',
         name: 'member-tags',
         component: () => import('@/views/member/TagsView.vue'),
-        meta: { title: '会员标签' }
+        meta: { title: '会员标签', permission: 'member:tag:list' }
       },
       {
         path: 'member/segments',
         name: 'segments',
         component: () => import('@/views/member/SegmentsView.vue'),
-        meta: { title: '会员分群' }
+        meta: { title: '会员分群', permission: 'member:segment:list' }
       },
       {
         path: 'product/products',
         name: 'products',
         component: () => import('@/views/product/ProductsView.vue'),
-        meta: { title: '连锁商品' }
+        meta: { title: '连锁商品', permission: 'product:product:list' }
       },
       {
         path: 'product/categories',
         name: 'categories',
         component: () => import('@/views/product/CategoriesView.vue'),
-        meta: { title: '商品分类' }
+        meta: { title: '商品分类', permission: 'product:category:list' }
       },
       {
         path: 'product/store-products',
         name: 'store-products',
         component: () => import('@/views/product/StoreProductsView.vue'),
-        meta: { title: '门店商品' }
+        meta: { title: '门店商品', permission: 'product:store:list' }
       },
       {
         path: 'org/stores',
         name: 'org-stores',
         component: () => import('@/views/org/StoresView.vue'),
-        meta: { title: '门店与品牌' }
+        meta: { title: '门店与品牌', permission: 'org:store:list' }
       },
       {
         path: 'marketing/activities',
         name: 'activities',
         component: () => import('@/views/marketing/ActivitiesView.vue'),
-        meta: { title: '营销活动' }
+        meta: { title: '营销活动', permission: 'marketing:activity:list' }
       },
       {
         path: 'marketing/coupons',
         name: 'coupons',
         component: () => import('@/views/marketing/CouponsView.vue'),
-        meta: { title: '优惠券' }
+        meta: { title: '优惠券', permission: 'marketing:coupon:list' }
       },
       {
         path: 'marketing/coupon-packs',
         name: 'coupon-packs',
         component: () => import('@/views/marketing/CouponPacksView.vue'),
-        meta: { title: '券包管理' }
+        meta: { title: '券包管理', permission: 'marketing:coupon:list' }
       },
       {
         path: 'marketing/campaigns',
         name: 'campaigns',
         component: () => import('@/views/marketing/CampaignsView.vue'),
-        meta: { title: '精准营销' }
+        meta: { title: '精准营销', permission: 'marketing:campaign:list' }
       },
       {
         path: 'marketing/seckill-group',
         name: 'seckill-group',
         component: () => import('@/views/marketing/SeckillGroupView.vue'),
-        meta: { title: '秒杀与拼团' }
+        meta: { title: '秒杀与拼团', permission: ['marketing:seckill:list', 'marketing:groupbuy:list'] }
       },
       {
         path: 'marketing/points-mall',
         name: 'points-mall',
         component: () => import('@/views/marketing/PointsMallView.vue'),
-        meta: { title: '积分商城' }
+        meta: { title: '积分商城', permission: 'marketing:points:list' }
       },
       {
         path: 'marketing/rewards',
         name: 'rewards',
         component: () => import('@/views/marketing/RewardsView.vue'),
-        meta: { title: '奖励与充值' }
+        meta: { title: '奖励与充值', permission: ['marketing:reward:list', 'marketing:topup:list'] }
       },
       {
         path: 'trade/cart',
         name: 'cart',
         component: () => import('@/views/trade/CartView.vue'),
-        meta: { title: '购物车' }
+        meta: { title: '购物车', permission: 'trade:cart:list' }
       },
       {
         path: 'trade/orders',
         name: 'orders',
         component: () => import('@/views/trade/OrdersView.vue'),
-        meta: { title: '订单管理' }
+        meta: { title: '订单管理', permission: 'trade:order:list' }
       },
       {
         path: 'trade/topup',
         name: 'topup',
         component: () => import('@/views/trade/TopupView.vue'),
-        meta: { title: '充值与模拟支付' }
+        meta: { title: '充值与模拟支付', permission: ['pay:payment:list', 'pay:payment:write'] }
       },
       {
         path: 'trade/redeem',
         name: 'redeem',
         component: () => import('@/views/trade/RedeemVerifyView.vue'),
-        meta: { title: '核销台' }
+        meta: { title: '核销台', permission: 'trade:order:verify' }
       },
       {
         path: 'system',
         name: 'system',
         component: () => import('@/views/system/SystemView.vue'),
-        meta: { title: '系统管理' }
+        meta: {
+          title: '系统管理',
+          permission: ['system:user:list', 'system:role:list', 'system:config:list', 'system:menu:list']
+        }
       },
       {
         path: 'system/logs',
         name: 'system-logs',
         component: () => import('@/views/system/LogsView.vue'),
-        meta: { title: '审计日志' }
+        meta: { title: '审计日志', permission: ['infra:operlog:list', 'infra:loginlog:list'] }
       }
     ]
   },
-  { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
+  { path: '/:pathMatch(.*)*', redirect: HOME_PATH }
 ]
 
 const router = createRouter({
@@ -179,13 +187,23 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
   const loggedIn = !!getToken()
   if (to.meta.public) {
-    if (loggedIn && to.path === '/login') return '/dashboard'
+    if (loggedIn && to.path === '/login') return HOME_PATH
     return true
   }
   if (!loggedIn) return { path: '/login', query: { redirect: to.fullPath } }
+  // 旧会话缓存可能缺少 permissions：先向后端刷新身份与权限点
+  if (!auth.profile || auth.profile.permissions === undefined) {
+    await auth.refreshMe()
+    if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (!auth.can(to.meta.permission)) {
+    ElMessage.warning('当前角色无权访问该页面')
+    return to.path === HOME_PATH ? false : HOME_PATH
+  }
   return true
 })
 

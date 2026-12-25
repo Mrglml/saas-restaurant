@@ -14,6 +14,16 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref(getToken())
   const profile = ref<UserProfile | null>(getProfile())
   const isLoggedIn = computed(() => !!token.value)
+  const permissions = computed(() => profile.value?.permissions || [])
+
+  /** 是否拥有权限点：`*` 拥有全部；数组为任一满足（OR） */
+  function can(permission?: string | string[]): boolean {
+    if (!permission || (Array.isArray(permission) && permission.length === 0)) return true
+    const owned = permissions.value
+    if (owned.includes('*')) return true
+    const required = Array.isArray(permission) ? permission : [permission]
+    return required.some((p) => owned.includes(p))
+  }
 
   async function login(form: { tenantCode: string; username: string; password: string }) {
     const r = await apiLogin(form)
@@ -62,5 +72,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  return { token, profile, isLoggedIn, login, refreshMe, logout }
+  return { token, profile, isLoggedIn, permissions, can, login, refreshMe, logout }
 })
