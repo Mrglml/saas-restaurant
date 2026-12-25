@@ -1,202 +1,355 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-label="食刻云平台架构图">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-label="食刻云技术架构图">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#15111d"/>
-      <stop offset="0.55" stop-color="#0f0c14"/>
-      <stop offset="1" stop-color="#0b0910"/>
-    </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f3d094"/>
-      <stop offset="1" stop-color="#cf9448"/>
-    </linearGradient>
-    <linearGradient id="gatewayFill" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#251c2e"/>
-      <stop offset="1" stop-color="#17121f"/>
-    </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 Z" fill="#c9963f"/>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 Z" fill="#7b8794"/>
     </marker>
   </defs>
 
-  <!-- 背景 -->
-  <rect x="0" y="0" width="1200" height="900" rx="24" fill="url(#bg)"/>
-  <rect x="1" y="1" width="1198" height="898" rx="23" fill="none" stroke="#2b2434" stroke-width="1.5"/>
-  <circle cx="1060" cy="60" r="190" fill="#e8b56a" opacity="0.045"/>
+  <!-- 画布 -->
+  <rect x="0" y="0" width="1200" height="900" fill="#ffffff"/>
+  <text x="28" y="28" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',Arial,sans-serif" font-size="11.5" fill="#9ca3af">食刻云 · 技术架构图（saas-restaurant）</text>
 
-  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI','Helvetica Neue',Arial,sans-serif">
+  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',Arial,sans-serif">
 
-    <!-- 标题 -->
-    <text x="48" y="54" font-size="26" font-weight="700" fill="#f4efea" letter-spacing="1">食刻云 · 平台架构</text>
-    <text x="48" y="80" font-size="12.5" fill="#938aa2">餐饮连锁 / 单店 SaaS 商家运营后台　·　Spring Cloud 微服务 × Vue 3 商家后台</text>
-    <rect x="946" y="30" width="206" height="30" rx="15" fill="#1d1827" stroke="#3b3149"/>
-    <text x="1049" y="49" text-anchor="middle" font-size="11.5" fill="#d9b176">10 微服务　·　8 库　·　55 表</text>
+    <!-- ===================== 顶部：支撑组件 ===================== -->
 
-    <!-- 接入层：商家后台 -->
-    <rect x="320" y="102" width="560" height="64" rx="13" fill="#1c1725" stroke="#3a3148"/>
-    <rect x="336" y="119" width="4" height="30" rx="2" fill="url(#gold)"/>
-    <text x="600" y="128" text-anchor="middle" font-size="15.5" font-weight="600" fill="#f5f0f5">商家后台　frontend/admin</text>
-    <text x="600" y="149" text-anchor="middle" font-size="11.5" fill="#a399b0">Vue 3.4　·　Vite 5.2　·　Element Plus　·　Pinia　·　26 个页面　·　移动端适配</text>
-
-    <!-- 箭头：后台 → 网关 -->
-    <line x1="600" y1="166" x2="600" y2="204" stroke="#c9963f" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <text x="614" y="191" font-size="11.5" fill="#a89db5">/api　·　Nginx 反向代理 / Vite dev proxy</text>
-
-    <!-- 网关 -->
-    <rect x="110" y="210" width="980" height="94" rx="16" fill="url(#gatewayFill)" stroke="#a8763a" stroke-width="1.2"/>
-    <rect x="128" y="228" width="4" height="58" rx="2" fill="url(#gold)"/>
-    <text x="600" y="240" text-anchor="middle" font-size="16.5" font-weight="700" fill="#f6e3c2">Spring Cloud Gateway　·　saas-gateway :8100</text>
-    <text x="600" y="266" text-anchor="middle" font-size="12" fill="#bcb2c9">JWT 校验　·　剥离伪造头 / 重建 X-User-*　·　路由转发　·　操作日志脱敏审计</text>
-    <text x="600" y="286" text-anchor="middle" font-size="11" fill="#8e849d">统一入口 /api/**　·　CORS　·　TraceId 透传　·　不转发 /internal/**</text>
-
-    <!-- 箭头：网关 → 服务 -->
-    <line x1="600" y1="304" x2="600" y2="336" stroke="#c9963f" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <text x="614" y="325" font-size="11.5" fill="#a89db5">路由至业务微服务</text>
-
-    <!-- 业务微服务容器 -->
-    <rect x="40" y="340" width="1120" height="340" rx="18" fill="#131019" stroke="#2a2433"/>
-
-    <!-- 列 1：系统与权限 -->
-    <rect x="56" y="358" width="208" height="306" rx="12" fill="#191521" stroke="#2c2537"/>
-    <text x="160" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6b873">系统与权限</text>
-    <line x1="70" y1="391" x2="250" y2="391" stroke="#2c2537"/>
-
-    <rect x="66" y="399" width="188" height="57" rx="9" fill="#1d1827" stroke="#332b40"/>
-    <text x="78" y="422" font-size="12.5" font-weight="600" fill="#f1ecf5">saas-auth</text>
-    <rect x="204" y="408" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="226" y="420" text-anchor="middle" font-size="10" fill="#e9b96f">:8101</text>
-    <text x="78" y="440" font-size="10.8" fill="#9b91aa">登录 / JWT 签发</text>
-
-    <rect x="66" y="466" width="188" height="57" rx="9" fill="#1d1827" stroke="#332b40"/>
-    <text x="78" y="489" font-size="12.5" font-weight="600" fill="#f1ecf5">saas-system</text>
-    <rect x="204" y="475" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="226" y="487" text-anchor="middle" font-size="10" fill="#e9b96f">:8102</text>
-    <text x="78" y="507" font-size="10.8" fill="#9b91aa">租户 / 用户 / 角色 / 菜单</text>
-
-    <rect x="66" y="533" width="188" height="57" rx="9" fill="#1d1827" stroke="#332b40"/>
-    <text x="78" y="556" font-size="12.5" font-weight="600" fill="#f1ecf5">saas-infra</text>
-    <rect x="204" y="542" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="226" y="554" text-anchor="middle" font-size="10" fill="#e9b96f">:8103</text>
-    <text x="78" y="574" font-size="10.8" fill="#9b91aa">登录日志 / 操作日志</text>
-
-    <rect x="66" y="600" width="188" height="57" rx="9" fill="#1d1827" stroke="#332b40"/>
-    <text x="78" y="623" font-size="12.5" font-weight="600" fill="#f1ecf5">saas-org</text>
-    <rect x="204" y="609" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="226" y="621" text-anchor="middle" font-size="10" fill="#e9b96f">:8104</text>
-    <text x="78" y="641" font-size="10.8" fill="#9b91aa">品牌 / 门店 / 数据范围</text>
-
-    <!-- 列 2：会员中心 -->
-    <rect x="276" y="358" width="208" height="306" rx="12" fill="#191521" stroke="#2c2537"/>
-    <text x="380" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6b873">会员中心</text>
-    <line x1="290" y1="391" x2="470" y2="391" stroke="#2c2537"/>
-    <rect x="286" y="399" width="188" height="256" rx="10" fill="#1d1827" stroke="#332b40"/>
-    <text x="300" y="424" font-size="13" font-weight="600" fill="#f1ecf5">saas-member</text>
-    <rect x="422" y="410" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="444" y="422" text-anchor="middle" font-size="10" fill="#e9b96f">:8105</text>
-    <g font-size="11.2" fill="#b3a9c0">
-      <text x="300" y="458">·　会员档案 / 开卡 / 入会</text>
-      <text x="300" y="482">·　规则 7 键继承与下发</text>
-      <text x="300" y="506">·　等级 / 成长 / 积分 / 储值</text>
-      <text x="300" y="530">·　标签 AUTO 打标 / 分群 DSL</text>
-      <text x="300" y="554">·　签到 / 邀请 / 事件发奖</text>
-      <text x="300" y="578">·　积分 / 成长 / 储值流水</text>
-      <text x="300" y="602">·　事件发布 MEMBER_EVENT</text>
+    <!-- 定时任务 -->
+    <text x="240" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">定时任务</text>
+    <rect x="165" y="58" width="150" height="110" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(223,72) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="20" cy="20" r="13"/>
+      <path d="M20 12 V20 L27 24"/>
     </g>
+    <text x="240" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">Spring @Scheduled</text>
+    <text x="240" y="142" text-anchor="middle" font-size="9.5" fill="#6b7280">关单 / 券过期 / 自动打标</text>
+    <text x="240" y="156" text-anchor="middle" font-size="9.5" fill="#6b7280">经营参谋定时巡检</text>
 
-    <!-- 列 3：商品中心 -->
-    <rect x="496" y="358" width="208" height="306" rx="12" fill="#191521" stroke="#2c2537"/>
-    <text x="600" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6b873">商品中心</text>
-    <line x1="510" y1="391" x2="690" y2="391" stroke="#2c2537"/>
-    <rect x="506" y="399" width="188" height="256" rx="10" fill="#1d1827" stroke="#332b40"/>
-    <text x="520" y="424" font-size="13" font-weight="600" fill="#f1ecf5">saas-product</text>
-    <rect x="642" y="410" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="664" y="422" text-anchor="middle" font-size="10" fill="#e9b96f">:8106</text>
-    <g font-size="11.2" fill="#b3a9c0">
-      <text x="520" y="458">·　分类树 / 连锁商品 SKU</text>
-      <text x="520" y="482">·　门店铺货 / 门店自建</text>
-      <text x="520" y="506">·　改价 / 上下架 / 库存</text>
-      <text x="520" y="530">·　库存预扣 / 回补 / 核销</text>
-      <text x="520" y="554">·　批量查价 / 生效价计算</text>
-      <text x="520" y="578">·　AI 点餐助手（推荐）</text>
-      <text x="520" y="602">·　AI 客服 Agent（7 工具）</text>
+    <!-- AI 大模型 -->
+    <text x="420" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">AI 大模型</text>
+    <rect x="345" y="58" width="150" height="110" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(403,72) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="10" y="10" width="20" height="20" rx="4"/>
+      <rect x="16" y="16" width="8" height="8" rx="1.5"/>
+      <path d="M14 5 V10 M26 5 V10 M14 30 V35 M26 30 V35 M5 14 H10 M5 26 H10 M30 14 H35 M30 26 H35"/>
     </g>
+    <text x="420" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">OpenAI 兼容（可选）</text>
+    <text x="420" y="142" text-anchor="middle" font-size="9.5" fill="#6b7280">点餐 · 客服 · 活动 · 营销</text>
+    <text x="420" y="156" text-anchor="middle" font-size="9.5" fill="#6b7280">未配置时走内置规则</text>
 
-    <!-- 列 4：营销中心 -->
-    <rect x="716" y="358" width="208" height="306" rx="12" fill="#191521" stroke="#2c2537"/>
-    <text x="820" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6b873">营销中心</text>
-    <line x1="730" y1="391" x2="910" y2="391" stroke="#2c2537"/>
-    <rect x="726" y="399" width="188" height="256" rx="10" fill="#1d1827" stroke="#332b40"/>
-    <text x="740" y="424" font-size="13" font-weight="600" fill="#f1ecf5">saas-marketing</text>
-    <rect x="862" y="410" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="884" y="422" text-anchor="middle" font-size="10" fill="#e9b96f">:8107</text>
-    <g font-size="11.2" fill="#b3a9c0">
-      <text x="740" y="458">·　统一活动表 mkt_activity</text>
-      <text x="740" y="482">·　券 / 券包 / 精准营销</text>
-      <text x="740" y="506">·　8 步试算 / 活动发奖</text>
-      <text x="740" y="530">·　秒杀 / 拼团 / 积分商城</text>
-      <text x="740" y="554">·　充值 / 退款奖励追回</text>
-      <text x="740" y="578">·　券与积分数据报表</text>
-      <text x="740" y="602">·　AI 活动助手 / 营销 Agent</text>
+    <!-- 消息队列 -->
+    <text x="600" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">消息队列</text>
+    <rect x="525" y="58" width="150" height="110" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(583,72) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 18 L35 6 L24 34 L18 23 Z"/>
+      <path d="M18 23 L35 6"/>
     </g>
+    <text x="600" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">RocketMQ 5.1.4</text>
+    <text x="600" y="142" text-anchor="middle" font-size="9.5" fill="#6b7280">MEMBER_EVENT 事件</text>
+    <text x="600" y="156" text-anchor="middle" font-size="9.5" fill="#6b7280">失败降级同步 Feign</text>
 
-    <!-- 列 5：交易与支付 -->
-    <rect x="936" y="358" width="208" height="306" rx="12" fill="#191521" stroke="#2c2537"/>
-    <text x="1040" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#e6b873">交易与支付</text>
-    <line x1="950" y1="391" x2="1130" y2="391" stroke="#2c2537"/>
-
-    <rect x="946" y="399" width="188" height="123" rx="10" fill="#1d1827" stroke="#332b40"/>
-    <text x="960" y="422" font-size="13" font-weight="600" fill="#f1ecf5">saas-trade</text>
-    <rect x="1082" y="408" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="1104" y="420" text-anchor="middle" font-size="10" fill="#e9b96f">:8108</text>
-    <g font-size="11.2" fill="#b3a9c0">
-      <text x="960" y="449">·　试算 / 幂等下单 / 补偿</text>
-      <text x="960" y="471">·　购物车 / 订单 / 退款</text>
-      <text x="960" y="493">·　秒杀拼团单 / 核销码</text>
-      <text x="960" y="515">·　订单统计报表</text>
+    <!-- 注册中心 -->
+    <text x="780" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">注册中心</text>
+    <rect x="705" y="58" width="150" height="110" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(763,72) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="20" cy="21" r="6"/>
+      <circle cx="10" cy="9" r="3.2"/>
+      <circle cx="30" cy="9" r="3.2"/>
+      <circle cx="20" cy="34" r="3.2"/>
+      <path d="M14.8 16.6 L12 11.8 M25.2 16.6 L28 11.8 M18 26.4 L19.3 30.8"/>
     </g>
+    <text x="780" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">Nacos 2.2.3</text>
+    <text x="780" y="142" text-anchor="middle" font-size="9.5" fill="#6b7280">10 个服务注册发现</text>
+    <text x="780" y="156" text-anchor="middle" font-size="9.5" fill="#6b7280">本地默认关闭</text>
 
-    <rect x="946" y="532" width="188" height="123" rx="10" fill="#1d1827" stroke="#332b40"/>
-    <text x="960" y="555" font-size="13" font-weight="600" fill="#f1ecf5">saas-pay</text>
-    <rect x="1082" y="541" width="44" height="17" rx="8.5" fill="#2c2233" stroke="#5a4630"/>
-    <text x="1104" y="553" text-anchor="middle" font-size="10" fill="#e9b96f">:8109</text>
-    <g font-size="11.2" fill="#b3a9c0">
-      <text x="960" y="582">·　支付单 / 关单 / 查询</text>
-      <text x="960" y="604">·　模拟回调 / 幂等校验</text>
-      <text x="960" y="626">·　退款 / 充值结算</text>
-      <text x="960" y="648">·　回调日志 / 范围校验</text>
+    <!-- 服务保障 -->
+    <text x="960" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">服务保障</text>
+    <rect x="885" y="58" width="150" height="110" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(943,72) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 4 L33 9 V20 C33 28 27 33 20 36 C13 33 7 28 7 20 V9 Z"/>
+      <path d="M14 20 L18.5 25 L27 15"/>
     </g>
+    <text x="960" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">Actuator 健康探针</text>
+    <text x="960" y="142" text-anchor="middle" font-size="9.5" fill="#6b7280">/actuator/health</text>
+    <text x="960" y="156" text-anchor="middle" font-size="9.5" fill="#6b7280">MQ / 缓存 / 锁降级</text>
 
-    <!-- 箭头：内部调用 → 数据与中间件 -->
-    <line x1="600" y1="680" x2="600" y2="716" stroke="#c9963f" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <text x="614" y="704" font-size="11.5" fill="#a89db5">OpenFeign　/internal/**　·　X-Internal-Token（网关不转发）</text>
+    <!-- 顶部 → 微服务 虚线箭头 -->
+    <path d="M240,168 C420,210 700,205 770,252" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="388" y="200" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">定时调度</text>
 
-    <!-- 数据与中间件 -->
-    <rect x="40" y="720" width="1120" height="122" rx="18" fill="#131019" stroke="#2a2433"/>
+    <path d="M420,168 C540,205 760,205 808,252" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="628" y="191" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">模型调用（可选）</text>
 
-    <rect x="56" y="738" width="263" height="86" rx="11" fill="#1c1725" stroke="#332b40"/>
-    <rect x="70" y="753" width="3" height="14" rx="1.5" fill="url(#gold)"/>
-    <text x="82" y="765" font-size="13.5" font-weight="700" fill="#efe9f4">MySQL 8 / H2</text>
-    <text x="70" y="788" font-size="11" fill="#9b91aa">8 个独立 schema　·　55 张业务表</text>
-    <text x="70" y="806" font-size="11" fill="#7f7590">Flyway 迁移　·　H2 MODE=MySQL</text>
+    <path d="M600,168 C640,205 780,208 842,252" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)" marker-start="url(#arr)"/>
+    <text x="716" y="224" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">收发消息</text>
 
-    <rect x="331" y="738" width="263" height="86" rx="11" fill="#1c1725" stroke="#332b40"/>
-    <rect x="345" y="753" width="3" height="14" rx="1.5" fill="url(#gold)"/>
-    <text x="357" y="765" font-size="13.5" font-weight="700" fill="#efe9f4">Redis</text>
-    <text x="345" y="788" font-size="11" fill="#9b91aa">Caffeine L1 + Redis L2 两级缓存</text>
-    <text x="345" y="806" font-size="11" fill="#7f7590">分布式锁　·　故障降级本地锁</text>
+    <path d="M780,168 C820,205 850,215 876,252" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="850" y="200" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">注册与发现</text>
 
-    <rect x="606" y="738" width="263" height="86" rx="11" fill="#1c1725" stroke="#332b40"/>
-    <rect x="620" y="753" width="3" height="14" rx="1.5" fill="url(#gold)"/>
-    <text x="632" y="765" font-size="13.5" font-weight="700" fill="#efe9f4">RocketMQ 5.1.4</text>
-    <text x="620" y="788" font-size="11" fill="#9b91aa">MEMBER_EVENT 会员事件</text>
-    <text x="620" y="806" font-size="11" fill="#7f7590">发送失败降级同步 Feign</text>
+    <path d="M960,168 C960,205 912,218 905,252" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="966" y="196" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">健康探针</text>
 
-    <rect x="881" y="738" width="263" height="86" rx="11" fill="#1c1725" stroke="#332b40"/>
-    <rect x="895" y="753" width="3" height="14" rx="1.5" fill="url(#gold)"/>
-    <text x="907" y="765" font-size="13.5" font-weight="700" fill="#efe9f4">Nacos 2.2.3</text>
-    <text x="895" y="788" font-size="11" fill="#9b91aa">注册发现　·　10 个服务</text>
-    <text x="895" y="806" font-size="11" fill="#7f7590">本地默认关闭　·　零中间件启动</text>
+    <!-- ===================== 主链路 ===================== -->
 
-    <!-- 底部说明 -->
-    <text x="600" y="871" text-anchor="middle" font-size="11.3" fill="#7b7288">跨服务只走 OpenFeign　·　禁止跨库 JOIN　·　tenantId 仅来自 UserContext　·　金额 BigDecimal 两位小数　·　8 步计价顺序不可改</text>
+    <!-- 客户端 -->
+    <rect x="30" y="330" width="90" height="88" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(59,344) scale(0.8)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="7" width="32" height="22" rx="2.5"/>
+      <path d="M14 34 H26"/>
+      <path d="M20 29 V34"/>
+    </g>
+    <text x="75" y="402" text-anchor="middle" font-size="10.5" fill="#374151">PC 浏览器</text>
+
+    <rect x="30" y="462" width="90" height="88" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(59,476) scale(0.8)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="11" y="4" width="18" height="32" rx="3"/>
+      <path d="M18 31 H22"/>
+    </g>
+    <text x="75" y="534" text-anchor="middle" font-size="10.5" fill="#374151">移动端 H5</text>
+
+    <!-- 客户端 → 前端 -->
+    <path d="M120,374 C142,374 140,430 160,430" fill="none" stroke="#374151" stroke-width="1.3"/>
+    <path d="M120,506 C142,506 140,430 160,430" fill="none" stroke="#374151" stroke-width="1.3"/>
+
+    <!-- 前端服务 -->
+    <text x="240" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">前端服务</text>
+    <rect x="160" y="252" width="160" height="368" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(215,338) scale(1.25)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="7" width="32" height="26" rx="3"/>
+      <path d="M4 14 H36"/>
+      <circle cx="9" cy="10.5" r="1.2"/>
+      <circle cx="13" cy="10.5" r="1.2"/>
+      <circle cx="17" cy="10.5" r="1.2"/>
+      <path d="M16 19 L11 23 L16 27 M24 19 L29 23 L24 27 M22 18 L18 28"/>
+    </g>
+    <text x="240" y="438" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">商家运营后台</text>
+    <text x="240" y="458" text-anchor="middle" font-size="10.5" fill="#6b7280">Vue 3.4 · Vite 5.2</text>
+    <text x="240" y="475" text-anchor="middle" font-size="10.5" fill="#6b7280">Element Plus 2.7 · Pinia 2.1</text>
+    <text x="240" y="492" text-anchor="middle" font-size="10.5" fill="#6b7280">TypeScript 5.4 · 26 个页面</text>
+    <text x="240" y="509" text-anchor="middle" font-size="10.5" fill="#6b7280">移动端适配 · 暗夜鎏金主题</text>
+
+    <!-- 前端 → 接入 -->
+    <line x1="322" y1="440" x2="356" y2="440" stroke="#7b8794" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="341" y="428" text-anchor="middle" font-size="10" fill="#6b7280">HTTP</text>
+
+    <!-- 接入服务 -->
+    <text x="422" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">接入服务</text>
+    <rect x="362" y="252" width="120" height="368" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(402,350) scale(1.0)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="7" y="6" width="26" height="11" rx="2.5"/>
+      <rect x="7" y="23" width="26" height="11" rx="2.5"/>
+      <path d="M11 11.5 H12 M11 28.5 H12 M17 11.5 H28 M17 28.5 H28"/>
+    </g>
+    <text x="422" y="438" text-anchor="middle" font-size="12.5" font-weight="700" fill="#111827">Nginx 1.18</text>
+    <text x="422" y="458" text-anchor="middle" font-size="10.5" fill="#6b7280">静态资源托管</text>
+    <text x="422" y="475" text-anchor="middle" font-size="10.5" fill="#6b7280">/api 反向代理</text>
+    <text x="422" y="492" text-anchor="middle" font-size="10.5" fill="#6b7280">SPA fallback</text>
+    <text x="422" y="509" text-anchor="middle" font-size="10.5" fill="#6b7280">负载均衡 → 8100</text>
+
+    <!-- 接入 → 网关 -->
+    <line x1="484" y1="440" x2="518" y2="440" stroke="#7b8794" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="503" y="414" text-anchor="middle" font-size="9.5" fill="#6b7280">反向代理</text>
+    <text x="503" y="426" text-anchor="middle" font-size="9.5" fill="#6b7280">负载均衡</text>
+
+    <!-- 网关服务 -->
+    <text x="604" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">网关服务</text>
+    <rect x="524" y="252" width="160" height="368" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+    <g transform="translate(582,336) scale(1.05)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="20" r="4"/>
+      <path d="M13 20 C18 20 16 10 24 10 H34"/>
+      <path d="M13 20 C18 20 16 30 24 30 H34"/>
+      <path d="M30 6 L34 10 L30 14"/>
+      <path d="M30 26 L34 30 L30 34"/>
+    </g>
+    <text x="604" y="432" text-anchor="middle" font-size="11.5" font-weight="700" fill="#111827">Spring Cloud Gateway</text>
+    <text x="604" y="448" text-anchor="middle" font-size="10.5" font-weight="700" fill="#3d9ae3">:8100</text>
+    <text x="604" y="472" text-anchor="middle" font-size="10" fill="#6b7280">JWT 校验 · HS256</text>
+    <text x="604" y="489" text-anchor="middle" font-size="10" fill="#6b7280">剥离伪造头 · 重建 X-User-*</text>
+    <text x="604" y="506" text-anchor="middle" font-size="10" fill="#6b7280">路由转发 · CORS · TraceId</text>
+    <text x="604" y="523" text-anchor="middle" font-size="10" fill="#6b7280">操作日志脱敏审计上报</text>
+    <text x="604" y="540" text-anchor="middle" font-size="10" fill="#6b7280">不转发 /internal/**</text>
+
+    <!-- 网关 → 微服务 -->
+    <line x1="686" y1="440" x2="720" y2="440" stroke="#7b8794" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="705" y="428" text-anchor="middle" font-size="9" fill="#6b7280">路由转发</text>
+
+    <!-- 微服务 -->
+    <text x="834" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">微服务</text>
+    <rect x="726" y="252" width="216" height="368" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+
+    <circle cx="744" cy="278" r="4" fill="#4a9fe4"/>
+    <text x="756" y="282" font-size="11.5" font-weight="700" fill="#111827">saas-auth</text>
+    <text x="932" y="282" text-anchor="end" font-size="10" fill="#9ca3af">:8101</text>
+    <text x="756" y="295" font-size="9.5" fill="#6b7280">登录 / JWT 签发 / 鉴权聚合</text>
+
+    <circle cx="744" cy="311" r="4" fill="#4a9fe4"/>
+    <text x="756" y="315" font-size="11.5" font-weight="700" fill="#111827">saas-system</text>
+    <text x="932" y="315" text-anchor="end" font-size="10" fill="#9ca3af">:8102</text>
+    <text x="756" y="328" font-size="9.5" fill="#6b7280">租户 / 用户 / 角色 / 菜单参数</text>
+
+    <circle cx="744" cy="344" r="4" fill="#4a9fe4"/>
+    <text x="756" y="348" font-size="11.5" font-weight="700" fill="#111827">saas-infra</text>
+    <text x="932" y="348" text-anchor="end" font-size="10" fill="#9ca3af">:8103</text>
+    <text x="756" y="361" font-size="9.5" fill="#6b7280">登录日志 / 操作日志</text>
+
+    <circle cx="744" cy="377" r="4" fill="#4a9fe4"/>
+    <text x="756" y="381" font-size="11.5" font-weight="700" fill="#111827">saas-org</text>
+    <text x="932" y="381" text-anchor="end" font-size="10" fill="#9ca3af">:8104</text>
+    <text x="756" y="394" font-size="9.5" fill="#6b7280">品牌 / 门店 / 数据范围</text>
+
+    <circle cx="744" cy="410" r="4" fill="#4a9fe4"/>
+    <text x="756" y="414" font-size="11.5" font-weight="700" fill="#111827">saas-member</text>
+    <text x="932" y="414" text-anchor="end" font-size="10" fill="#9ca3af">:8105</text>
+    <text x="756" y="427" font-size="9.5" fill="#6b7280">会员 / 规则继承 / 标签 / 积分</text>
+
+    <circle cx="744" cy="443" r="4" fill="#4a9fe4"/>
+    <text x="756" y="447" font-size="11.5" font-weight="700" fill="#111827">saas-product</text>
+    <text x="932" y="447" text-anchor="end" font-size="10" fill="#9ca3af">:8106</text>
+    <text x="756" y="460" font-size="9.5" fill="#6b7280">商品 / 铺货 / 库存 / AI 助手</text>
+
+    <circle cx="744" cy="476" r="4" fill="#4a9fe4"/>
+    <text x="756" y="480" font-size="11.5" font-weight="700" fill="#111827">saas-marketing</text>
+    <text x="918" y="480" text-anchor="end" font-size="10" fill="#9ca3af">:8107</text>
+    <text x="756" y="493" font-size="9.5" fill="#6b7280">活动 / 券 / 8 步试算 / 发奖</text>
+
+    <circle cx="744" cy="509" r="4" fill="#4a9fe4"/>
+    <text x="756" y="513" font-size="11.5" font-weight="700" fill="#111827">saas-trade</text>
+    <text x="932" y="513" text-anchor="end" font-size="10" fill="#9ca3af">:8108</text>
+    <text x="756" y="526" font-size="9.5" fill="#6b7280">试算 / 订单 / 退款 / 核销</text>
+
+    <circle cx="744" cy="542" r="4" fill="#4a9fe4"/>
+    <text x="756" y="546" font-size="11.5" font-weight="700" fill="#111827">saas-pay</text>
+    <text x="932" y="546" text-anchor="end" font-size="10" fill="#9ca3af">:8109</text>
+    <text x="756" y="559" font-size="9.5" fill="#6b7280">支付 / 回调 / 退款 / 充值</text>
+
+    <circle cx="744" cy="575" r="4" fill="#4a9fe4"/>
+    <text x="756" y="579" font-size="11.5" font-weight="700" fill="#111827">saas-insight</text>
+    <text x="932" y="579" text-anchor="end" font-size="10" fill="#9ca3af">:8110</text>
+    <text x="756" y="592" font-size="9.5" fill="#6b7280">经营参谋 / 定时巡检 Agent</text>
+
+    <!-- 微服务 → 存储 -->
+    <line x1="944" y1="340" x2="978" y2="340" stroke="#7b8794" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="963" y="328" text-anchor="middle" font-size="9.5" fill="#6b7280">业务数据</text>
+    <line x1="944" y1="530" x2="978" y2="530" stroke="#7b8794" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="963" y="518" text-anchor="middle" font-size="9.5" fill="#6b7280">缓存数据</text>
+
+    <!-- 存储服务 -->
+    <text x="1074" y="240" text-anchor="middle" font-size="14" font-weight="700" fill="#e53935">存储服务</text>
+    <rect x="984" y="252" width="180" height="368" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+
+    <!-- MySQL -->
+    <g transform="translate(1054,278) scale(0.9)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="20" cy="9" rx="12" ry="5"/>
+      <path d="M8 9 V31 C8 34 13.4 36.5 20 36.5 C26.6 36.5 32 34 32 31 V9"/>
+      <path d="M8 20 C8 23 13.4 25.5 20 25.5 C26.6 25.5 32 23 32 20"/>
+    </g>
+    <text x="1074" y="340" text-anchor="middle" font-size="12" font-weight="700" fill="#111827">MySQL 8.0</text>
+    <text x="1074" y="356" text-anchor="middle" font-size="9.5" fill="#6b7280">8 个独立 schema · 55 表</text>
+    <text x="1074" y="370" text-anchor="middle" font-size="9.5" fill="#6b7280">Flyway 版本迁移</text>
+
+    <!-- H2 -->
+    <g transform="translate(1054,392) scale(0.9)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="20" cy="9" rx="12" ry="5"/>
+      <path d="M8 9 V31 C8 34 13.4 36.5 20 36.5 C26.6 36.5 32 34 32 31 V9"/>
+      <path d="M8 20 C8 23 13.4 25.5 20 25.5 C26.6 25.5 32 23 32 20"/>
+      <path d="M15 15 H25"/>
+    </g>
+    <text x="1074" y="454" text-anchor="middle" font-size="12" font-weight="700" fill="#111827">H2 2.1（MODE=MySQL）</text>
+    <text x="1074" y="470" text-anchor="middle" font-size="9.5" fill="#6b7280">本地 / 测试内存库</text>
+    <text x="1074" y="484" text-anchor="middle" font-size="9.5" fill="#6b7280">与生产同构 · 零中间件</text>
+
+    <!-- Redis + Caffeine -->
+    <g transform="translate(1054,504) scale(0.9)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 5 L35 13 L20 21 L5 13 Z"/>
+      <path d="M5 21 L20 29 L35 21"/>
+      <path d="M5 28 L20 36 L35 28"/>
+    </g>
+    <text x="1074" y="566" text-anchor="middle" font-size="12" font-weight="700" fill="#111827">Redis 6 + Caffeine</text>
+    <text x="1074" y="582" text-anchor="middle" font-size="9.5" fill="#6b7280">Caffeine L1 · Redis L2 缓存</text>
+    <text x="1074" y="596" text-anchor="middle" font-size="9.5" fill="#6b7280">分布式锁 · 故障降级本地锁</text>
+
+    <!-- ===================== 底部：运维 / 监控 ===================== -->
+
+    <!-- 运维工具 -->
+    <text x="138" y="778" text-anchor="end" font-size="13" font-weight="700" fill="#e53935">运维工具</text>
+    <rect x="150" y="710" width="425" height="128" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+
+    <g transform="translate(186,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 20 A12 12 0 1 1 28 11"/>
+      <path d="M28 5 V11 H34"/>
+    </g>
+    <text x="203" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">GitHub Actions</text>
+    <text x="203" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">CI：单测 + 构建</text>
+
+    <g transform="translate(289,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="18" width="8" height="7" rx="1"/>
+      <rect x="15" y="18" width="8" height="7" rx="1"/>
+      <rect x="24" y="18" width="8" height="7" rx="1"/>
+      <rect x="15" y="10" width="8" height="7" rx="1"/>
+      <path d="M4 28 C10 34 26 35 34 28"/>
+    </g>
+    <text x="306" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">Docker Compose</text>
+    <text x="306" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">MySQL 一体编排</text>
+
+    <g transform="translate(392,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="20" cy="20" r="7"/>
+      <path d="M20 4 V13 M20 27 V36 M4 20 H13 M27 20 H36"/>
+      <path d="M8.7 8.7 L15 15 M25 25 L31.3 31.3 M31.3 8.7 L25 15 M15 25 L8.7 31.3"/>
+    </g>
+    <text x="409" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">Kubernetes</text>
+    <text x="409" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">deploy/k8s 清单</text>
+
+    <g transform="translate(495,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5" y="7" width="30" height="26" rx="3"/>
+      <path d="M12 15 L17 19 L12 23"/>
+      <path d="M20 24 H28"/>
+    </g>
+    <text x="512" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">systemd 云主机</text>
+    <text x="512" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">阿里云 11 服务 · Nginx</text>
+
+    <!-- 监控工具 -->
+    <text x="1068" y="778" text-anchor="start" font-size="13" font-weight="700" fill="#e53935">监控工具</text>
+    <rect x="625" y="710" width="430" height="128" rx="2" fill="#ffffff" stroke="#4a9fe4" stroke-width="1.4" stroke-dasharray="7 5"/>
+
+    <g transform="translate(659,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 20 H11 L15 10 L21 30 L25 20 H36"/>
+    </g>
+    <text x="676" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">Actuator 健康探针</text>
+    <text x="676" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">/actuator/health</text>
+
+    <g transform="translate(762,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 5 H24 L31 12 V35 H10 Z"/>
+      <path d="M24 5 V12 H31"/>
+      <path d="M14 19 H27 M14 24 H27 M14 29 H22"/>
+    </g>
+    <text x="779" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">登录 · 操作日志</text>
+    <text x="779" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">脱敏摘要审计</text>
+
+    <g transform="translate(865,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="17" cy="17" r="11"/>
+      <path d="M12 20 L16 15 L20 17 L24 12"/>
+      <path d="M25 25 L35 35"/>
+    </g>
+    <text x="882" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">经营参谋巡检</text>
+    <text x="882" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">规则 + AI 诊断</text>
+
+    <g transform="translate(968,726) scale(0.85)" fill="none" stroke="#3d9ae3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="10" r="3"/>
+      <circle cx="20" cy="30" r="3"/>
+      <circle cx="32" cy="30" r="3"/>
+      <path d="M8 13 V22 C8 26 12 30 16 30"/>
+      <path d="M23 30 H29"/>
+    </g>
+    <text x="985" y="784" text-anchor="middle" font-size="11" font-weight="700" fill="#111827">TraceId 链路</text>
+    <text x="985" y="800" text-anchor="middle" font-size="9.5" fill="#6b7280">网关生成 · 全链路透传</text>
+
+    <!-- 底部 → 微服务 虚线 -->
+    <path d="M360,710 C360,672 690,660 790,620" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="575" y="666" text-anchor="middle" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">部署发布</text>
+
+    <path d="M850,710 C850,676 862,662 872,620" fill="none" stroke="#7b8794" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+    <text x="882" y="672" text-anchor="start" font-size="10" fill="#6b7280" style="paint-order:stroke;stroke:#ffffff;stroke-width:3">健康探针 · 巡检</text>
+
+    <!-- 底部约定 -->
+    <text x="600" y="876" text-anchor="middle" font-size="10.5" fill="#6b7280">跨服务只走 OpenFeign /internal/**（X-Internal-Token，网关不转发）　·　禁止跨库 JOIN　·　tenantId 仅来自 UserContext　·　金额 BigDecimal 两位小数　·　8 步计价顺序不可改</text>
   </g>
 </svg>
