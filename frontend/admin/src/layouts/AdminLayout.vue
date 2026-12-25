@@ -18,128 +18,20 @@
         active-text-color="#1c0e07"
         @select="drawerOpen = false"
       >
-        <el-menu-item index="/dashboard">
-          <el-icon><DataBoard /></el-icon>
-          <span>概览看板</span>
-        </el-menu-item>
-        <el-menu-item index="/report">
-          <el-icon><TrendCharts /></el-icon>
-          <span>数据报表</span>
-        </el-menu-item>
-
-        <el-menu-item-group title="AI 助手">
-          <el-menu-item index="/ai/order">
-            <el-icon><ChatDotRound /></el-icon>
-            <span>AI 智能客服</span>
-          </el-menu-item>
-          <el-menu-item index="/ai/campaign">
-            <el-icon><MagicStick /></el-icon>
-            <span>AI 营销助手</span>
-          </el-menu-item>
-          <el-menu-item index="/ai/insight">
-            <el-icon><Odometer /></el-icon>
-            <span>经营参谋</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="会员运营">
-          <el-menu-item index="/member/rules">
-            <el-icon><Setting /></el-icon>
-            <span>会员规则</span>
-          </el-menu-item>
-          <el-menu-item index="/member/members">
-            <el-icon><User /></el-icon>
-            <span>会员管理</span>
-          </el-menu-item>
-          <el-menu-item index="/member/tags">
-            <el-icon><PriceTag /></el-icon>
-            <span>会员标签</span>
-          </el-menu-item>
-          <el-menu-item index="/member/segments">
-            <el-icon><UserFilled /></el-icon>
-            <span>会员分群</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="商品中心">
-          <el-menu-item index="/product/products">
-            <el-icon><Goods /></el-icon>
-            <span>连锁商品</span>
-          </el-menu-item>
-          <el-menu-item index="/product/categories">
-            <el-icon><FolderOpened /></el-icon>
-            <span>商品分类</span>
-          </el-menu-item>
-          <el-menu-item index="/product/store-products">
-            <el-icon><Shop /></el-icon>
-            <span>门店商品</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="营销中心">
-          <el-menu-item index="/marketing/activities">
-            <el-icon><Promotion /></el-icon>
-            <span>营销活动</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/coupons">
-            <el-icon><Ticket /></el-icon>
-            <span>优惠券</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/coupon-packs">
-            <el-icon><Box /></el-icon>
-            <span>券包管理</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/campaigns">
-            <el-icon><Aim /></el-icon>
-            <span>精准营销</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/seckill-group">
-            <el-icon><Timer /></el-icon>
-            <span>秒杀与拼团</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/points-mall">
-            <el-icon><Present /></el-icon>
-            <span>积分商城</span>
-          </el-menu-item>
-          <el-menu-item index="/marketing/rewards">
-            <el-icon><Coin /></el-icon>
-            <span>奖励与充值</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="交易中心">
-          <el-menu-item index="/trade/cart">
-            <el-icon><ShoppingCart /></el-icon>
-            <span>购物车</span>
-          </el-menu-item>
-          <el-menu-item index="/trade/orders">
-            <el-icon><List /></el-icon>
-            <span>订单管理</span>
-          </el-menu-item>
-          <el-menu-item index="/trade/topup">
-            <el-icon><Wallet /></el-icon>
-            <span>充值与模拟支付</span>
-          </el-menu-item>
-          <el-menu-item index="/trade/redeem">
-            <el-icon><CircleCheck /></el-icon>
-            <span>核销台</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="组织与系统">
-          <el-menu-item index="/org/stores">
-            <el-icon><OfficeBuilding /></el-icon>
-            <span>门店与品牌</span>
-          </el-menu-item>
-          <el-menu-item index="/system">
-            <el-icon><Tools /></el-icon>
-            <span>系统管理</span>
-          </el-menu-item>
-          <el-menu-item index="/system/logs">
-            <el-icon><Document /></el-icon>
-            <span>审计日志</span>
-          </el-menu-item>
-        </el-menu-item-group>
+        <template v-for="g in visibleGroups" :key="g.title">
+          <el-menu-item-group v-if="g.title" :title="g.title">
+            <el-menu-item v-for="item in g.items" :key="item.path" :index="item.path">
+              <el-icon><component :is="item.icon" /></el-icon>
+              <span>{{ item.label }}</span>
+            </el-menu-item>
+          </el-menu-item-group>
+          <template v-else>
+            <el-menu-item v-for="item in g.items" :key="item.path" :index="item.path">
+              <el-icon><component :is="item.icon" /></el-icon>
+              <span>{{ item.label }}</span>
+            </el-menu-item>
+          </template>
+        </template>
       </el-menu>
     </el-aside>
 
@@ -182,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, markRaw, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
@@ -223,6 +115,109 @@ const auth = useAuthStore()
 const profile = computed(() => auth.profile)
 const activePath = computed(() => route.path)
 const drawerOpen = ref(false)
+
+interface MenuItem {
+  path: string
+  label: string
+  icon: Component
+}
+
+interface MenuGroup {
+  title: string
+  items: MenuItem[]
+}
+
+/** 侧栏菜单可见性统一取路由 meta.permission（由路由守卫与菜单共用同一份权限配置） */
+const MENU_GROUPS: MenuGroup[] = [
+  {
+    title: '',
+    items: [
+      { path: '/dashboard', label: '概览看板', icon: markRaw(DataBoard) },
+      { path: '/report', label: '数据报表', icon: markRaw(TrendCharts) }
+    ]
+  },
+  {
+    title: 'AI 助手',
+    items: [
+      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
+      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
+      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
+    ]
+  },
+  {
+    title: '会员运营',
+    items: [
+      { path: '/member/rules', label: '会员规则', icon: markRaw(Setting) },
+      { path: '/member/members', label: '会员管理', icon: markRaw(User) },
+      { path: '/member/tags', label: '会员标签', icon: markRaw(PriceTag) },
+      { path: '/member/segments', label: '会员分群', icon: markRaw(UserFilled) }
+    ]
+  },
+  {
+    title: '商品中心',
+    items: [
+      { path: '/product/products', label: '连锁商品', icon: markRaw(Goods) },
+      { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
+      { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) }
+    ]
+  },
+  {
+    title: '营销中心',
+    items: [
+      { path: '/marketing/activities', label: '营销活动', icon: markRaw(Promotion) },
+      { path: '/marketing/coupons', label: '优惠券', icon: markRaw(Ticket) },
+      { path: '/marketing/coupon-packs', label: '券包管理', icon: markRaw(Box) },
+      { path: '/marketing/campaigns', label: '精准营销', icon: markRaw(Aim) },
+      {
+        path: '/marketing/seckill-group',
+        label: '秒杀与拼团',
+        icon: markRaw(Timer)
+      },
+      { path: '/marketing/points-mall', label: '积分商城', icon: markRaw(Present) },
+      {
+        path: '/marketing/rewards',
+        label: '奖励与充值',
+        icon: markRaw(Coin)
+      }
+    ]
+  },
+  {
+    title: '交易中心',
+    items: [
+      { path: '/trade/cart', label: '购物车', icon: markRaw(ShoppingCart) },
+      { path: '/trade/orders', label: '订单管理', icon: markRaw(List) },
+      {
+        path: '/trade/topup',
+        label: '充值与模拟支付',
+        icon: markRaw(Wallet)
+      },
+      { path: '/trade/redeem', label: '核销台', icon: markRaw(CircleCheck) }
+    ]
+  },
+  {
+    title: '组织与系统',
+    items: [
+      { path: '/org/stores', label: '门店与品牌', icon: markRaw(OfficeBuilding) },
+      {
+        path: '/system',
+        label: '系统管理',
+        icon: markRaw(Tools)
+      },
+      {
+        path: '/system/logs',
+        label: '审计日志',
+        icon: markRaw(Document)
+      }
+    ]
+  }
+]
+
+const visibleGroups = computed(() =>
+  MENU_GROUPS.map((g) => ({
+    title: g.title,
+    items: g.items.filter((item) => auth.can(router.resolve(item.path).meta.permission))
+  })).filter((g) => g.items.length > 0)
+)
 
 watch(
   () => route.fullPath,
