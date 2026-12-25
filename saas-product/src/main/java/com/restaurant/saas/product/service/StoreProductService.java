@@ -171,6 +171,11 @@ public class StoreProductService {
 
     @Transactional
     public ProductDtos.StoreProductVO createSelf(UserContext ctx, Long storeId, ProductDtos.ProductReq req) {
+        // 门店自建商品属于配置行为：仅配置主体（连锁总部/独立单店老板，范围均为 ALL）可用；
+        // 连锁门店只能使用总部定义并下发的商品，品牌管理员也不参与连锁级配置
+        if (!"ALL".equals(ctx.getDataScope())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅配置主体（连锁总部/独立单店）可创建门店自建商品");
+        }
         orgLookup.checkStoreAccess(ctx, storeId);
         Long tenantId = ctx.getTenantId();
         ProdProduct product = productService.insertProduct(tenantId, "STORE", storeId, req, ctx.getUserId());

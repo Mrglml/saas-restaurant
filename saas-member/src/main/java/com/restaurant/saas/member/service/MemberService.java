@@ -561,10 +561,26 @@ public class MemberService {
                 .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, phone));
         if (!exists.isEmpty()) {
             MemMember existing = exists.get(0);
-            if (actor != null && !inDataScope(actor, existing)) {
+            // 归属空缺（brand_id=0）的历史会员允许品牌账号补全归属，但已有登记门店必须属于该品牌；其余场景严格校验数据范围
+            boolean brandBackfill = false;
+            if (actor != null && "BRAND".equals(actor.getDataScope())
+                    && (existing.getBrandId() == null || existing.getBrandId() == 0L)) {
+                Long existingStoreId = existing.getRegisterStoreId();
+                if (existingStoreId == null || existingStoreId == 0L) {
+                    brandBackfill = true;
+                } else {
+                    OrgStoreDTO existingStore = orgLookup.findStore(existingStoreId);
+                    brandBackfill = existingStore != null && tenantId.equals(existingStore.getTenantId())
+                            && actor.getBrandId() != null && actor.getBrandId().equals(existingStore.getBrandId());
+                }
+            }
+            if (actor != null && !brandBackfill && !inDataScope(actor, existing)) {
                 throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
             }
             if (!idempotent) throw new BizException(ErrorCode.BAD_REQUEST, "手机号已注册");
+            // 重复入会/开卡只补全归属空缺，不覆盖已有品牌，也不改写历史归属
+            backfillMemberAttribution(tenantId, existing, registerStoreId,
+                    brandBackfill ? actor.getBrandId() : null);
             if ("JOIN_MEMBER".equals(scene)) {
                 MemMember inviter = bindExistingInvite(tenantId, existing, req.getInviterCode());
                 if (inviter != null) publishInviteEvent(inviter, existing);
@@ -578,7 +594,13 @@ public class MemberService {
             if (store == null || !tenantId.equals(store.getTenantId())) {
                 throw new BizException(ErrorCode.NOT_FOUND, "门店不存在");
             }
+            if (store.getStatus() != null && store.getStatus() == 0) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "门店已停用，不能入会");
+            }
             brandId = store.getBrandId() == null ? 0L : store.getBrandId();
+        } else if (actor != null && "BRAND".equals(actor.getDataScope()) && actor.getBrandId() != null) {
+            // 品牌渠道入会未指定门店：会员归品牌级（register_store_id=0），不落成无品牌会员
+            brandId = actor.getBrandId();
         }
         // 入会入口可带邀请码：新会员落库前先解析邀请人（无效码 40001，不落库）
         MemMember inviter = null;
@@ -612,6 +634,40 @@ public class MemberService {
         }
         publishMemberEvent(m, scene);
         return m;
+    }
+
+    /**
+     * 重复入会/开卡时的归属补全：只补空缺、不覆盖已有品牌。
+     * - register_store_id 为空且目标门店与已有品牌不冲突时补写来源门店；
+     * - brand_id 为空时优先按目标门店所属品牌补全，其次按品牌账号上下文（brandHint）补全。
+     */
+    private void backfillMemberAttribution(Long tenantId, MemMember existing, Long registerStoreId, Long brandHint) {
+        boolean changed = false;
+        Long existingBrand = existing.getBrandId() == null ? 0L : existing.getBrandId();
+        OrgStoreDTO store = null;
+        if (registerStoreId != null && registerStoreId > 0) {
+            OrgStoreDTO s = orgLookup.findStore(registerStoreId);
+            if (s != null && tenantId.equals(s.getTenantId())) store = s;
+        }
+        Long storeBrand = store == null || store.getBrandId() == null ? 0L : store.getBrandId();
+        if (store != null && (existing.getRegisterStoreId() == null || existing.getRegisterStoreId() == 0L)) {
+            boolean compatible = existingBrand == 0L || storeBrand == 0L || existingBrand.equals(storeBrand);
+            if (compatible) {
+                existing.setRegisterStoreId(registerStoreId);
+                changed = true;
+            }
+        }
+        if (existingBrand == 0L) {
+            Long resolvedBrand = storeBrand > 0 ? storeBrand : (brandHint != null && brandHint > 0 ? brandHint : null);
+            if (resolvedBrand != null) {
+                existing.setBrandId(resolvedBrand);
+                changed = true;
+            }
+        }
+        if (changed) {
+            existing.setUpdatedAt(LocalDateTime.now());
+            memberMapper.updateById(existing);
+        }
     }
 
     /** 解析并校验入会登记门店：ALL 不限；BRAND 限本品牌门店；STORE/CUSTOM 限本店（未传默认本店第一个门店）；越权 40301。 */

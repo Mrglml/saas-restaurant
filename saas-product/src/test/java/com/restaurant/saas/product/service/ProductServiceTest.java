@@ -30,6 +30,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 
@@ -80,6 +81,9 @@ class ProductServiceTest {
                 + "(1,101,503,10.00,0,1,50)");
         productCache.evictTenant(1L);
         productCache.evictTenant(2L);
+        // 品牌 1 下门店 101/102（供 BRAND 视角门店自建商品过滤）
+        doReturn(Arrays.asList(storeDto(101, 1, 1), storeDto(102, 1, 1)))
+                .when(orgFeignClient).listStores(isNull(), eq(1L));
     }
 
     // ===================== 工具 =====================
@@ -250,12 +254,16 @@ class ProductServiceTest {
     // ===================== 商品创建 / 更新 / 状态 =====================
 
     @Test
-    @DisplayName("商品创建：权限（仅 ALL/BRAND）、字段校验（名称/价格/两位小数/分类归属/会员折扣标记/SKU 校验）与事务回滚")
+    @DisplayName("商品创建：权限（仅 ALL）、字段校验（名称/价格/两位小数/分类归属/会员折扣标记/SKU 校验）与事务回滚")
     void productCreateValidationAndRollback() {
         BizException eScope = catchThrowableOfType(
                 () -> productService.create(ctx(1L, "STORE", 0L, Collections.singletonList(101L)), productReq("x", "10", 1L)), BizException.class);
         assertThat(eScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eScope.getMessage()).isEqualTo("仅连锁/品牌管理员可管理连锁商品");
+        assertThat(eScope.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
+        BizException eBrandScope = catchThrowableOfType(
+                () -> productService.create(ctx(1L, "BRAND", 1L, null), productReq("品牌越权", "10", 1L)), BizException.class);
+        assertThat(eBrandScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrandScope.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
 
         BizException eNull = catchThrowableOfType(() -> productService.create(all(), null), BizException.class);
         assertThat(eNull.getMessage()).isEqualTo("商品名称不能为空");
@@ -308,11 +316,11 @@ class ProductServiceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_sku", Integer.class)).isZero();
 
-        // 成功创建（BRAND 管理员亦可）
+        // 成功创建（连锁管理员 ALL）
         ProductDtos.ProductReq good = productReq(" 新品牛肉饭 ", "28.5", 1L);
         good.setSpec("大碗");
         good.setSkus(Arrays.asList(skuReq("小碗", "25.5", 1, 2), skuReq("大碗", "30", null, 0), skuReq("下架款", "20", 0, null)));
-        ProductDtos.ProductDetailVO created = productService.create(ctx(1L, "BRAND", 1L, null), good);
+        ProductDtos.ProductDetailVO created = productService.create(all(), good);
         ProdProduct p = created.getProduct();
         assertThat(p.getName()).isEqualTo("新品牛肉饭");
         assertThat(p.getSource()).isEqualTo("CHAIN");
@@ -419,6 +427,8 @@ class ProductServiceTest {
                 .getTotal()).isZero();
         assertThat(productService.page(ctx(1L, "STORE", 0L, null), 1, 10, null, null, null, "STORE").getTotal()).isZero();
         assertThat(productService.page(ctx(1L, "BRAND", 1L, null), 1, 10, null, null, null, "STORE").getTotal()).isEqualTo(1);
+        // 品牌 2 无门店/无自建商品，按品牌门店过滤后为空；品牌 1 查不到其他品牌门店自建商品
+        assertThat(productService.page(ctx(1L, "BRAND", 2L, null), 1, 10, null, null, null, "STORE").getTotal()).isZero();
 
         BizException eBadSource = catchThrowableOfType(
                 () -> productService.page(all(), 1, 10, null, null, null, "BAD"), BizException.class);
@@ -510,22 +520,13 @@ class ProductServiceTest {
         assertThat(vo2.getSkipped()).isEqualTo(2);
         assertThat(vo2.getFailed()).isEmpty();
 
-        // 品牌管理员：其他品牌门店进失败明细，本品牌门店正常
+        // 品牌管理员不再是配置主体：铺货 40301
         UserContext brand = ctx(1L, "BRAND", 1L, null);
         ProductDtos.DistributeReq brandReq = new ProductDtos.DistributeReq();
         brandReq.setStoreIds(Collections.singletonList(105L));
-        ProductDtos.DistributeVO vo3 = productService.distribute(brand, pid, brandReq);
-        assertThat(vo3.getCreated()).isZero();
-        assertThat(vo3.getSkipped()).isZero();
-        assertThat(vo3.getFailed()).hasSize(1);
-        assertThat(vo3.getFailed().get(0).getId()).isEqualTo(105L);
-        assertThat(vo3.getFailed().get(0).getReason()).isEqualTo("超出数据范围");
-
-        ProductDtos.DistributeReq brandReq2 = new ProductDtos.DistributeReq();
-        brandReq2.setStoreIds(Collections.singletonList(101L));
-        ProductDtos.DistributeVO vo4 = productService.distribute(brand, pid, brandReq2);
-        assertThat(vo4.getSkipped()).isEqualTo(1);
-        assertThat(vo4.getFailed()).isEmpty();
+        BizException eBrandDist = catchThrowableOfType(() -> productService.distribute(brand, pid, brandReq), BizException.class);
+        assertThat(eBrandDist.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrandDist.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
     }
 
     // ===================== SKU =====================
@@ -698,8 +699,10 @@ class ProductServiceTest {
     }
 
     @Test
-    @DisplayName("商品详情门店自建范围：STORE/CUSTOM 仅授权门店，越权 40301；ALL/BRAND 可读；CHAIN 不受限；不存在/跨租户 40401")
+    @DisplayName("商品详情门店自建范围：STORE/CUSTOM 仅授权门店，越权 40301；BRAND 仅本品牌门店；ALL 不限；CHAIN 不受限；不存在/跨租户 40401")
     void detailStoreSourceScopedByOperatorStores() {
+        mockStore(101, 1, 1);
+        mockStore(102, 1, 1);
         jdbc.update("INSERT INTO prod_product (id, tenant_id, source, store_id, category_id, name, spec, unit, suggest_price, join_member_discount, status) "
                 + "VALUES (504,1,'STORE',102,2,'102 店限定饮品','400ml','杯',9.00,0,1)");
         productCache.evictTenant(1L);
@@ -722,9 +725,13 @@ class ProductServiceTest {
         BizException e504 = catchThrowableOfType(() -> productService.detail(store101, 504L), BizException.class);
         assertThat(e504.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
 
-        // ALL / BRAND 可读任意门店自建；CHAIN 商品对 STORE 不限制
+        // ALL 可读任意门店自建；品牌 1 仅可读本品牌门店（102 属品牌 1），品牌 2 读品牌 1 门店自建 40301；CHAIN 商品对 STORE 不限制
         assertThat(productService.detail(all(), 503L).getProduct().getId()).isEqualTo(503L);
         assertThat(productService.detail(brand1, 504L).getProduct().getId()).isEqualTo(504L);
+        BizException eBrandCross = catchThrowableOfType(
+                () -> productService.detail(ctx(1L, "BRAND", 2L, null), 503L), BizException.class);
+        assertThat(eBrandCross.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrandCross.getMessage()).isEqualTo("超出数据范围");
         assertThat(productService.detail(store102, 501L).getProduct().getId()).isEqualTo(501L);
 
         // 不存在/跨租户仍 40401
@@ -736,7 +743,7 @@ class ProductServiceTest {
     }
 
     @Test
-    @DisplayName("连锁配置范围：门店/自定义范围不可增改删分类、不可改/删连锁商品与 SKU、不可铺货；品牌管理员可维护分类")
+    @DisplayName("连锁配置范围：门店/品牌/自定义范围不可增改删分类、不可改/删连锁商品与 SKU、不可铺货；仅连锁管理员(ALL)可维护")
     void chainConfigScopeGuardsForCategoryAndProduct() {
         UserContext store = ctx(1L, "STORE", 0L, Collections.singletonList(101L));
         UserContext custom = ctx(1L, "CUSTOM", 0L, Collections.singletonList(101L));
@@ -747,7 +754,7 @@ class ProductServiceTest {
         catReq.setName("门店私建分类");
         BizException eCatCreate = catchThrowableOfType(() -> categoryService.create(store, catReq), BizException.class);
         assertThat(eCatCreate.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eCatCreate.getMessage()).isEqualTo("仅连锁/品牌管理员可管理商品分类");
+        assertThat(eCatCreate.getMessage()).isEqualTo("仅连锁管理员可管理商品分类");
         BizException eCatCreateCustom = catchThrowableOfType(() -> categoryService.create(custom, catReq), BizException.class);
         assertThat(eCatCreateCustom.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
 
@@ -755,30 +762,36 @@ class ProductServiceTest {
         catUpd.setName("门店改名");
         BizException eCatUpdate = catchThrowableOfType(() -> categoryService.update(store, 1L, catUpd), BizException.class);
         assertThat(eCatUpdate.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eCatUpdate.getMessage()).isEqualTo("仅连锁/品牌管理员可管理商品分类");
+        assertThat(eCatUpdate.getMessage()).isEqualTo("仅连锁管理员可管理商品分类");
         BizException eCatDelete = catchThrowableOfType(() -> categoryService.delete(store, 2L), BizException.class);
         assertThat(eCatDelete.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eCatDelete.getMessage()).isEqualTo("仅连锁/品牌管理员可管理商品分类");
+        assertThat(eCatDelete.getMessage()).isEqualTo("仅连锁管理员可管理商品分类");
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_category", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT name FROM prod_category WHERE id = 1", String.class)).isEqualTo("招牌面食");
 
-        // 品牌管理员可维护分类；自定义范围不可
+        // 品牌管理员同样不是配置主体：分类、商品、SKU、铺货一律 40301；自定义范围删除也 40301
         ProdCategory brandCatReq = new ProdCategory();
         brandCatReq.setName("品牌级新分类");
-        ProdCategory brandCat = categoryService.create(brand, brandCatReq);
+        BizException eBrandCatCreate = catchThrowableOfType(() -> categoryService.create(brand, brandCatReq), BizException.class);
+        assertThat(eBrandCatCreate.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrandCatCreate.getMessage()).isEqualTo("仅连锁管理员可管理商品分类");
+        BizException eBrandCatDelete = catchThrowableOfType(() -> categoryService.delete(brand, 2L), BizException.class);
+        assertThat(eBrandCatDelete.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        // 连锁管理员可维护分类；自定义范围不可删
+        ProdCategory allCat = categoryService.create(all(), brandCatReq);
         assertThat(categoryService.tree(all())).extracting(ProductDtos.CategoryNode::getId)
-                .containsExactlyInAnyOrder(1L, 2L, brandCat.getId());
-        BizException eBrandDelete = catchThrowableOfType(() -> categoryService.delete(custom, brandCat.getId()), BizException.class);
-        assertThat(eBrandDelete.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        categoryService.delete(brand, brandCat.getId());
+                .containsExactlyInAnyOrder(1L, 2L, allCat.getId());
+        BizException eCustomDelete = catchThrowableOfType(() -> categoryService.delete(custom, allCat.getId()), BizException.class);
+        assertThat(eCustomDelete.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        categoryService.delete(all(), allCat.getId());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_category", Integer.class)).isEqualTo(2);
 
         // ===== 连锁商品 / SKU / 铺货：门店 40301 =====
         BizException eSku = catchThrowableOfType(
                 () -> productService.addSku(store, 501L, skuReq("门店自加规格", "9", 1, 1)), BizException.class);
         assertThat(eSku.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eSku.getMessage()).isEqualTo("仅连锁/品牌管理员可管理连锁商品");
+        assertThat(eSku.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
         BizException eSkuUpd = catchThrowableOfType(
                 () -> productService.updateSku(store, 501L, 1L, skuReq("改名", "9", 1, 1)), BizException.class);
         assertThat(eSkuUpd.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
@@ -792,12 +805,27 @@ class ProductServiceTest {
         distReq.setStoreIds(Collections.singletonList(101L));
         BizException eDist = catchThrowableOfType(() -> productService.distribute(store, 501L, distReq), BizException.class);
         assertThat(eDist.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eDist.getMessage()).isEqualTo("仅连锁/品牌管理员可管理连锁商品");
+        assertThat(eDist.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_sku", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM prod_product WHERE id = 501", Integer.class)).isEqualTo(1);
 
         // 门店仍可读取连锁商品（用于选品/营销配置），但不能配置
         assertThat(productService.detail(store, 501L).getProduct().getId()).isEqualTo(501L);
         assertThat(productService.page(store, 1, 10, null, null, null, "CHAIN").getTotal()).isEqualTo(2);
+
+        // 品牌管理员越权写商品/SKU/铺货同样 40301
+        BizException eBrandCreate = catchThrowableOfType(() -> productService.create(brand, productReq("品牌越权商品", "10", 1L)), BizException.class);
+        assertThat(eBrandCreate.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        BizException eBrandUpdate = catchThrowableOfType(
+                () -> productService.update(brand, 501L, productReq("品牌越权改名", null, null)), BizException.class);
+        assertThat(eBrandUpdate.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        BizException eBrandSku = catchThrowableOfType(
+                () -> productService.addSku(brand, 501L, skuReq("品牌越权规格", "9", 1, 1)), BizException.class);
+        assertThat(eBrandSku.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        BizException eBrandDist = catchThrowableOfType(() -> productService.distribute(brand, 501L, distReq), BizException.class);
+        assertThat(eBrandDist.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eBrandDist.getMessage()).isEqualTo("仅连锁管理员可管理连锁商品");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_sku", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT name FROM prod_product WHERE id = 501", String.class)).isEqualTo("招牌牛肉面");
     }
 }

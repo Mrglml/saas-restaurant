@@ -54,7 +54,7 @@ class SystemAuthApiTest {
     @BeforeEach
     void resetSeedState() {
         jdbc.update("UPDATE sys_tenant SET status = 1 WHERE id IN (1, 2)");
-        jdbc.update("UPDATE sys_user SET status = 1, last_login_at = NULL WHERE id IN (1, 2, 3, 4, 5)");
+        jdbc.update("UPDATE sys_user SET status = 1, last_login_at = NULL WHERE id IN (1, 2, 3, 4, 5) OR username = 'store_clerk_101'");
         jdbc.update("DELETE FROM sys_user_role WHERE user_id >= 100");
         jdbc.update("DELETE FROM sys_user_store WHERE user_id >= 100");
         jdbc.update("DELETE FROM sys_role WHERE id >= 100");
@@ -98,11 +98,12 @@ class SystemAuthApiTest {
         assertThat(brand.getDataScope()).isEqualTo("BRAND");
         assertThat(brand.getBrandId()).isEqualTo(1L);
         assertThat(brand.getStoreIds()).isEmpty();
-        // 品牌管理员：业务域读写权限齐全，不含系统管理/日志/品牌维护
+        // 品牌管理员：业务域读写权限齐全，不含系统管理/日志/品牌维护；连锁商品/分类属总部配置，已收回写权限
         assertThat(brand.getPermissions()).contains("marketing:activity:write", "marketing:coupon:grant",
-                "member:member:write", "member:rule:push", "product:product:write",
-                "trade:order:refund", "pay:payment:write", "marketing:reward:write");
-        assertThat(brand.getPermissions()).doesNotContain("system:user:list", "system:role:list",
+                "member:member:write", "member:rule:push", "product:product:list", "product:category:list",
+                "product:store:write", "trade:order:refund", "pay:payment:write", "marketing:reward:write");
+        assertThat(brand.getPermissions()).doesNotContain("product:product:write", "product:category:write",
+                "system:user:list", "system:role:list",
                 "system:menu:list", "system:config:list", "infra:operlog:list", "infra:loginlog:list",
                 "org:brand:write", "*");
 
@@ -129,6 +130,16 @@ class SystemAuthApiTest {
         assertThat(boss.getTenantId()).isEqualTo(2L);
         assertThat(boss.getDataScope()).isEqualTo("ALL");
         assertThat(boss.getRoleCodes()).containsExactly("CHAIN_ADMIN");
+
+        // 门店店员：STORE_SCOPE 仅本店；只读订单 + 核销，不参与任何配置/退款/会员/营销管理
+        SystemUserAuthDTO clerk = authService.getAuthUser("weiduoduo", "store_clerk_101");
+        assertThat(clerk.getRoleCodes()).containsExactly("STORE_CLERK");
+        assertThat(clerk.getDataScope()).isEqualTo("STORE");
+        assertThat(clerk.getStoreIds()).containsExactly(101L);
+        assertThat(clerk.getPermissions()).contains("trade:order:list", "trade:order:verify");
+        assertThat(clerk.getPermissions()).doesNotContain("trade:order:refund", "trade:order:write",
+                "member:member:write", "member:member:list", "marketing:activity:write",
+                "product:product:write", "product:store:write", "pay:payment:write", "*");
     }
 
     @Test
@@ -211,11 +222,12 @@ class SystemAuthApiTest {
     @DisplayName("用户分页：租户隔离、id 倒序、关键字匹配用户名或展示名、分页边界收敛")
     void userPageFiltersAndClamps() {
         PageResult<UserVO> all = userService.page(1L, 1, 10, null);
-        assertThat(all.getTotal()).isEqualTo(4);
-        assertThat(all.getList()).extracting(UserVO::getId).containsExactly(4L, 3L, 2L, 1L);
+        assertThat(all.getTotal()).isEqualTo(5);
+        assertThat(all.getList()).extracting(UserVO::getUsername)
+                .containsExactly("store_clerk_101", "store_mgr_102", "store_mgr_101", "brand_admin", "chain_admin");
         UserVO first = all.getList().get(0);
-        assertThat(first.getUsername()).isEqualTo("store_mgr_102");
-        assertThat(first.getDisplayName()).isEqualTo("周店长（滨江店）");
+        assertThat(first.getUsername()).isEqualTo("store_clerk_101");
+        assertThat(first.getDisplayName()).isEqualTo("小吴（西湖店店员）");
         assertThat(first.getStatus()).isEqualTo(1);
 
         assertThat(userService.page(1L, 1, 10, "店长").getTotal()).isEqualTo(2);
@@ -228,8 +240,9 @@ class SystemAuthApiTest {
 
         assertThat(userService.page(1L, 1, 0, null).getList()).hasSize(1);
         PageResult<UserVO> big = userService.page(1L, 0, 1000, null);
-        assertThat(big.getList()).hasSize(4);
-        assertThat(userService.page(1L, 2, 2, null).getList()).extracting(UserVO::getId).containsExactly(2L, 1L);
+        assertThat(big.getList()).hasSize(5);
+        assertThat(userService.page(1L, 2, 2, null).getList()).extracting(UserVO::getUsername)
+                .containsExactly("store_mgr_101", "brand_admin");
     }
 
     // ===================== MockMvc 接口 =====================
@@ -268,8 +281,8 @@ class SystemAuthApiTest {
     void rolesAndMenus() throws Exception {
         mockMvc.perform(hdr(get("/api/system/roles"), 1))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(3)))
-                .andExpect(jsonPath("$.data[*].id", contains(1, 2, 3)));
+                .andExpect(jsonPath("$.data", hasSize(4)))
+                .andExpect(jsonPath("$.data[*].code", contains("CHAIN_ADMIN", "BRAND_ADMIN", "STORE_MANAGER", "STORE_CLERK")));
         mockMvc.perform(hdr(get("/api/system/roles"), 2))
                 .andExpect(jsonPath("$.data", hasSize(1)))
                 .andExpect(jsonPath("$.data[0].id").value(11));
@@ -300,8 +313,8 @@ class SystemAuthApiTest {
                 .andExpect(jsonPath("$.data.list[*].username", contains("brand_admin", "chain_admin")));
 
         mockMvc.perform(hdr(get("/api/system/users"), 1).param("pageNum", "1").param("pageSize", "10"))
-                .andExpect(jsonPath("$.data.total").value(4))
-                .andExpect(jsonPath("$.data.list", hasSize(4)));
+                .andExpect(jsonPath("$.data.total").value(5))
+                .andExpect(jsonPath("$.data.list", hasSize(5)));
 
         mockMvc.perform(hdr(get("/api/system/users"), 2))
                 .andExpect(jsonPath("$.data.total").value(1))

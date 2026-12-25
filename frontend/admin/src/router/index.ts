@@ -76,7 +76,7 @@ const routes: RouteRecordRaw[] = [
         path: 'product/products',
         name: 'products',
         component: () => import('@/views/product/ProductsView.vue'),
-        // 连锁商品属于连锁/品牌侧配置：仅具备配置权限（product:product:write）的角色可见可进，门店只使用下发的门店商品
+        // 连锁商品属于连锁总部配置：仅具备配置权限（product:product:write，仅连锁管理员/单店老板）的角色可见可进，门店只使用下发的门店商品
         meta: { title: '连锁商品', permission: 'product:product:write' }
       },
       {

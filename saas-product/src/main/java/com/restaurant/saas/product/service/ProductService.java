@@ -67,11 +67,23 @@ public class ProductService {
         if (StringUtils.hasText(keyword)) qw.like(ProdProduct::getName, keyword);
         if (categoryId != null) qw.eq(ProdProduct::getCategoryId, categoryId);
         if (status != null) qw.eq(ProdProduct::getStatus, status);
-        if ("STORE".equals(src) && !"ALL".equals(ctx.getDataScope()) && !"BRAND".equals(ctx.getDataScope())) {
-            if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) {
+        if ("STORE".equals(src)) {
+            // 门店自建商品按操作者范围收敛：ALL 全租户；BRAND 仅本品牌门店；STORE/CUSTOM 仅授权门店
+            String scope = ctx.getDataScope() == null ? "" : ctx.getDataScope();
+            if ("ALL".equals(scope)) {
+                // 不限
+            } else if ("BRAND".equals(scope)) {
+                List<Long> brandStoreIds = orgLookup.listStoreIdsByBrand(ctx, ctx.getBrandId());
+                if (brandStoreIds.isEmpty()) return PageResult.of(0, new ArrayList<>());
+                qw.in(ProdProduct::getStoreId, brandStoreIds);
+            } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
+                if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) {
+                    return PageResult.of(0, new ArrayList<>());
+                }
+                qw.in(ProdProduct::getStoreId, ctx.getStoreIds());
+            } else {
                 return PageResult.of(0, new ArrayList<>());
             }
-            qw.in(ProdProduct::getStoreId, ctx.getStoreIds());
         }
         Page<ProdProduct> page = productMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());
@@ -79,15 +91,8 @@ public class ProductService {
 
     public ProductDtos.ProductDetailVO detail(UserContext ctx, Long id) {
         ProdProduct product = requireProduct(ctx.getTenantId(), id);
-        // source=STORE 门店自建商品按操作人可访问门店收敛：ALL/BRAND 可读；STORE/CUSTOM 仅授权门店，越权 40301；CHAIN 不变
-        if ("STORE".equals(product.getSource())) {
-            String scope = ctx.getDataScope();
-            if (!"ALL".equals(scope) && !"BRAND".equals(scope)) {
-                if (ctx.getStoreIds() == null || !ctx.getStoreIds().contains(product.getStoreId())) {
-                    throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
-                }
-            }
-        }
+        // source=STORE 门店自建商品按门店数据范围收敛：ALL 不限；BRAND 仅本品牌门店；STORE/CUSTOM 仅授权门店，越权 40301；CHAIN 商品不受限
+        checkStoreProductRead(ctx, product);
         ProductDtos.ProductDetailVO vo = new ProductDtos.ProductDetailVO();
         vo.setProduct(product);
         vo.setSkus(listSkusInternal(ctx.getTenantId(), id, false));
@@ -221,8 +226,15 @@ public class ProductService {
     // ===================== SKU =====================
 
     public List<ProdSku> listSkus(UserContext ctx, Long productId) {
-        requireProduct(ctx.getTenantId(), productId);
+        ProdProduct product = requireProduct(ctx.getTenantId(), productId);
+        checkStoreProductRead(ctx, product);
         return listSkusInternal(ctx.getTenantId(), productId, false);
+    }
+
+    /** 门店自建商品（source=STORE）读取范围：ALL 不限；BRAND 仅本品牌门店；STORE/CUSTOM 仅授权门店。 */
+    private void checkStoreProductRead(UserContext ctx, ProdProduct product) {
+        if (!"STORE".equals(product.getSource()) || "ALL".equals(ctx.getDataScope())) return;
+        orgLookup.checkStoreAccess(ctx, product.getStoreId());
     }
 
     @Transactional
