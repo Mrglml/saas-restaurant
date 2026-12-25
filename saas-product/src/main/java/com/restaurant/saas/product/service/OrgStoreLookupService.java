@@ -61,6 +61,24 @@ public class OrgStoreLookupService {
         throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
     }
 
+    /** 品牌下门店 ID 列表（BRAND 视角过滤门店自建商品用）；组织服务异常抛 50301，避免静默漏/放宽。 */
+    public List<Long> listStoreIdsByBrand(UserContext ctx, Long brandId) {
+        if (brandId == null || brandId <= 0) return new ArrayList<>();
+        try {
+            List<OrgStoreDTO> list = orgFeignClient.listStores(null, brandId);
+            List<Long> ids = new ArrayList<>();
+            if (list != null) {
+                for (OrgStoreDTO s : list) {
+                    if (ctx.getTenantId().equals(s.getTenantId()) && brandId.equals(s.getBrandId())) ids.add(s.getId());
+                }
+            }
+            return ids;
+        } catch (Exception e) {
+            log.error("查询品牌门店失败 brandId={}", brandId, e);
+            throw new BizException(ErrorCode.SERVICE_BUSY, "组织服务不可用");
+        }
+    }
+
     public List<OrgStoreDTO> listStoresByIds(Long tenantId, Collection<Long> ids) {
         try {
             List<OrgStoreDTO> list = orgFeignClient.listStores(new ArrayList<>(ids), null);

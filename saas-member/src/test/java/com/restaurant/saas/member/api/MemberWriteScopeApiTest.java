@@ -120,6 +120,66 @@ class MemberWriteScopeApiTest {
     }
 
     @Test
+    @DisplayName("会员品牌归属：品牌渠道未传门店入会归品牌级(register_store_id=0)；门店入会归门店所属品牌")
+    void brandAttributionOnJoin() throws Exception {
+        mockMvc.perform(as(post("/api/member/members/join").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13900000021\",\"name\":\"品牌级入会\"}"), "BRAND", 1L, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.registerStoreId").value(0));
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE phone = '13900000021'", Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT register_store_id FROM mem_member WHERE phone = '13900000021'", Long.class))
+                .isZero();
+
+        // 门店店长未传门店：默认本店 101，品牌归属 1
+        mockMvc.perform(as(post("/api/member/members").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13900000022\",\"name\":\"门店默认归属\"}"), "STORE", null, "101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE phone = '13900000022'", Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT register_store_id FROM mem_member WHERE phone = '13900000022'", Long.class))
+                .isEqualTo(101L);
+    }
+
+    @Test
+    @DisplayName("重复入会不覆盖已有品牌：历史空缺品牌可补全，已归品牌 A 的会员从品牌 B 入会 40301 且归属不变")
+    void existingMemberBrandNotOverwritten() throws Exception {
+        jdbc.update("INSERT INTO mem_member (tenant_id, brand_id, phone, phone_mask, name, register_store_id, invite_code, status) "
+                + "VALUES (1, 0, '13900000031', '139****0031', '历史空品牌', 101, 'LEGACY31', 1)");
+        mockMvc.perform(as(post("/api/member/members/join").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13900000031\",\"name\":\"补全品牌\"}"), "BRAND", 1L, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE phone = '13900000031'", Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT register_store_id FROM mem_member WHERE phone = '13900000031'", Long.class))
+                .isEqualTo(101L);
+
+        // 空缺品牌会员若已登记在品牌 1 门店（101），品牌 2 不得补全/认领，40301 且保持空缺
+        jdbc.update("INSERT INTO mem_member (tenant_id, brand_id, phone, phone_mask, name, register_store_id, invite_code, status) "
+                + "VALUES (1, 0, '13900000033', '139****0033', '历史空品牌二', 101, 'LEGACY33', 1)");
+        mockMvc.perform(as(post("/api/member/members/join").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13900000033\",\"name\":\"跨品牌认领\"}"), "BRAND", 2L, null))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE phone = '13900000033'", Long.class))
+                .isZero();
+
+        // 已归属品牌 1 的会员从品牌 2 入会：幂等入会也必须 40301，品牌与门店归属保持不变
+        jdbc.update("INSERT INTO mem_member (tenant_id, brand_id, phone, phone_mask, name, register_store_id, invite_code, status) "
+                + "VALUES (1, 1, '13900000032', '139****0032', '品牌一会员', 101, 'BRANDA32', 1)");
+        mockMvc.perform(as(post("/api/member/members/join").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"13900000032\",\"name\":\"跨品牌入会\"}"), "BRAND", 2L, null))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE phone = '13900000032'", Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT register_store_id FROM mem_member WHERE phone = '13900000032'", Long.class))
+                .isEqualTo(101L);
+    }
+
+    @Test
     @DisplayName("跨店签到 40301 且积分不变")
     void crossStoreSignInForbidden() throws Exception {
         Integer before = jdbc.queryForObject("SELECT points FROM mem_member WHERE id = 1002", Integer.class);

@@ -88,18 +88,21 @@ function scopeLabel(s?: string) {
 }
 
 onMounted(async () => {
-  const [m, o, a, c, s] = await Promise.allSettled([
-    pageMembers({ pageNum: 1, pageSize: 1 }),
-    pageOrders({ pageNum: 1, pageSize: 1 }),
-    pageActivities({ pageNum: 1, pageSize: 1 }),
-    pageCouponInstances({ pageNum: 1, pageSize: 1 }),
-    listStores()
+  // 只调用当前角色有权限的接口：无权限的卡片保持 0，避免角色（如门店店员）登录即弹一串 40301
+  const fetchCount = (perm: string, call: () => Promise<{ total?: number }>) =>
+    auth.can(perm) ? call().then((r) => r.total ?? 0).catch(() => 0) : Promise.resolve(0)
+  const [m, o, a, c, s] = await Promise.all([
+    fetchCount('member:member:list', () => pageMembers({ pageNum: 1, pageSize: 1 })),
+    fetchCount('trade:order:list', () => pageOrders({ pageNum: 1, pageSize: 1 })),
+    fetchCount('marketing:activity:list', () => pageActivities({ pageNum: 1, pageSize: 1 })),
+    fetchCount('marketing:coupon:list', () => pageCouponInstances({ pageNum: 1, pageSize: 1 })),
+    auth.can('org:store:list') ? listStores().then((r) => r.length).catch(() => 0) : Promise.resolve(0)
   ])
-  if (m.status === 'fulfilled') cards[0].value = String(m.value.total)
-  if (o.status === 'fulfilled') cards[1].value = String(o.value.total)
-  if (a.status === 'fulfilled') cards[2].value = String(a.value.total)
-  if (c.status === 'fulfilled') cards[3].value = String(c.value.total)
-  if (s.status === 'fulfilled') cards[4].value = String(s.value.length)
+  cards[0].value = String(m)
+  cards[1].value = String(o)
+  cards[2].value = String(a)
+  cards[3].value = String(c)
+  cards[4].value = String(s)
 })
 </script>
 

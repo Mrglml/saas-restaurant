@@ -312,10 +312,21 @@ class StoreProductServiceTest {
         assertThat(list.get(0).getProductId()).isEqualTo(newPid);
         assertThat(productService.detail(all(), newPid).getSkus()).extracting(s -> s.getName()).containsExactly("中杯", "大杯");
 
+        int productCount = jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class);
+        // 门店店长（即使本店）与品牌管理员均不是配置主体，不能自建门店商品
+        BizException eStoreOwn = catchThrowableOfType(
+                () -> storeProductService.createSelf(ctx("STORE", 0L, Collections.singletonList(101L)), 101L, selfReq), BizException.class);
+        assertThat(eStoreOwn.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(eStoreOwn.getMessage()).contains("仅配置主体");
+        BizException eBrandSelf = catchThrowableOfType(
+                () -> storeProductService.createSelf(ctx("BRAND", 1L, null), 101L, selfReq), BizException.class);
+        assertThat(eBrandSelf.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class)).isEqualTo(productCount);
+
         BizException eSelfScope = catchThrowableOfType(
                 () -> storeProductService.createSelf(ctx("STORE", 0L, Collections.singletonList(102L)), 101L, selfReq), BizException.class);
         assertThat(eSelfScope.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        int productCount = jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class)).isEqualTo(productCount);
         ProductDtos.ProductReq badReq = new ProductDtos.ProductReq();
         badReq.setName(" ");
         badReq.setSuggestPrice(new BigDecimal("9.9"));
