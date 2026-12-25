@@ -56,7 +56,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column v-if="auth.can('product:store:write')" label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openPrice(row)">改价</el-button>
             <el-button link :type="row.storeStatus === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
@@ -116,8 +116,10 @@ import {
   updateStoreProductStatus
 } from '@/api/product'
 import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
 import type { StoreProductVO, StoreVO } from '@/types'
 
+const auth = useAuthStore()
 const stores = ref<StoreVO[]>([])
 const storeId = ref<number | undefined>(undefined)
 const keyword = ref('')

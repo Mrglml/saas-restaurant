@@ -49,6 +49,7 @@ public class CategoryService {
     }
 
     public ProdCategory create(UserContext ctx, ProdCategory req) {
+        ChainConfigGuard.requireChainManage(ctx, "商品分类");
         if (req == null || !StringUtils.hasText(req.getName())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "分类名称不能为空");
         }
@@ -69,6 +70,7 @@ public class CategoryService {
     }
 
     public ProdCategory update(UserContext ctx, Long id, ProdCategory req) {
+        ChainConfigGuard.requireChainManage(ctx, "商品分类");
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         Long tenantId = ctx.getTenantId();
         ProdCategory row = requireCategory(tenantId, id);
@@ -89,6 +91,7 @@ public class CategoryService {
     }
 
     public void delete(UserContext ctx, Long id) {
+        ChainConfigGuard.requireChainManage(ctx, "商品分类");
         Long tenantId = ctx.getTenantId();
         requireCategory(tenantId, id);
         Integer children = categoryMapper.selectCount(new LambdaQueryWrapper<ProdCategory>()

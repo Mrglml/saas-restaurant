@@ -423,9 +423,7 @@ public class ProductService {
     }
 
     private void requireChainManage(UserContext ctx) {
-        if (!"ALL".equals(ctx.getDataScope()) && !"BRAND".equals(ctx.getDataScope())) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅连锁/品牌管理员可管理连锁商品");
-        }
+        ChainConfigGuard.requireChainManage(ctx, "连锁商品");
     }
 
     private void checkCategory(Long tenantId, Long categoryId) {
