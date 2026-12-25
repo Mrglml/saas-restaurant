@@ -7,6 +7,7 @@
         </el-select>
         <el-select v-model="query.orderType" placeholder="订单类型" clearable style="width: 140px" @change="search">
           <el-option label="NORMAL 普通" value="NORMAL" />
+          <el-option label="DINE_IN 扫码堂食" value="DINE_IN" />
           <el-option label="SECKILL 秒杀" value="SECKILL" />
           <el-option label="GROUP_BUY 拼团" value="GROUP_BUY" />
         </el-select>
@@ -26,7 +27,20 @@
         </el-table-column>
         <el-table-column label="类型" width="90">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">{{ row.orderType }}</el-tag>
+            <el-tag size="small" effect="plain" :type="row.orderType === 'DINE_IN' ? 'warning' : undefined">
+              {{ row.orderType }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="桌台" width="150">
+          <template #default="{ row }">
+            <template v-if="row.orderType === 'DINE_IN'">
+              <el-tag size="small" type="warning" effect="dark">{{ row.tableNo || '-' }} 桌</el-tag>
+              <div class="muted ellipsis" :title="remarkText(row)">
+                {{ row.guestCount || 1 }} 人{{ row.remark ? ` · ${row.remark}` : '' }}
+              </div>
+            </template>
+            <span v-else class="muted">-</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
@@ -52,11 +66,12 @@
           </template>
         </el-table-column>
         <el-table-column prop="createdAt" label="下单时间" width="160" />
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.orderNo)">详情</el-button>
             <el-button v-if="row.status === 'CREATED'" link type="success" @click="mockPay(row)">模拟支付</el-button>
             <el-button v-if="row.status === 'CREATED'" link type="warning" @click="cancel(row)">取消</el-button>
+            <el-button v-if="row.status === 'PAID'" link type="success" @click="complete(row)">完成订单</el-button>
             <el-button v-if="row.status === 'PAID' || row.status === 'COMPLETED'" link type="danger" @click="refund(row)">
               退款
             </el-button>
@@ -91,6 +106,7 @@
             <div class="detail-actions">
               <el-button v-if="detail.status === 'CREATED'" size="small" type="success" @click="mockPayDetail">模拟支付</el-button>
               <el-button v-if="detail.status === 'CREATED'" size="small" type="warning" @click="cancelDetail">取消订单</el-button>
+              <el-button v-if="detail.status === 'PAID'" size="small" type="success" @click="completeDetail">完成订单</el-button>
               <el-button
                 v-if="detail.status === 'PAID' || detail.status === 'COMPLETED'"
                 size="small"
@@ -104,6 +120,13 @@
             <el-descriptions-item label="门店">{{ detail.storeId ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="品牌">{{ detail.brandId ?? '-' }}</el-descriptions-item>
             <el-descriptions-item label="会员">{{ detail.memberId ?? '-' }}</el-descriptions-item>
+            <template v-if="detail.orderType === 'DINE_IN'">
+              <el-descriptions-item label="堂食桌台">
+                <span class="dining-table">{{ detail.tableNo || '-' }} 桌</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="就餐人数">{{ detail.guestCount || 1 }} 人</el-descriptions-item>
+              <el-descriptions-item label="顾客备注" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+            </template>
             <el-descriptions-item label="原价合计">¥{{ detail.totalAmount }}</el-descriptions-item>
             <el-descriptions-item label="促销减免">¥{{ detail.promoAmount ?? '0.00' }}</el-descriptions-item>
             <el-descriptions-item label="券减免">¥{{ detail.couponAmount ?? '0.00' }}</el-descriptions-item>
@@ -219,7 +242,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { cancelOrder, getOrder, pageOrders, refundOrder } from '@/api/trade'
+import { cancelOrder, completeOrder, getOrder, pageOrders, refundOrder } from '@/api/trade'
 import { mockNotify } from '@/api/pay'
 import { errMsg } from '@/api/request'
 import type { OrderSummaryVO, OrderVO } from '@/types'
@@ -328,6 +351,29 @@ async function doMockPay(orderNo: string, amount: string) {
   }
 }
 
+function remarkText(row: OrderSummaryVO) {
+  return row.remark ? `备注：${row.remark}` : ''
+}
+
+async function doComplete(orderNo: string) {
+  try {
+    await ElMessageBox.confirm(
+      `确认将订单 ${orderNo} 标记为已完成（堂食出餐/结单）？`,
+      '完成订单',
+      { type: 'info', confirmButtonText: '确认完成' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await completeOrder(orderNo)
+    ElMessage.success('订单已完成')
+    refreshAfterChange()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  }
+}
+
 async function doCancel(orderNo: string) {
   let reason = '门店后台取消'
   try {
@@ -406,6 +452,12 @@ function mockPayDetail() {
 function cancel(row: OrderSummaryVO) {
   doCancel(row.orderNo)
 }
+function complete(row: OrderSummaryVO) {
+  doComplete(row.orderNo)
+}
+function completeDetail() {
+  if (detail.value) doComplete(detail.value.orderNo)
+}
 function cancelDetail() {
   if (detail.value) doCancel(detail.value.orderNo)
 }
@@ -435,6 +487,17 @@ onMounted(load)
 .sec-title {
   margin: 18px 0 10px;
   font-size: 14px;
+}
+.ellipsis {
+  max-width: 132px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dining-table {
+  color: #c2410c;
+  font-weight: 700;
 }
 @media (max-width: 760px) {
   .detail-head {

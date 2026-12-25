@@ -115,6 +115,11 @@ public class TradeDtos {
     public static class OrderCreateVO {
         private String orderNo;
         private String status;
+        private String orderType;
+        private Long tableId;
+        private String tableNo;
+        private Integer guestCount;
+        private String remark;
         private BigDecimal totalAmount;
         private BigDecimal promoAmount;
         private BigDecimal couponAmount;
@@ -178,6 +183,10 @@ public class TradeDtos {
         private String orderType;
         private Long activityId;
         private Long groupId;
+        private Long tableId;
+        private String tableNo;
+        private Integer guestCount;
+        private String remark;
         private String status;
         private BigDecimal totalAmount;
         private BigDecimal promoAmount;
@@ -206,6 +215,10 @@ public class TradeDtos {
         private String orderType;
         private Long activityId;
         private Long groupId;
+        private Long tableId;
+        private String tableNo;
+        private Integer guestCount;
+        private String remark;
         private String status;
         private Long storeId;
         private Long memberId;
@@ -401,5 +414,27 @@ public class TradeDtos {
         private Long storeId;
         private Long orderCount;
         private BigDecimal paidAmount;
+    }
+
+    // ===================== 桌台（扫码点餐） =====================
+
+    @Data
+    public static class TableCreateReq {
+        private Long storeId;
+        private String tableNo;
+        private String name;
+        private Integer capacity;
+    }
+
+    @Data
+    public static class TableUpdateReq {
+        private String tableNo;
+        private String name;
+        private Integer capacity;
+    }
+
+    @Data
+    public static class TableStatusReq {
+        private Integer status;
     }
 }

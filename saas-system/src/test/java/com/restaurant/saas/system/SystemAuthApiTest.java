@@ -289,15 +289,17 @@ class SystemAuthApiTest {
 
         mockMvc.perform(hdr(get("/api/system/menus"), 1))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(68)))
+                .andExpect(jsonPath("$.data", hasSize(70)))
                 .andExpect(jsonPath("$.data[0].id").value(1))
                 .andExpect(jsonPath("$.data[?(@.id == 10)]", hasSize(1)))
-                .andExpect(jsonPath("$.data[?(@.id == 68 && @.permission == 'insight:ai:use')]", hasSize(1)));
+                .andExpect(jsonPath("$.data[?(@.id == 68 && @.permission == 'insight:ai:use')]", hasSize(1)))
+                .andExpect(jsonPath("$.data[?(@.id == 69 && @.permission == 'trade:table:list')]", hasSize(1)))
+                .andExpect(jsonPath("$.data[?(@.id == 70 && @.permission == 'trade:table:write')]", hasSize(1)));
 
         jdbc.update("INSERT INTO sys_menu (id, parent_id, name, type, path, permission, sort, status) VALUES "
                 + "(100, 0, '停用菜单', 'MENU', '/disabled', 'x:y:z', 99, 0)");
         mockMvc.perform(hdr(get("/api/system/menus"), 1))
-                .andExpect(jsonPath("$.data", hasSize(68)))
+                .andExpect(jsonPath("$.data", hasSize(70)))
                 .andExpect(jsonPath("$.data[?(@.id == 100)]", hasSize(0)));
     }
 

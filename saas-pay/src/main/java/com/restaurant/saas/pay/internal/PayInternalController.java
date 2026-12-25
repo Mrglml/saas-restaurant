@@ -30,6 +30,15 @@ public class PayInternalController {
         return payService.closePayment(payNo, req);
     }
 
+    /** C 端扫码点餐模拟支付成功（仅供 trade 内部调用）。 */
+    @PostMapping("/payments/{payNo}/mock-pay")
+    public PayApiDtos.PaymentVO mockPay(@PathVariable("payNo") String payNo,
+                                        @RequestBody PayApiDtos.MockPayReq req) {
+        if (req == null) throw new com.restaurant.saas.common.exception.BizException(
+                com.restaurant.saas.common.result.ErrorCode.BAD_REQUEST, "请求体不能为空");
+        return payService.mockPay(req.getTenantId(), payNo, req.getAmount());
+    }
+
     @PostMapping("/refunds")
     public PayApiDtos.RefundVO refund(@RequestBody PayApiDtos.RefundReq req) {
         return payService.refund(req);

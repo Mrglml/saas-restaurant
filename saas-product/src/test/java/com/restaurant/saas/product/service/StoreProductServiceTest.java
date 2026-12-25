@@ -2,6 +2,7 @@ package com.restaurant.saas.product.service;
 
 import com.restaurant.saas.api.org.OrgFeignClient;
 import com.restaurant.saas.api.org.OrgStoreDTO;
+import com.restaurant.saas.api.product.ProductApiDtos;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
@@ -445,6 +446,60 @@ class StoreProductServiceTest {
         BizException eSettleBad = catchThrowableOfType(() -> storeProductService.settle(stockOp(1L, 101L, item(501L, -1))), BizException.class);
         assertThat(eSettleBad.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(eSettleBad.getMessage()).isEqualTo("items 中 productId/qty 非法");
+    }
+
+    // ===================== C 端菜单 =====================
+
+    @Test
+    @DisplayName("C 端菜单：仅返回在售且上架商品，按启用分类排序分组；覆盖价/SKU 价、会员折扣、售罄、停用分类归入其他")
+    void menuForCustomerScan() {
+        jdbc.update("INSERT INTO prod_sku (id, tenant_id, product_id, name, price, status, sort) VALUES "
+                + "(2001,1,501,'小份',26.00,1,1),(2002,1,501,'大份',30.00,1,2),(2003,1,503,'默认',10.00,0,1)");
+        // 分类 2 停用；502 在 101 下架；503 库存为 0（仍在售但售罄）
+        jdbc.update("UPDATE prod_category SET status = 0 WHERE id = 2");
+        jdbc.update("UPDATE prod_product_store SET status = 0 WHERE store_id = 101 AND product_id = 502");
+        jdbc.update("UPDATE prod_product_store SET stock = 0 WHERE store_id = 101 AND product_id = 503");
+        productCache.evictTenant(1L);
+
+        ProductApiDtos.MenuVO menu = storeProductService.menu(1L, 101L);
+        assertThat(menu.getStoreId()).isEqualTo(101L);
+        assertThat(menu.getCategories()).extracting(ProductApiDtos.MenuCategory::getId).containsExactly(1L, 0L);
+        assertThat(menu.getCategories().get(0).getName()).isEqualTo("招牌面食");
+        assertThat(menu.getCategories().get(1).getName()).isEqualTo("其他");
+
+        ProductApiDtos.MenuProduct p501 = menu.getCategories().get(0).getProducts().get(0);
+        assertThat(p501.getProductId()).isEqualTo(501L);
+        assertThat(p501.getPrice()).isEqualByComparingTo("28.00");
+        assertThat(p501.getMemberDiscount()).isTrue();
+        assertThat(p501.getStock()).isEqualTo(100);
+        assertThat(p501.getSoldOut()).isFalse();
+        assertThat(p501.getSkus()).extracting(ProductApiDtos.MenuSku::getSkuId).containsExactly(2001L, 2002L);
+        // 门店改价覆盖优先：SKU 价也用门店覆盖价 28.00
+        assertThat(p501.getSkus()).extracting(ProductApiDtos.MenuSku::getPrice)
+                .allMatch(pr -> pr.compareTo(new BigDecimal("28.00")) == 0);
+
+        ProductApiDtos.MenuProduct p503 = menu.getCategories().get(1).getProducts().get(0);
+        assertThat(p503.getProductId()).isEqualTo(503L);
+        assertThat(p503.getSoldOut()).isTrue();
+        assertThat(p503.getStock()).isZero();
+        // 停用 SKU 不下发
+        assertThat(p503.getSkus()).isEmpty();
+
+        // 502 下架不出现在任何分类
+        assertThat(menu.getCategories().stream().flatMap(c -> c.getProducts().stream())
+                .map(ProductApiDtos.MenuProduct::getProductId)).doesNotContain(502L);
+
+        // 门店停用 → 40001
+        OrgStoreDTO off = storeDto(103, 1, 1);
+        off.setStatus(0);
+        doReturn(off).when(orgFeignClient).getStore(103L);
+        BizException eOff = catchThrowableOfType(() -> storeProductService.menu(1L, 103L), BizException.class);
+        assertThat(eOff.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(eOff.getMessage()).contains("门店已停用");
+
+        // 缺少参数 → 40001
+        assertThat(catchThrowableOfType(() -> storeProductService.menu(null, 101L), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
     }
 
     // ===================== 组织服务查询 =====================

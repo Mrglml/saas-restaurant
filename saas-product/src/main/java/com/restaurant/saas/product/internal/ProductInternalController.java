@@ -1,11 +1,14 @@
 package com.restaurant.saas.product.internal;
 
 import com.restaurant.saas.product.dto.InternalDtos;
+import com.restaurant.saas.api.product.ProductApiDtos;
 import com.restaurant.saas.product.service.ProductService;
 import com.restaurant.saas.product.service.StoreProductService;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -41,5 +44,12 @@ public class ProductInternalController {
     @PostMapping("/stock/settle")
     public InternalDtos.StockOpVO settle(@RequestBody InternalDtos.StockOpReq req) {
         return storeProductService.settle(req);
+    }
+
+    /** C 端扫码点餐菜单（仅返回在售商品，含生效价与可售规格）。 */
+    @GetMapping("/menu")
+    public ProductApiDtos.MenuVO menu(@RequestParam("tenantId") Long tenantId,
+                                      @RequestParam("storeId") Long storeId) {
+        return storeProductService.menu(tenantId, storeId);
     }
 }

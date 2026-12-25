@@ -58,6 +58,13 @@ public class MemberInternalController {
         return memberService.brief(tenantId, id);
     }
 
+    /** C 端扫码点餐手机号入会：手机号已存在时幂等返回并补全归属，不覆盖已有品牌/门店。 */
+    @PostMapping("/c/join")
+    public MemberDtos.MemberBriefVO customerJoin(@RequestBody com.restaurant.saas.api.member.MemberApiDtos.CustomerJoinReq req) {
+        if (req == null) throw new BizException(com.restaurant.saas.common.result.ErrorCode.BAD_REQUEST, "请求体不能为空");
+        return memberService.customerJoin(req.getTenantId(), req.getStoreId(), req.getPhone(), req.getName());
+    }
+
     @GetMapping("/members/batch")
     public List<MemberDtos.MemberBriefVO> briefBatch(@RequestParam Long tenantId,
                                                      @RequestParam List<Long> ids) {

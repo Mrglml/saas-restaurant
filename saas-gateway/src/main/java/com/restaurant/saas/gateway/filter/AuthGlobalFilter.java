@@ -51,6 +51,10 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         if (path.startsWith("/internal/")) {
             return reject(exchange, ErrorCode.FORBIDDEN);
         }
+        // C 端扫码点餐：网关不做后台 JWT 鉴权，仅剥离伪造身份头放行；由 saas-trade 按 C 会话令牌（独立密钥）自行校验
+        if (path.startsWith("/api/c/")) {
+            return chain.filter(stripIdentityHeaders(exchange));
+        }
         if (path.startsWith("/actuator") || WHITE_LIST.contains(path)) {
             return chain.filter(stripIdentityHeaders(exchange));
         }

@@ -2,6 +2,7 @@ import { del, get, post, put } from './request'
 import type {
   CalculateResultVO,
   CartVO,
+  DiningTableVO,
   OrderCreateVO,
   OrderSummaryVO,
   OrderVO,
@@ -30,6 +31,31 @@ export function cancelOrder(orderNo: string, reason?: string) {
 
 export function refundOrder(orderNo: string, data: { amount?: number | string; reason?: string }) {
   return post<RefundResultVO>(`/trade/orders/${orderNo}/refund`, data)
+}
+
+/** 完成订单（PAID → COMPLETED，堂食出餐/结单） */
+export function completeOrder(orderNo: string) {
+  return post<OrderVO>(`/trade/orders/${orderNo}/complete`)
+}
+
+// ===== 桌台与扫码点餐二维码 =====
+export function pageTables(params: { storeId?: number; keyword?: string; status?: number }) {
+  return get<DiningTableVO[]>('/trade/tables', params as Record<string, unknown>)
+}
+export function createTable(data: { storeId: number; tableNo: string; name?: string; capacity?: number }) {
+  return post<DiningTableVO>('/trade/tables', data)
+}
+export function updateTable(id: number, data: { tableNo?: string; name?: string; capacity?: number }) {
+  return put<DiningTableVO>(`/trade/tables/${id}`, data)
+}
+export function updateTableStatus(id: number, status: number) {
+  return put<DiningTableVO>(`/trade/tables/${id}/status`, { status })
+}
+export function resetTableQr(id: number) {
+  return post<DiningTableVO>(`/trade/tables/${id}/reset-qr`)
+}
+export function deleteTable(id: number) {
+  return del<boolean>(`/trade/tables/${id}`)
 }
 
 export function calculateOrder(data: {

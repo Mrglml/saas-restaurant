@@ -153,6 +153,13 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '订单管理', permission: 'trade:order:list' }
       },
       {
+        path: 'trade/tables',
+        name: 'trade-tables',
+        component: () => import('@/views/trade/TablesView.vue'),
+        // 桌台与点餐二维码：品牌管理员、门店店长可维护（trade:table:list/write），门店店员不参与桌台配置
+        meta: { title: '桌台点餐码', permission: 'trade:table:list' }
+      },
+      {
         path: 'trade/topup',
         name: 'topup',
         component: () => import('@/views/trade/TopupView.vue'),

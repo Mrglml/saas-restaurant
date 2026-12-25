@@ -81,6 +81,30 @@ class AuthGlobalFilterTest {
     }
 
     @Test
+    @DisplayName("C 端 /api/c/** 无需后台 JWT 直接放行，并剥离伪造的身份头/权限头/内部令牌头")
+    void cEndpointsPassThroughWithoutAdminJwtAndStripIdentityHeaders() {
+        for (String path : new String[]{"/api/c/scan", "/api/c/menu", "/api/c/orders/NO123/pay"}) {
+            MockServerHttpRequest request = MockServerHttpRequest.post(path)
+                    .header(HeaderNames.PERMISSIONS, "*")
+                    .header(HeaderNames.ROLE_CODES, "CHAIN_ADMIN")
+                    .header(HeaderNames.USER_ID, "1")
+                    .header(HeaderNames.TENANT_ID, "1")
+                    .header(HeaderNames.DATA_SCOPE, "ALL")
+                    .header(HeaderNames.STORE_IDS, "101")
+                    .header(HeaderNames.INTERNAL_TOKEN, "forged-internal")
+                    .build();
+            ServerWebExchange[] holder = new ServerWebExchange[1];
+            captured(request, holder);
+            assertThat(holder[0]).isNotNull();
+            org.springframework.http.HttpHeaders h = holder[0].getRequest().getHeaders();
+            for (String name : new String[]{HeaderNames.PERMISSIONS, HeaderNames.ROLE_CODES, HeaderNames.USER_ID,
+                    HeaderNames.TENANT_ID, HeaderNames.DATA_SCOPE, HeaderNames.STORE_IDS, HeaderNames.INTERNAL_TOKEN}) {
+                assertThat(h.containsKey(name)).as("header %s should be stripped", name).isFalse();
+            }
+        }
+    }
+
+    @Test
     @DisplayName("无令牌 401、伪造令牌 401、/internal/** 403 且不进入下游")
     void rejectsInvalidRequests() {
         ServerWebExchange[] holder = new ServerWebExchange[1];
