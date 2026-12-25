@@ -76,13 +76,15 @@ const routes: RouteRecordRaw[] = [
         path: 'product/products',
         name: 'products',
         component: () => import('@/views/product/ProductsView.vue'),
-        meta: { title: '连锁商品', permission: 'product:product:list' }
+        // 连锁商品属于连锁/品牌侧配置：仅具备配置权限（product:product:write）的角色可见可进，门店只使用下发的门店商品
+        meta: { title: '连锁商品', permission: 'product:product:write' }
       },
       {
         path: 'product/categories',
         name: 'categories',
         component: () => import('@/views/product/CategoriesView.vue'),
-        meta: { title: '商品分类', permission: 'product:category:list' }
+        // 商品分类同属连锁配置：仅 product:category:write 可见可进
+        meta: { title: '商品分类', permission: 'product:category:write' }
       },
       {
         path: 'product/store-products',
