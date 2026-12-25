@@ -44,7 +44,7 @@ spec:
                 name: saas-secret
           env:
             - name: JAVA_OPTS
-              value: "-Xms512m -Xmx1024m -Duser.timezone=Asia/Shanghai"
+              value: "-Xms512m -Xmx1024m -XX:MaxMetaspaceSize=256m -Duser.timezone=Asia/Shanghai"
           resources:
             requests:
               cpu: "512m"

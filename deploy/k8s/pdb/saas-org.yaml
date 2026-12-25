@@ -4,7 +4,7 @@ metadata:
   name: saas-org
   namespace: saas
 spec:
-  minAvailable: 1
+  minAvailable: 2
   selector:
     matchLabels:
       app: saas-org

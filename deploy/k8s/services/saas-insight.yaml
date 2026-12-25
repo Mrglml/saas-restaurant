@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: saas-insight
+  namespace: saas
+  labels:
+    app: saas-insight
+spec:
+  type: ClusterIP
+  selector:
+    app: saas-insight
+  ports:
+    - name: http
+      port: 8110
+      targetPort: http

@@ -74,7 +74,20 @@ class CartServiceTest {
                 p.setProductId(it.getProductId());
                 p.setSkuId(it.getSkuId() == null ? 0L : it.getSkuId());
                 p.setQty(it.getQty());
-                if (it.getProductId() == 1001L) {
+                if (it.getProductId() == 999999L) {
+                    p.setReason("商品不存在");
+                } else if (it.getProductId() == 1004L) {
+                    p.setProductName("未铺货商品");
+                    p.setReason("门店未铺货");
+                } else if (it.getProductId() == 1005L) {
+                    p.setProductName("已下架商品");
+                    p.setEffectivePrice(new BigDecimal("12.00"));
+                    p.setSaleable(false);
+                    p.setReason("门店已下架");
+                } else if (it.getProductId() == 1001L && it.getSkuId() != null && it.getSkuId() == 9999L) {
+                    p.setProductName("招牌牛肉面");
+                    p.setReason("规格不存在或已停售");
+                } else if (it.getProductId() == 1001L) {
                     p.setProductName("招牌牛肉面");
                     p.setSpec("大份");
                     p.setUnit("份");
@@ -214,5 +227,43 @@ class CartServiceTest {
         BizException notFound = catchThrowableOfType(
                 () -> cartService.remove(ctx(TENANT), 999999L), BizException.class);
         assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
+    @Test
+    @DisplayName("加购校验商品存在性/SKU 归属/门店适用性：不存在 40401、SKU 不匹配 40001、未铺货 40301，均不入车")
+    void addValidatesProductSkuAndStoreApplicability() {
+        BizException missing = catchThrowableOfType(
+                () -> cartService.add(ctx(TENANT), addReq(STORE, 999999L, 1)), BizException.class);
+        assertThat(missing.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        assertThat(missing.getMessage()).contains("商品不存在");
+
+        TradeDtos.CartAddReq badSku = addReq(STORE, 1001L, 1);
+        badSku.setSkuId(9999L);
+        BizException sku = catchThrowableOfType(() -> cartService.add(ctx(TENANT), badSku), BizException.class);
+        assertThat(sku.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(sku.getMessage()).contains("SKU");
+
+        BizException notStocked = catchThrowableOfType(
+                () -> cartService.add(ctx(TENANT), addReq(STORE, 1004L, 1)), BizException.class);
+        assertThat(notStocked.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(notStocked.getMessage()).contains("未铺货");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM trade_cart_item", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("已铺货但已下架商品允许加购，列表按 saleable=false 展示；算价接口异常按 50301 抛出且不入车")
+    void addAllowsStockedUnsaleableAndPropagatesPriceFailure() {
+        TradeDtos.CartVO vo = cartService.add(ctx(TENANT), addReq(STORE, 1005L, 2));
+        assertThat(vo.getItems()).hasSize(1);
+        assertThat(vo.getItems().get(0).getSaleable()).isFalse();
+        assertThat(vo.getItems().get(0).getQty()).isEqualTo(2);
+        assertThat(vo.isAllSaleable()).isFalse();
+
+        doThrow(new RuntimeException("product down")).when(productFeignClient).priceBatch(any());
+        BizException ex = catchThrowableOfType(
+                () -> cartService.add(ctx(TENANT), addReq(STORE, 1001L, 1)), BizException.class);
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM trade_cart_item WHERE product_id = 1001", Integer.class)).isZero();
     }
 }

@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -93,6 +94,16 @@ class PayServiceTest {
         settleResp.setBalance(new BigDecimal("300.00"));
         settleResp.setCouponInstanceIds(Arrays.asList(11L, 12L));
         when(marketingFeignClient.settleTopup(any())).thenReturn(settleResp);
+
+        MarketingApiDtos.TopupRevokeResp revokeResp = new MarketingApiDtos.TopupRevokeResp();
+        revokeResp.setMemberId(7L);
+        revokeResp.setPrincipalReversed(new BigDecimal("100.00"));
+        revokeResp.setGiftAmountReversed(new BigDecimal("20.00"));
+        revokeResp.setGiftPointsReversed(200);
+        revokeResp.setRevokedCoupons(1);
+        revokeResp.setBalance(new BigDecimal("0.00"));
+        revokeResp.setAlreadyReversed(false);
+        when(marketingFeignClient.revokeTopup(any())).thenReturn(revokeResp);
 
         // 默认会员 7 存在且启用；范围查询返回 [7]
         MemberApiDtos.MemberBrief m7 = new MemberApiDtos.MemberBrief();
@@ -643,6 +654,89 @@ class PayServiceTest {
         assertThat(ok.getStatus()).isEqualTo("SUCCESS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = 'PT-REF-TOPUP' AND status = 'SUCCESS'",
                 Integer.class)).isEqualTo(1);
+    }
+
+    // ===================== 充值退款冲正 =====================
+
+    private PayApiDtos.RefundReq refundReq(String payNo, String amount) {
+        PayApiDtos.RefundReq r = new PayApiDtos.RefundReq();
+        r.setTenantId(TENANT);
+        r.setPayNo(payNo);
+        r.setAmount(amount == null ? null : new BigDecimal(amount));
+        r.setReason("充值退款");
+        return r;
+    }
+
+    @Test
+    @DisplayName("充值退款：先调 marketing.topup/revoke 冲正再置退款单 SUCCESS，请求字段完整且全额标记正确")
+    void topupRefundRevokesBeforeSuccess() {
+        String payNo = newPayment("TOPUP", "TOPUP-REV-1", "30.00");
+        payService.mockNotify(notifyReq(payNo, "30.00", true));
+
+        PayApiDtos.RefundVO full = payService.refund(refundReq(payNo, "30.00"));
+        assertThat(full.getStatus()).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT status FROM pay_refund WHERE refund_no = ?", String.class, full.getRefundNo()))
+                .isEqualTo("SUCCESS");
+
+        ArgumentCaptor<MarketingApiDtos.TopupRevokeReq> cap = ArgumentCaptor.forClass(MarketingApiDtos.TopupRevokeReq.class);
+        verify(marketingFeignClient, times(1)).revokeTopup(cap.capture());
+        MarketingApiDtos.TopupRevokeReq vr = cap.getValue();
+        assertThat(vr.getTenantId()).isEqualTo(TENANT);
+        assertThat(vr.getMemberId()).isEqualTo(7L);
+        assertThat(vr.getPayNo()).isEqualTo(payNo);
+        assertThat(vr.getRefundNo()).isEqualTo(full.getRefundNo());
+        assertThat(vr.getRefundAmount()).isEqualByComparingTo("30.00");
+        assertThat(vr.getPayAmount()).isEqualByComparingTo("30.00");
+        assertThat(vr.getFullRefund()).isTrue();
+
+        // 订单退款不触发充值冲正
+        String orderPay = newPayment("ORDER", "O-REV-ORDER", "20.00");
+        payService.mockNotify(notifyReq(orderPay, "20.00", true));
+        payService.refund(refundReq(orderPay, "5.00"));
+        verify(marketingFeignClient, times(1)).revokeTopup(any());
+    }
+
+    @Test
+    @DisplayName("充值退款部分退：fullRefund=false；冲正失败退款单保持 INIT、不计入已退金额，重试成功")
+    void topupRefundFailureKeepsInitAndRetrySucceeds() {
+        String payNo = newPayment("TOPUP", "TOPUP-REV-2", "50.00");
+        payService.mockNotify(notifyReq(payNo, "50.00", true));
+
+        when(marketingFeignClient.revokeTopup(any())).thenThrow(new BizException(ErrorCode.BAD_REQUEST, "余额不足以冲回充值本金与赠金"));
+        BizException ex = catchThrowableOfType(() -> payService.refund(refundReq(payNo, "20.00")), BizException.class);
+        assertThat(ex.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(ex.getMessage()).contains("余额不足");
+        assertThat(jdbc.queryForObject("SELECT status FROM pay_refund WHERE pay_no = ?", String.class, payNo)).isEqualTo("INIT");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'", Integer.class, payNo))
+                .isZero();
+
+        // 冲正失败不计入已退金额：可退仍为 50.00；恢复后重试同一金额成功
+        MarketingApiDtos.TopupRevokeResp ok = new MarketingApiDtos.TopupRevokeResp();
+        ok.setMemberId(7L);
+        ok.setPrincipalReversed(new BigDecimal("20.00"));
+        ok.setBalance(new BigDecimal("30.00"));
+        doReturn(ok).when(marketingFeignClient).revokeTopup(any());
+        PayApiDtos.RefundVO retry = payService.refund(refundReq(payNo, "20.00"));
+        assertThat(retry.getStatus()).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'", Integer.class, payNo))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'INIT'", Integer.class, payNo))
+                .isEqualTo(1);
+
+        // 再退 20：已成功退 20，剩余 30，累计退 40 仍未全额，成功且不回收赠券
+        PayApiDtos.RefundVO third = payService.refund(refundReq(payNo, "20.00"));
+        assertThat(third.getStatus()).isEqualTo("SUCCESS");
+        ArgumentCaptor<MarketingApiDtos.TopupRevokeReq> cap = ArgumentCaptor.forClass(MarketingApiDtos.TopupRevokeReq.class);
+        verify(marketingFeignClient, times(3)).revokeTopup(cap.capture());
+        assertThat(cap.getValue().getFullRefund()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'", Integer.class, payNo))
+                .isEqualTo(2);
+
+        // 再退 20 超可退（剩余 10）→ 40001 且不调冲正
+        BizException over = catchThrowableOfType(() -> payService.refund(refundReq(payNo, "20.00")), BizException.class);
+        assertThat(over.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(over.getMessage()).contains("10.00");
+        verify(marketingFeignClient, times(3)).revokeTopup(any());
     }
 
     // ===================== 充值创建校验与回调状态机 =====================

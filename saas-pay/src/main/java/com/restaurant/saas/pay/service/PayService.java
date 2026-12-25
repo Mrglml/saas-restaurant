@@ -390,7 +390,7 @@ public class PayService {
         return refund(req);
     }
 
-    /** 内部接口（供 trade 订单退款编排通过 Feign 调用）：模拟退款，校验已支付且累计退款不超支付金额，退款单直接置 SUCCESS。 */
+    /** 内部接口（供 trade 订单退款编排通过 Feign 调用）：模拟退款，校验已支付且累计退款不超支付金额；TOPUP 先完成会员侧冲正再置退款单 SUCCESS。 */
     public PayApiDtos.RefundVO refund(PayApiDtos.RefundReq req) {
         if (req == null || req.getTenantId() == null || !StringUtils.hasText(req.getPayNo())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/payNo 必填");
@@ -419,6 +419,25 @@ public class PayService {
         r.setReason(truncate(req.getReason() == null ? "" : req.getReason().trim(), 128));
         r.setCreatedAt(now);
         refundMapper.insert(r);
+        // 充值退款：先冲回会员余额/赠金/赠积分/未使用赠券，成功后置退款单 SUCCESS；冲正失败退款单保持 INIT 且不计入已退金额
+        if ("TOPUP".equalsIgnoreCase(p.getBizType())) {
+            MarketingApiDtos.TopupRevokeReq vr = new MarketingApiDtos.TopupRevokeReq();
+            vr.setTenantId(p.getTenantId());
+            vr.setMemberId(p.getMemberId());
+            vr.setPayNo(p.getPayNo());
+            vr.setRefundNo(r.getRefundNo());
+            vr.setRefundAmount(amount);
+            vr.setPayAmount(payAmount);
+            vr.setFullRefund(refunded.add(amount).compareTo(payAmount) >= 0);
+            try {
+                MarketingApiDtos.TopupRevokeResp resp = marketingFeignClient.revokeTopup(vr);
+                if (resp == null) throw new BizException(ErrorCode.SERVICE_BUSY, "充值冲正未返回结果");
+            } catch (BizException e) {
+                throw e;
+            } catch (Exception e) {
+                throw FeignErrorUtil.toBiz(e);
+            }
+        }
         // 模拟渠道：退款受理即成功
         LocalDateTime refundedTime = LocalDateTime.now();
         refundMapper.update(null, new LambdaUpdateWrapper<PayRefund>()

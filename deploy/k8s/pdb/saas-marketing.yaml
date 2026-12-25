@@ -4,7 +4,7 @@ metadata:
   name: saas-marketing
   namespace: saas
 spec:
-  minAvailable: 1
+  minAvailable: 3
   selector:
     matchLabels:
       app: saas-marketing

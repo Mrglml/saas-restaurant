@@ -79,6 +79,15 @@ public class ProductService {
 
     public ProductDtos.ProductDetailVO detail(UserContext ctx, Long id) {
         ProdProduct product = requireProduct(ctx.getTenantId(), id);
+        // source=STORE 门店自建商品按操作人可访问门店收敛：ALL/BRAND 可读；STORE/CUSTOM 仅授权门店，越权 40301；CHAIN 不变
+        if ("STORE".equals(product.getSource())) {
+            String scope = ctx.getDataScope();
+            if (!"ALL".equals(scope) && !"BRAND".equals(scope)) {
+                if (ctx.getStoreIds() == null || !ctx.getStoreIds().contains(product.getStoreId())) {
+                    throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
+                }
+            }
+        }
         ProductDtos.ProductDetailVO vo = new ProductDtos.ProductDetailVO();
         vo.setProduct(product);
         vo.setSkus(listSkusInternal(ctx.getTenantId(), id, false));

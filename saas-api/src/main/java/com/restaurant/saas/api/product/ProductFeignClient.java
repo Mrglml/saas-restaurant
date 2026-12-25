@@ -1,8 +1,11 @@
 package com.restaurant.saas.api.product;
 
+import com.restaurant.saas.api.insight.InsightApiDtos;
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
@@ -21,4 +24,9 @@ public interface ProductFeignClient {
 
     @PostMapping("/stock/settle")
     ProductApiDtos.StockOpResult settle(@RequestBody ProductApiDtos.StockOpReq req);
+
+    /** 经营洞察：在售商品目录规模（租户在售 SPU 数 + 指定门店在售商品数）。 */
+    @GetMapping("/insight/catalog")
+    InsightApiDtos.ProductCatalog insightCatalog(@RequestParam("tenantId") Long tenantId,
+                                                 @RequestParam(value = "storeIds", required = false) List<Long> storeIds);
 }

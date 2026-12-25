@@ -56,6 +56,9 @@ public class AiAgentRunService {
             r.setActivityIds(joinIds(vo.getActivityIds()));
             r.setSegmentId(vo.getSegmentId());
             r.setStepsJson(stepsJson(vo.getSteps()));
+            r.setRuntimeRunId(trunc(vo.getRuntimeRunId(), 64));
+            r.setTokensUsed(vo.getTokensUsed() == null ? 0 : vo.getTokensUsed());
+            r.setFallbackReason(trunc(vo.getFallbackReason(), 64));
             r.setCreatedAt(LocalDateTime.now());
             runMapper.insert(r);
             return r.getId();
@@ -102,6 +105,9 @@ public class AiAgentRunService {
     private AiDtos.AgentRunHistoryVO toVO(AiAgentRun r, boolean withSteps) {
         AiDtos.AgentRunHistoryVO vo = new AiDtos.AgentRunHistoryVO();
         vo.setId(r.getId());
+        vo.setRuntimeRunId(r.getRuntimeRunId());
+        vo.setTokensUsed(r.getTokensUsed() == null ? 0 : r.getTokensUsed());
+        vo.setFallbackReason(r.getFallbackReason());
         vo.setGoal(r.getGoal());
         vo.setReply(r.getReply());
         vo.setSource(r.getSource());

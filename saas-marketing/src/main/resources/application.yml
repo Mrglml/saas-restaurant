@@ -60,17 +60,23 @@ saas:
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:deepseek-chat}
     timeout-ms: ${AI_TIMEOUT_MS:20000}
+    # 生产级 Agent 运行时预算：营销 Agent 为多步 Function Calling（建群→建券→定向发券→启停→汇报），
+    # 一次完整任务约 6~10 轮模型调用、累计 1.5~4 万 token（每轮重带上文），运行时默认 12000/8 轮会中途 BUDGET_EXCEEDED
+    runtime:
+      max-tokens-per-run: ${AI_RUNTIME_MAX_TOKENS_PER_RUN:60000}
+      max-rounds: ${AI_RUNTIME_MAX_ROUNDS:12}
+      run-timeout-ms: ${AI_RUNTIME_RUN_TIMEOUT_MS:90000}
 
 logging:
   level:
     root: INFO
-    com.restaurant.saas: DEBUG
+    com.restaurant.saas: INFO
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,ai-runtime
   endpoint:
     health:
       probes:

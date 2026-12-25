@@ -9,11 +9,16 @@ import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.framework.ai.LlmClient;
+import com.restaurant.saas.framework.ai.LlmException;
+import com.restaurant.saas.framework.ai.runtime.AgentBudgetExceededException;
+import com.restaurant.saas.framework.ai.runtime.AgentCircuitOpenException;
+import com.restaurant.saas.framework.ai.runtime.AgentRuntime;
 import com.restaurant.saas.product.dto.AiDtos;
 import com.restaurant.saas.product.service.AiOrderAssistantService.Dish;
 import com.restaurant.saas.product.service.OrderAgentTools.ToolOutcome;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -52,6 +57,10 @@ public class AiOrderAgentService {
     private final OrgStoreLookupService orgLookup;
     private final AiOrderAgentRunService runLogService;
 
+    /** 生产级 Agent 运行时：线程池隔离/租户限流/并发幂等/超时/重试熔断/指标；未注册或开关关闭时为 null，回退同步直连 */
+    @Autowired(required = false)
+    private AgentRuntime agentRuntime;
+
     public AiOrderAgentService(LlmClient llmClient, OrderAgentTools tools, AiOrderAssistantService assistantService,
                                OrgStoreLookupService orgLookup, AiOrderAgentRunService runLogService) {
         this.llmClient = llmClient;
@@ -71,6 +80,14 @@ public class AiOrderAgentService {
         if (message.length() > 300) throw new BizException(ErrorCode.BAD_REQUEST, "咨询内容请控制在 300 字以内");
         if (req.getMemberId() != null && req.getMemberId() <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");
 
+        // 参数校验留在运行时之外；运行时负责治理，关闭/未注册时同线程直连
+        AgentRuntime runtime = agentRuntime;
+        if (runtime == null) return runCore(ctx, req, message, null);
+        return runtime.execute(ctx.getTenantId(), req.getIdempotencyKey(), session -> runCore(ctx, req, message, session));
+    }
+
+    private AiDtos.OrderAgentVO runCore(UserContext ctx, AiDtos.OrderAgentReq req, String message,
+                                        AgentRuntime.Session session) {
         Long storeId = req.getStoreId();
         orgLookup.checkStoreAccess(ctx, storeId);
         OrgStoreDTO store = orgLookup.requireStore(ctx.getTenantId(), storeId);
@@ -82,14 +99,15 @@ public class AiOrderAgentService {
         vo.setStoreName(store.getName());
         vo.setTotalAmount(BigDecimal.ZERO);
         vo.getSuggestions().addAll(AiOrderAssistantService.DEFAULT_SUGGESTIONS);
+        if (session != null) vo.setRuntimeRunId(session.context().getRunId());
         String goal = message;
 
         if (llmClient.isLlmAvailable()) {
-            boolean done = runByLlm(ctx, store, menu, req, message, vo);
+            boolean done = runByLlm(ctx, store, menu, req, message, vo, session);
             if (done) {
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（" + llmClient.modelName() + "）");
-                return finish(ctx, goal, vo, t0);
+                return finish(ctx, goal, vo, t0, session);
             }
             boolean hasTool = false;
             for (AiDtos.OrderAgentStepVO s : vo.getSteps()) {
@@ -106,25 +124,30 @@ public class AiOrderAgentService {
                 }
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（中断）");
-                return finish(ctx, goal, vo, t0);
+                return finish(ctx, goal, vo, t0, session);
             }
             resetResult(vo);
             runByRules(ctx, store, menu, req, message, vo);
             vo.setReply("（大模型调用失败，已降级为内置工具规划）" + (vo.getReply() == null ? "" : vo.getReply()));
             vo.setSource("AGENT_RULE_FALLBACK");
             vo.setSourceLabel("Agent · 内置规则工具规划（AI 暂不可用，已降级）");
-            return finish(ctx, goal, vo, t0);
+            return finish(ctx, goal, vo, t0, session);
         }
 
         runByRules(ctx, store, menu, req, message, vo);
         vo.setSource("AGENT_RULE");
         vo.setSourceLabel("Agent · 内置规则工具规划（未配置 AI_API_KEY）");
-        return finish(ctx, goal, vo, t0);
+        return finish(ctx, goal, vo, t0, session);
     }
 
-    private AiDtos.OrderAgentVO finish(UserContext ctx, String goal, AiDtos.OrderAgentVO vo, long t0) {
+    private AiDtos.OrderAgentVO finish(UserContext ctx, String goal, AiDtos.OrderAgentVO vo, long t0,
+                                       AgentRuntime.Session session) {
         vo.setStepCount(vo.getSteps().size());
         vo.setTotalElapsedMs(System.currentTimeMillis() - t0);
+        if (session != null) {
+            vo.setRuntimeRunId(session.context().getRunId());
+            vo.setTokensUsed(session.context().getTokensUsed());
+        }
         vo.setRunId(runLogService.saveOrderRun(ctx, goal, vo));
         return vo;
     }
@@ -140,7 +163,7 @@ public class AiOrderAgentService {
     // ===================== 大模型 Function Calling 循环 =====================
 
     private boolean runByLlm(UserContext ctx, OrgStoreDTO store, List<Dish> menu, AiDtos.OrderAgentReq req,
-                             String message, AiDtos.OrderAgentVO vo) {
+                             String message, AiDtos.OrderAgentVO vo, AgentRuntime.Session session) {
         try {
             ArrayNode messages = MAPPER.createArrayNode();
             if (req.getHistory() != null && !req.getHistory().isEmpty()) {
@@ -166,7 +189,11 @@ public class AiOrderAgentService {
             ArrayNode toolDefs = tools.toolDefinitions();
             String systemPrompt = buildAgentPrompt(store, menu);
             for (int round = 1; round <= MAX_ROUNDS; round++) {
-                LlmClient.ChatResult res = llmClient.chatWithTools(systemPrompt, messages, toolDefs);
+                if (session != null && !session.context().nextRound()) break;
+                // 接入运行时后模型调用走 session.chat（熔断/预算/超时/重试治理）；未接入时直连
+                LlmClient.ChatResult res = session == null
+                        ? llmClient.chatWithTools(systemPrompt, messages, toolDefs)
+                        : session.chat(systemPrompt, messages, toolDefs);
                 if (res == null) return false;
                 String content = res.getContent() == null ? "" : res.getContent().trim();
                 List<LlmClient.ToolCall> calls = res.getToolCalls();
@@ -211,9 +238,18 @@ public class AiOrderAgentService {
             vo.setReply("已达到最大执行步数（" + MAX_ROUNDS + " 轮），请查看执行轨迹或把问题拆开再问。");
             return true;
         } catch (Exception e) {
+            vo.setFallbackReason(reasonOf(e));
             log.warn("[客服 Agent] 大模型工具调用失败: {}", e.getMessage());
             return false;
         }
+    }
+
+    /** 归类大模型失败/中断原因（写入执行记录，便于回溯是熔断、预算还是模型调用本身失败）。 */
+    private static String reasonOf(Throwable e) {
+        if (e instanceof AgentCircuitOpenException) return "CIRCUIT_OPEN";
+        if (e instanceof AgentBudgetExceededException) return "BUDGET_EXCEEDED";
+        if (e instanceof LlmException) return "LLM_FAILED";
+        return "LLM_ERROR";
     }
 
     private JsonNode parseArgs(String raw) {

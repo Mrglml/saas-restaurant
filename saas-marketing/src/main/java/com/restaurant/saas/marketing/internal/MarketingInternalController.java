@@ -1,11 +1,16 @@
 package com.restaurant.saas.marketing.internal;
 
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
+import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
+import com.restaurant.saas.marketing.dto.AiDtos;
 import com.restaurant.saas.marketing.entity.MktActivity;
 import com.restaurant.saas.marketing.entity.MktCouponInstance;
 import com.restaurant.saas.marketing.entity.MktActivityItem;
 import com.restaurant.saas.marketing.entity.MktActivitySku;
 import com.restaurant.saas.marketing.service.ActivityService;
+import com.restaurant.saas.marketing.service.AiMarketingAgentService;
 import com.restaurant.saas.common.result.PageResult;
 import com.restaurant.saas.marketing.service.CalculateService;
 import com.restaurant.saas.marketing.service.CouponService;
@@ -13,6 +18,7 @@ import com.restaurant.saas.marketing.service.RewardRevokeService;
 import com.restaurant.saas.marketing.service.RewardService;
 import com.restaurant.saas.marketing.service.SeckillService;
 import com.restaurant.saas.marketing.service.TopupService;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,10 +42,12 @@ public class MarketingInternalController {
     private final TopupService topupService;
     private final SeckillService seckillService;
     private final ActivityService activityService;
+    private final AiMarketingAgentService aiMarketingAgentService;
 
     public MarketingInternalController(CalculateService calculateService, CouponService couponService,
                                        RewardService rewardService, RewardRevokeService rewardRevokeService, TopupService topupService,
-                                       SeckillService seckillService, ActivityService activityService) {
+                                       SeckillService seckillService, ActivityService activityService,
+                                       AiMarketingAgentService aiMarketingAgentService) {
         this.calculateService = calculateService;
         this.couponService = couponService;
         this.rewardService = rewardService;
@@ -47,6 +55,7 @@ public class MarketingInternalController {
         this.topupService = topupService;
         this.seckillService = seckillService;
         this.activityService = activityService;
+        this.aiMarketingAgentService = aiMarketingAgentService;
     }
 
     @PostMapping("/calculate")
@@ -91,6 +100,11 @@ public class MarketingInternalController {
     @PostMapping("/topup/settle")
     public MarketingApiDtos.TopupSettleResp topupSettle(@RequestBody MarketingApiDtos.TopupSettleReq req) {
         return topupService.settle(req);
+    }
+
+    @PostMapping("/topup/revoke")
+    public MarketingApiDtos.TopupRevokeResp topupRevoke(@RequestBody MarketingApiDtos.TopupRevokeReq req) {
+        return topupService.revoke(req);
     }
 
     @PostMapping("/seckill/reserve")
@@ -181,6 +195,65 @@ public class MarketingInternalController {
                 b.setValidFrom(c.getValidFrom());
                 b.setValidTo(c.getValidTo());
                 resp.getCoupons().add(b);
+            }
+        }
+        return resp;
+    }
+
+    /**
+     * 经营参谋 → 营销 Agent 执行闭环：按调用方携带的操作人数据范围执行一句话营销目标（建分群/建券/定向发券/启用/执行），
+     * 返回执行结果摘要与轨迹。权限校验与人工确认由 saas-insight 侧完成；此处只接受内部调用（X-Internal-Token 保护）。
+     */
+    @PostMapping("/ai/agent/run")
+    public MarketingApiDtos.AgentRunInternalResp insightAgentRun(@RequestBody(required = false) MarketingApiDtos.AgentRunInternalReq req) {
+        if (req == null || req.getTenantId() == null || req.getUserId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "缺少租户或操作人信息");
+        }
+        if (!StringUtils.hasText(req.getGoal())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "执行目标不能为空");
+        }
+        UserContext ctx = new UserContext();
+        ctx.setTenantId(req.getTenantId());
+        ctx.setUserId(req.getUserId());
+        ctx.setUsername(req.getUsername() == null ? "insight" : req.getUsername());
+        ctx.setDataScope(StringUtils.hasText(req.getDataScope()) ? req.getDataScope().trim().toUpperCase() : "ALL");
+        ctx.setBrandId(req.getBrandId());
+        if (req.getStoreIds() != null) ctx.setStoreIds(new ArrayList<>(req.getStoreIds()));
+
+        AiDtos.AgentRunReq runReq = new AiDtos.AgentRunReq();
+        runReq.setGoal(req.getGoal());
+        runReq.setIdempotencyKey(req.getIdempotencyKey());
+        AiDtos.AgentRunVO vo = aiMarketingAgentService.run(ctx, runReq);
+
+        MarketingApiDtos.AgentRunInternalResp resp = new MarketingApiDtos.AgentRunInternalResp();
+        resp.setRunId(vo.getRunId());
+        resp.setRuntimeRunId(vo.getRuntimeRunId());
+        resp.setTokensUsed(vo.getTokensUsed());
+        resp.setFallbackReason(vo.getFallbackReason());
+        resp.setGoal(vo.getGoal());
+        resp.setReply(vo.getReply());
+        resp.setSource(vo.getSource());
+        resp.setSourceLabel(vo.getSourceLabel());
+        resp.setSuccess(vo.isSuccess());
+        resp.setStepCount(vo.getStepCount());
+        resp.setTotalElapsedMs(vo.getTotalElapsedMs());
+        if (vo.getActivityIds() != null) resp.setActivityIds(new ArrayList<>(vo.getActivityIds()));
+        resp.setSegmentId(vo.getSegmentId());
+        resp.setSegmentCount(vo.getSegmentCount());
+        resp.setCampaignTotal(vo.getCampaignTotal());
+        resp.setCampaignSent(vo.getCampaignSent());
+        resp.setCampaignSkipped(vo.getCampaignSkipped());
+        resp.setCampaignFailed(vo.getCampaignFailed());
+        if (vo.getSteps() != null) {
+            for (AiDtos.AgentStepVO s : vo.getSteps()) {
+                MarketingApiDtos.StepBrief b = new MarketingApiDtos.StepBrief();
+                b.setIndex(s.getIndex());
+                b.setThought(s.getThought());
+                b.setTool(s.getTool());
+                b.setResult(s.getResult());
+                b.setOk(s.getOk());
+                b.setElapsedMs(s.getElapsedMs());
+                resp.getSteps().add(b);
             }
         }
         return resp;

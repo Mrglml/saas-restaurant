@@ -121,7 +121,8 @@ public class LlmClient {
             if (!allowEmptyContent && (content == null || content.trim().isEmpty()) && calls.isEmpty()) {
                 throw new LlmException("AI 返回内容与工具调用均为空");
             }
-            return new ChatResult(content, calls);
+            int totalTokens = root.path("usage").path("total_tokens").asInt(0);
+            return new ChatResult(content, calls, totalTokens);
         } catch (LlmException e) {
             throw e;
         } catch (Exception e) {
@@ -147,17 +148,24 @@ public class LlmClient {
         public String getArguments() { return arguments; }
     }
 
-    /** 对话补全结果：文本内容（可空）与工具调用列表（无工具调用时为空列表）。 */
+    /** 对话补全结果：文本内容（可空）、工具调用列表（无工具调用时为空列表）与本次用量 Token（接口未返回时为 0）。 */
     public static class ChatResult {
         private final String content;
         private final List<ToolCall> toolCalls;
+        private final int totalTokens;
 
         public ChatResult(String content, List<ToolCall> toolCalls) {
+            this(content, toolCalls, 0);
+        }
+
+        public ChatResult(String content, List<ToolCall> toolCalls, int totalTokens) {
             this.content = content;
             this.toolCalls = toolCalls == null ? Collections.<ToolCall>emptyList() : toolCalls;
+            this.totalTokens = Math.max(0, totalTokens);
         }
 
         public String getContent() { return content; }
         public List<ToolCall> getToolCalls() { return toolCalls; }
+        public int getTotalTokens() { return totalTokens; }
     }
 }

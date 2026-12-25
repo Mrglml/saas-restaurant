@@ -8,6 +8,10 @@ import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.framework.ai.LlmClient;
+import com.restaurant.saas.framework.ai.LlmException;
+import com.restaurant.saas.framework.ai.runtime.AgentBudgetExceededException;
+import com.restaurant.saas.framework.ai.runtime.AgentCircuitOpenException;
+import com.restaurant.saas.framework.ai.runtime.AgentRuntime;
 import com.restaurant.saas.marketing.dto.AiDtos;
 import com.restaurant.saas.marketing.service.ai.ActivityTextRules;
 import com.restaurant.saas.marketing.service.ai.MarketingAgentTools;
@@ -15,6 +19,7 @@ import com.restaurant.saas.marketing.service.ai.MarketingAgentTools.ToolOutcome;
 import com.restaurant.saas.marketing.service.ai.MarketingGoalRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -39,7 +44,11 @@ public class AiMarketingAgentService {
     private static final Logger log = LoggerFactory.getLogger(AiMarketingAgentService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final int MAX_ROUNDS = 8;
+    /**
+     * 本地保护性上限（防止死循环）；实际轮数还受 Agent 运行时 saas.ai.runtime.max-rounds 约束。
+     * 真实大模型完成「建分群→建券模板→建定向发券活动→执行→启用→汇报」通常需 6~10 轮，故放宽到 12。
+     */
+    private static final int MAX_ROUNDS = 12;
 
     private static final List<String> EXAMPLES = Arrays.asList(
             "给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果",
@@ -50,6 +59,10 @@ public class AiMarketingAgentService {
     private final LlmClient llmClient;
     private final MarketingAgentTools tools;
     private final AiAgentRunService runLogService;
+
+    /** 生产级 Agent 运行时：负责线程池隔离/租户限流/并发幂等/超时/重试熔断/指标；未注册或开关关闭时为 null，回退同步直连 */
+    @Autowired(required = false)
+    private AgentRuntime agentRuntime;
 
     public AiMarketingAgentService(LlmClient llmClient, MarketingAgentTools tools, AiAgentRunService runLogService) {
         this.llmClient = llmClient;
@@ -65,17 +78,26 @@ public class AiMarketingAgentService {
         if (!StringUtils.hasText(goal)) throw new BizException(ErrorCode.BAD_REQUEST, "执行目标不能为空");
         if (goal.length() > 300) throw new BizException(ErrorCode.BAD_REQUEST, "执行目标请控制在 300 字以内");
 
+        // 参数校验留在运行时之外（不占用运行时资源）；运行时负责治理，关闭/未注册时同线程直连
+        AgentRuntime runtime = agentRuntime;
+        if (runtime == null) return runCore(ctx, goal, null);
+        String idemKey = req == null ? null : req.getIdempotencyKey();
+        return runtime.execute(ctx.getTenantId(), idemKey, session -> runCore(ctx, goal, session));
+    }
+
+    private AiDtos.AgentRunVO runCore(UserContext ctx, String goal, AgentRuntime.Session session) {
         long t0 = System.currentTimeMillis();
         AiDtos.AgentRunVO vo = new AiDtos.AgentRunVO();
         vo.setGoal(goal);
         vo.getSuggestions().addAll(EXAMPLES);
+        if (session != null) vo.setRuntimeRunId(session.context().getRunId());
 
         if (llmClient.isLlmAvailable()) {
-            boolean done = runByLlm(ctx, goal, vo);
+            boolean done = runByLlm(ctx, goal, vo, session);
             if (done) {
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（" + llmClient.modelName() + "）");
-                finish(ctx, vo, t0);
+                finish(ctx, vo, t0, session);
                 return vo;
             }
             boolean hasAction = false;
@@ -93,7 +115,7 @@ public class AiMarketingAgentService {
                 }
                 vo.setSource("AGENT_LLM");
                 vo.setSourceLabel("Agent · 大模型工具调用（中断）");
-                finish(ctx, vo, t0);
+                finish(ctx, vo, t0, session);
                 return vo;
             }
             // 尚未产生副作用 → 整体降级为内置规则规划
@@ -102,20 +124,24 @@ public class AiMarketingAgentService {
             vo.setReply("（大模型调用失败，已降级为内置多步规划）" + (vo.getReply() == null ? "" : vo.getReply()));
             vo.setSource("AGENT_RULE_FALLBACK");
             vo.setSourceLabel("Agent · 内置规则多步规划（AI 暂不可用，已降级）");
-            finish(ctx, vo, t0);
+            finish(ctx, vo, t0, session);
             return vo;
         }
 
         runByRules(ctx, goal, vo);
         vo.setSource("AGENT_RULE");
         vo.setSourceLabel("Agent · 内置规则多步规划（未配置 AI_API_KEY）");
-        finish(ctx, vo, t0);
+        finish(ctx, vo, t0, session);
         return vo;
     }
 
-    private void finish(UserContext ctx, AiDtos.AgentRunVO vo, long t0) {
+    private void finish(UserContext ctx, AiDtos.AgentRunVO vo, long t0, AgentRuntime.Session session) {
         vo.setStepCount(vo.getSteps().size());
         vo.setTotalElapsedMs(System.currentTimeMillis() - t0);
+        if (session != null) {
+            vo.setRuntimeRunId(session.context().getRunId());
+            vo.setTokensUsed(session.context().getTokensUsed());
+        }
         vo.setRunId(runLogService.saveMarketingRun(ctx, vo));
     }
 
@@ -134,7 +160,7 @@ public class AiMarketingAgentService {
 
     // ===================== 大模型 Function Calling 循环 =====================
 
-    private boolean runByLlm(UserContext ctx, String goal, AiDtos.AgentRunVO vo) {
+    private boolean runByLlm(UserContext ctx, String goal, AiDtos.AgentRunVO vo, AgentRuntime.Session session) {
         try {
             ArrayNode messages = MAPPER.createArrayNode();
             ObjectNode user = messages.addObject();
@@ -144,7 +170,11 @@ public class AiMarketingAgentService {
             String systemPrompt = buildAgentPrompt(LocalDateTime.now());
 
             for (int round = 1; round <= MAX_ROUNDS; round++) {
-                LlmClient.ChatResult res = llmClient.chatWithTools(systemPrompt, messages, toolDefs);
+                if (session != null && !session.context().nextRound()) break;
+                // 接入运行时后模型调用走 session.chat（熔断/预算/超时/重试治理）；未接入时直连
+                LlmClient.ChatResult res = session == null
+                        ? llmClient.chatWithTools(systemPrompt, messages, toolDefs)
+                        : session.chat(systemPrompt, messages, toolDefs);
                 if (res == null) return false;
                 String content = res.getContent() == null ? "" : res.getContent().trim();
                 List<LlmClient.ToolCall> calls = res.getToolCalls();
@@ -191,9 +221,18 @@ public class AiMarketingAgentService {
             vo.setReply("已达到最大执行步数（" + MAX_ROUNDS + " 轮），任务可能尚未完成，请查看执行轨迹后拆分目标再试。");
             return true;
         } catch (Exception e) {
+            vo.setFallbackReason(reasonOf(e));
             log.warn("[AI Agent] 大模型工具调用失败: {}", e.getMessage());
             return false;
         }
+    }
+
+    /** 归类大模型失败/中断原因（写入执行记录，便于回溯是熔断、预算还是模型调用本身失败）。 */
+    private static String reasonOf(Throwable e) {
+        if (e instanceof AgentCircuitOpenException) return "CIRCUIT_OPEN";
+        if (e instanceof AgentBudgetExceededException) return "BUDGET_EXCEEDED";
+        if (e instanceof LlmException) return "LLM_FAILED";
+        return "LLM_ERROR";
     }
 
     private JsonNode parseArgs(String raw) {

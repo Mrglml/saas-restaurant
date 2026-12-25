@@ -1,0 +1,106 @@
+server:
+  port: 8110
+
+spring:
+  application:
+    name: saas-insight
+  datasource:
+    # 默认本地/测试用 H2；部署时通过环境变量切 MySQL（DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD）
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+    url: ${DB_URL:jdbc:h2:mem:saas_insight;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: "classpath:db/migration"
+    encoding: UTF-8
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+
+# Spring Cloud 2021（OpenFeign 3.x）读取的是 feign.client.config（不是 spring.cloud.openfeign.*，此前该块未生效、实际走 Feign 默认超时）
+feign:
+  client:
+    config:
+      default:
+        connect-timeout: 1500
+        read-timeout: 8000
+      # 经营参谋「一键转交营销 Agent 执行」是同步长调用：营销 Agent 真实多轮模型+工具约 5~30s，需放宽读超时
+      saas-marketing:
+        connect-timeout: 1500
+        read-timeout: ${SAAS_MARKETING_AGENT_READ_TIMEOUT:100000}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+saas:
+  org:
+    url: ${SAAS_ORG_URL:http://localhost:8104}
+  member:
+    url: ${SAAS_MEMBER_URL:http://localhost:8105}
+  product:
+    url: ${SAAS_PRODUCT_URL:http://localhost:8106}
+  marketing:
+    url: ${SAAS_MARKETING_URL:http://localhost:8107}
+  trade:
+    url: ${SAAS_TRADE_URL:http://localhost:8108}
+  # AI 大模型（OpenAI 兼容协议）；未配置/未开启时自动走内置规则诊断报告
+  ai:
+    enabled: ${AI_ENABLED:false}
+    base-url: ${AI_BASE_URL:https://api.deepseek.com/v1}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:deepseek-chat}
+    timeout-ms: ${AI_TIMEOUT_MS:20000}
+  # 生产级 Agent 运行时（线程池隔离/限流/幂等/超时/重试/熔断/预算/指标），由 saas-framework 自动装配
+  ai.runtime:
+    enabled: ${AI_RUNTIME_ENABLED:true}
+    # 经营参谋为 Function Calling 多轮取数+解读，真实模型约 6~8 次调用、0.8~1.2 万 token；默认 12000/30s 偏紧，适当放宽
+    max-tokens-per-run: ${AI_RUNTIME_MAX_TOKENS_PER_RUN:40000}
+    run-timeout-ms: ${AI_RUNTIME_RUN_TIMEOUT_MS:60000}
+  # 经营参谋规则诊断阈值（可配置，不靠模型拍脑袋）
+  insight:
+    dormant-days: ${INSIGHT_DORMANT_DAYS:30}
+    review-days: ${INSIGHT_REVIEW_DAYS:3}
+    rules:
+      min-sample-paying-members: ${INSIGHT_MIN_PAYING_MEMBERS:5}
+      repeat-rate-min: ${INSIGHT_REPEAT_RATE_MIN:0.25}
+      repeat-rate-drop-pct: ${INSIGHT_REPEAT_DROP_PCT:3.0}
+      revenue-drop-pct-max: ${INSIGHT_REVENUE_DROP_PCT:-10.0}
+      dormant-rate-min: ${INSIGHT_DORMANT_RATE_MIN:0.20}
+      min-granted-for-coupon: ${INSIGHT_MIN_GRANTED_COUPON:5}
+      coupon-used-rate-min: ${INSIGHT_COUPON_USED_RATE_MIN:0.15}
+      min-on-sale-products: ${INSIGHT_MIN_ON_SALE_PRODUCTS:5}
+      product-sell-through-min: ${INSIGHT_SELL_THROUGH_MIN:0.50}
+      store-gap-min-ratio: ${INSIGHT_STORE_GAP_RATIO:0.50}
+    # 定时自主巡检与复盘（cron 默认每日 08:30 巡检、08:45 复盘；测试可设 enabled=false）
+    patrol:
+      enabled: ${SAAS_INSIGHT_PATROL_ENABLED:true}
+      cron: ${SAAS_INSIGHT_PATROL_CRON:0 30 8 * * ?}
+      review-cron: ${SAAS_INSIGHT_PATROL_REVIEW_CRON:0 45 8 * * ?}
+      schedule-label: ${SAAS_INSIGHT_PATROL_LABEL:每日 08:30 自动巡检}
+
+logging:
+  level:
+    root: INFO
+    com.restaurant.saas: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,ai-runtime
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

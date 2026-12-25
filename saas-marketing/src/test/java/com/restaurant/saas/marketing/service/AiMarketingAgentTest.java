@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -69,6 +70,9 @@ class AiMarketingAgentTest {
     private MockMvc mockMvc;
     @MockBean
     private MemberFeignClient memberFeignClient;
+
+    @Value("${saas.internal.token:${INTERNAL_TOKEN:saas-internal-demo-token}}")
+    private String internalToken;
 
     @BeforeEach
     void setUpMocks() {
@@ -424,5 +428,35 @@ class AiMarketingAgentTest {
         assertThat(cap.getValue().getStoreIds()).containsExactly(101L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON'", Integer.class)).isEqualTo(beforeCoupon);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_activity WHERE tenant_id=1 AND activity_type='COUPON_DIRECTED'", Integer.class)).isEqualTo(beforeDirected);
+    }
+
+    @Test
+    @DisplayName("内部接口：经营参谋转交执行 /internal/marketing/ai/agent/run 带上操作人数据范围；缺内部令牌被 403 拦截")
+    void internalAgentRunEndpoint() throws Exception {
+        mockMvc.perform(post("/internal/marketing/ai/agent/run")
+                        .header("X-Internal-Token", internalToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tenantId\":1,\"userId\":9001,\"username\":\"chain_admin\",\"dataScope\":\"ALL\","
+                                + "\"goal\":\"创建一个满100减20的活动并启用，明天开始，持续7天\",\"idempotencyKey\":\"insight-it-1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runId").isNumber())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.source").value("AGENT_RULE"))
+                .andExpect(jsonPath("$.goal").value("创建一个满100减20的活动并启用，明天开始，持续7天"))
+                .andExpect(jsonPath("$.reply").isNotEmpty())
+                .andExpect(jsonPath("$.steps").isArray());
+
+        mockMvc.perform(post("/internal/marketing/ai/agent/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tenantId\":1,\"userId\":9001,\"dataScope\":\"ALL\",\"goal\":\"创建一个满100减20的活动并启用\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(40301));
+
+        mockMvc.perform(post("/internal/marketing/ai/agent/run")
+                        .header("X-Internal-Token", internalToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tenantId\":1,\"userId\":9001,\"dataScope\":\"ALL\",\"goal\":\"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
     }
 }

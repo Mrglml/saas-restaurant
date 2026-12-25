@@ -29,18 +29,19 @@ mybatis-plus:
 
 saas:
   demo:
-    init-passwords: true
+    # 默认关闭：仅演示环境显式开启（SAAS_DEMO_INIT_PASSWORDS=true）时才把种子占位密码 <BCrypt> 写成 123456
+    init-passwords: ${SAAS_DEMO_INIT_PASSWORDS:false}
 
 logging:
   level:
     root: INFO
-    com.restaurant.saas: DEBUG
+    com.restaurant.saas: INFO
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,ai-runtime
   endpoint:
     health:
       probes:

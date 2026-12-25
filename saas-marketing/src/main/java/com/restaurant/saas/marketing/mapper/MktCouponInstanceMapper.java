@@ -7,9 +7,18 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface MktCouponInstanceMapper extends BaseMapper<MktCouponInstance> {
+
+    /** 充值退款冲正：仅将指定会员名下仍为 UNUSED 的赠券置为 EXPIRED，不动 LOCKED/USED。 */
+    @Update("<script>UPDATE mkt_coupon_instance SET status = 'EXPIRED', updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND member_id = #{memberId} AND status = 'UNUSED' AND id IN "
+            + "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+            + "</script>")
+    int invalidateUnused(@Param("tenantId") Long tenantId, @Param("memberId") Long memberId,
+                         @Param("ids") List<Long> ids);
 
     @Update("UPDATE mkt_coupon_instance SET status = 'LOCKED', locked_order_no = #{orderNo}, locked_until = #{until}, "
             + "updated_at = CURRENT_TIMESTAMP WHERE id = #{id} AND tenant_id = #{tenantId} "

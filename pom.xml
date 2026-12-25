@@ -25,6 +25,7 @@
         <module>saas-marketing</module>
         <module>saas-trade</module>
         <module>saas-pay</module>
+        <module>saas-insight</module>
     </modules>
 
     <properties>

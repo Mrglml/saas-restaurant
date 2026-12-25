@@ -57,6 +57,9 @@ public class AiOrderAgentRunService {
             r.setActivityIds("");
             r.setSegmentId(null);
             r.setStepsJson(stepsJson(vo.getSteps()));
+            r.setRuntimeRunId(trunc(vo.getRuntimeRunId(), 64));
+            r.setTokensUsed(vo.getTokensUsed() == null ? 0 : vo.getTokensUsed());
+            r.setFallbackReason(trunc(vo.getFallbackReason(), 64));
             r.setCreatedAt(LocalDateTime.now());
             runMapper.insert(r);
             return r.getId();
@@ -103,6 +106,9 @@ public class AiOrderAgentRunService {
     private AiDtos.OrderAgentHistoryVO toVO(AiAgentRun r, boolean withSteps) {
         AiDtos.OrderAgentHistoryVO vo = new AiDtos.OrderAgentHistoryVO();
         vo.setId(r.getId());
+        vo.setRuntimeRunId(r.getRuntimeRunId());
+        vo.setTokensUsed(r.getTokensUsed() == null ? 0 : r.getTokensUsed());
+        vo.setFallbackReason(r.getFallbackReason());
         vo.setMessage(r.getGoal());
         vo.setReply(r.getReply());
         vo.setSource(r.getSource());

@@ -1,5 +1,6 @@
 package com.restaurant.saas.api.member;
 
+import com.restaurant.saas.api.insight.InsightApiDtos;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,6 +66,12 @@ public interface MemberFeignClient {
     @PostMapping("/balance/add")
     MemberApiDtos.BalanceResult balanceAdd(@RequestBody MemberApiDtos.BalanceReq req);
 
+    /** 充值结算实际到账口径（本金/赠金/赠积分），充值退款冲正前查询。 */
+    @GetMapping("/topup/settlement")
+    MemberApiDtos.TopupSettlement topupSettlement(@RequestParam("tenantId") Long tenantId,
+                                                  @RequestParam("memberId") Long memberId,
+                                                  @RequestParam("payNo") String payNo);
+
     @PostMapping("/segments/preview")
     MemberApiDtos.SegmentPreviewResult segmentPreview(@RequestBody MemberApiDtos.SegmentPreviewReq req);
 
@@ -80,4 +87,14 @@ public interface MemberFeignClient {
 
     @PostMapping("/segments/{id}/refresh")
     Integer refreshSegment(@PathVariable("id") Long id, @RequestParam("tenantId") Long tenantId);
+
+    /** 经营洞察：会员健康度（总量/新增/沉睡/从未消费），按数据范围收敛。 */
+    @GetMapping("/insight/health")
+    InsightApiDtos.MemberHealth insightHealth(@RequestParam("tenantId") Long tenantId,
+                                              @RequestParam("from") String from,
+                                              @RequestParam("to") String to,
+                                              @RequestParam("dataScope") String dataScope,
+                                              @RequestParam(value = "brandId", required = false) Long brandId,
+                                              @RequestParam(value = "storeIds", required = false) List<Long> storeIds,
+                                              @RequestParam(value = "dormantDays", defaultValue = "30") Integer dormantDays);
 }

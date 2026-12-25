@@ -696,4 +696,42 @@ class ProductServiceTest {
         assertThat(maxQty.getSaleable()).isTrue();
         assertThat(maxQty.getPriceSource()).isEqualTo("OVERRIDE");
     }
+
+    @Test
+    @DisplayName("商品详情门店自建范围：STORE/CUSTOM 仅授权门店，越权 40301；ALL/BRAND 可读；CHAIN 不受限；不存在/跨租户 40401")
+    void detailStoreSourceScopedByOperatorStores() {
+        jdbc.update("INSERT INTO prod_product (id, tenant_id, source, store_id, category_id, name, spec, unit, suggest_price, join_member_discount, status) "
+                + "VALUES (504,1,'STORE',102,2,'102 店限定饮品','400ml','杯',9.00,0,1)");
+        productCache.evictTenant(1L);
+
+        UserContext store101 = ctx(1L, "STORE", 0L, Collections.singletonList(101L));
+        UserContext store102 = ctx(1L, "STORE", 0L, Collections.singletonList(102L));
+        UserContext custom102 = ctx(1L, "CUSTOM", 0L, Collections.singletonList(102L));
+        UserContext brand1 = ctx(1L, "BRAND", 1L, null);
+
+        // 503 为 101 店自建商品：101 店可读，102 店（含 CUSTOM 限定 102）40301
+        assertThat(productService.detail(store101, 503L).getProduct().getId()).isEqualTo(503L);
+        BizException e503 = catchThrowableOfType(() -> productService.detail(store102, 503L), BizException.class);
+        assertThat(e503.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        assertThat(e503.getMessage()).isEqualTo("超出数据范围");
+        BizException eCustom = catchThrowableOfType(() -> productService.detail(custom102, 503L), BizException.class);
+        assertThat(eCustom.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // 102 店可读本店自建商品 504；101 店读 504 40301
+        assertThat(productService.detail(store102, 504L).getProduct().getId()).isEqualTo(504L);
+        BizException e504 = catchThrowableOfType(() -> productService.detail(store101, 504L), BizException.class);
+        assertThat(e504.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // ALL / BRAND 可读任意门店自建；CHAIN 商品对 STORE 不限制
+        assertThat(productService.detail(all(), 503L).getProduct().getId()).isEqualTo(503L);
+        assertThat(productService.detail(brand1, 504L).getProduct().getId()).isEqualTo(504L);
+        assertThat(productService.detail(store102, 501L).getProduct().getId()).isEqualTo(501L);
+
+        // 不存在/跨租户仍 40401
+        BizException eMissing = catchThrowableOfType(() -> productService.detail(store101, 999999L), BizException.class);
+        assertThat(eMissing.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+        BizException eCross = catchThrowableOfType(
+                () -> productService.detail(ctx(2L, "STORE", 0L, Collections.singletonList(101L)), 503L), BizException.class);
+        assertThat(eCross.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
 }

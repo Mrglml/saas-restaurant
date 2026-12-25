@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -44,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -617,6 +619,8 @@ class AiOrderAgentTest {
         assertThat(partial.getSource()).isEqualTo("AGENT_LLM");
         assertThat(partial.getSourceLabel()).contains("中断");
         assertThat(partial.isSuccess()).isFalse();
+        assertThat(partial.getRuntimeRunId()).isNotBlank();
+        assertThat(partial.getFallbackReason()).isEqualTo("LLM_FAILED");
         assertThat(toolsOf(partial)).containsExactly("get_store_info");
         // 思考步（模型 content）+ 工具步
         assertThat(partial.getSteps()).hasSize(2);
@@ -700,5 +704,32 @@ class AiOrderAgentTest {
                         .content("{\"storeId\":101,\"message\":\"你好\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    @DisplayName("运行时治理接入：模型调用在隔离线程执行，执行记录落 runtimeRunId 与 tokensUsed")
+    void runtimeGovernanceWired() {
+        doReturn(true).when(llmClient).isLlmAvailable();
+        java.util.List<String> threads = new java.util.concurrent.CopyOnWriteArrayList<>();
+        doAnswer(inv -> {
+            threads.add(Thread.currentThread().getName());
+            return new LlmClient.ChatResult("门店营业时间为 09:00-22:00。", Collections.emptyList(), 156);
+        }).when(llmClient).chatWithTools(anyString(), any(ArrayNode.class), any(ArrayNode.class));
+
+        AiDtos.OrderAgentVO vo = ask("门店几点营业？");
+        assertThat(vo.getSource()).isEqualTo("AGENT_LLM");
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(threads).isNotEmpty().allMatch(t -> t.startsWith("saas-agent-"));
+        assertThat(vo.getRuntimeRunId()).isNotBlank();
+        assertThat(vo.getTokensUsed()).isEqualTo(156);
+        assertThat(vo.getFallbackReason()).isNullOrEmpty();
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
+        assertThat(String.valueOf(row.get("RUNTIME_RUN_ID"))).isEqualTo(vo.getRuntimeRunId());
+        assertThat(((Number) row.get("TOKENS_USED")).intValue()).isEqualTo(156);
+        assertThat(String.valueOf(row.get("FALLBACK_REASON"))).isEmpty();
+        AiDtos.OrderAgentHistoryVO detail = runLogService.detail(all(), vo.getRunId());
+        assertThat(detail.getRuntimeRunId()).isEqualTo(vo.getRuntimeRunId());
+        assertThat(detail.getTokensUsed()).isEqualTo(156);
     }
 }

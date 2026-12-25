@@ -58,6 +58,8 @@ public class AiDtos {
         /** 可选：会员 ID（查会员等级/积分/余额、查会员优惠券） */
         private Long memberId;
         private List<ChatTurn> history;
+        /** 可选：并发幂等键（同租户同键在途重复提交返回 40909） */
+        private String idempotencyKey;
     }
 
     /** Agent 执行轨迹单步：规划说明（thought）或工具调用（tool/args/result/ok/elapsedMs）。 */
@@ -76,6 +78,12 @@ public class AiDtos {
     public static class OrderAgentVO {
         /** 落库执行记录 ID（ai_agent_run.id，失败时为空不影响结果） */
         private Long runId;
+        /** 运行时本次 run ID（AgentRuntime 上下文） */
+        private String runtimeRunId;
+        /** 本次 run 累计消耗 Token */
+        private Integer tokensUsed;
+        /** 大模型调用失败/中断原因：LLM_FAILED / CIRCUIT_OPEN / BUDGET_EXCEEDED / LLM_ERROR */
+        private String fallbackReason;
         private String reply;
         /** AGENT_LLM / AGENT_RULE / AGENT_RULE_FALLBACK */
         private String source;
@@ -95,6 +103,9 @@ public class AiDtos {
     @Data
     public static class OrderAgentHistoryVO {
         private Long id;
+        private String runtimeRunId;
+        private Integer tokensUsed;
+        private String fallbackReason;
         private String message;
         private String reply;
         private String source;

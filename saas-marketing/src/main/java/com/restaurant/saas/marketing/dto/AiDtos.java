@@ -65,6 +65,8 @@ public class AiDtos {
     @Data
     public static class AgentRunReq {
         private String goal;
+        /** 可选：并发幂等键（同租户同键在途重复提交返回 40909，防重复创建活动/发券） */
+        private String idempotencyKey;
     }
 
     /** Agent 执行轨迹单步：规划说明（thought）或工具调用（tool/args/result/ok/elapsedMs）。 */
@@ -83,6 +85,12 @@ public class AiDtos {
     public static class AgentRunVO {
         /** 落库执行记录 ID（ai_agent_run.id，失败时为 null 不影响结果） */
         private Long runId;
+        /** 运行时本次 run ID（AgentRuntime 上下文） */
+        private String runtimeRunId;
+        /** 本次 run 累计消耗 Token（大模型调用返回的 usage.total_tokens 之和） */
+        private Integer tokensUsed;
+        /** 大模型调用失败/中断原因：LLM_FAILED / CIRCUIT_OPEN / BUDGET_EXCEEDED / LLM_ERROR */
+        private String fallbackReason;
         private String goal;
         private String reply;
         /** AGENT_LLM / AGENT_RULE / AGENT_RULE_FALLBACK */
@@ -106,6 +114,9 @@ public class AiDtos {
     @Data
     public static class AgentRunHistoryVO {
         private Long id;
+        private String runtimeRunId;
+        private Integer tokensUsed;
+        private String fallbackReason;
         private String goal;
         private String reply;
         private String source;

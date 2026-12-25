@@ -1,4 +1,4 @@
-# 本地编排：10 个后端微服务 + 前端 Nginx 静态站点
+# 本地编排：11 个后端微服务 + 前端 Nginx 静态站点
 #
 # 前置：本机已安装 Docker / Docker Compose v2，并已在仓库根目录执行过 `mvn -DskipTests package`
 # 启动：docker compose -f deploy/docker-compose.yml up -d --build（MySQL 版追加 -f deploy/docker-compose.mysql.yml）
@@ -24,7 +24,9 @@ x-service-env: &common-env
   JWT_SECRET: "${JWT_SECRET:-saas-docker-demo-jwt-secret-change-me-0123456789}"
   INTERNAL_TOKEN: "${INTERNAL_TOKEN:-saas-internal-demo-token}"
   PAY_MOCK_ENABLED: "${PAY_MOCK_ENABLED:-true}"
-  CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-*}"
+  # 演示环境默认初始化演示账号密码（123456）；生产（K8s common-config）已设为 false
+  SAAS_DEMO_INIT_PASSWORDS: "${SAAS_DEMO_INIT_PASSWORDS:-true}"
+  CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:8080}"
   LOGGING_LEVEL_COM_RESTAURANT_SAAS: "${LOG_LEVEL:-INFO}"
   # AI 大模型（可选，OpenAI 兼容协议）：不启用时智能客服/营销助手走内置规则解析
   AI_ENABLED: "${AI_ENABLED:-false}"
@@ -42,6 +44,7 @@ x-service-env: &common-env
   SAAS_MARKETING_URL: http://saas-marketing:8107
   SAAS_TRADE_URL: http://saas-trade:8108
   SAAS_PAY_URL: http://saas-pay:8109
+  SAAS_INSIGHT_URL: http://saas-insight:8110
 
 x-java-build: &java-build
   context: ..
@@ -144,6 +147,21 @@ services:
       - saas-trade
       - saas-marketing
 
+  saas-insight:
+    <<: *java-defaults
+    build:
+      <<: *java-build
+      args:
+        JAR_FILE: saas-insight/target/saas-insight-2.0.0-SNAPSHOT.jar
+    image: saas/saas-insight:2.0.0-SNAPSHOT
+    container_name: saas-insight
+    depends_on:
+      - saas-org
+      - saas-member
+      - saas-product
+      - saas-marketing
+      - saas-trade
+
   saas-auth:
     <<: *java-defaults
     build:
@@ -175,6 +193,7 @@ services:
       - saas-marketing
       - saas-trade
       - saas-pay
+      - saas-insight
 
   web:
     build:

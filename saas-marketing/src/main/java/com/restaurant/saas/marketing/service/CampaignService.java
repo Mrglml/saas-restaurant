@@ -27,7 +27,9 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** 精准营销（mkt_activity type=COUPON_DIRECTED）：圈人预览 → 分批发券 → mkt_activity_join 执行明细。 */
@@ -143,8 +145,9 @@ public class CampaignService {
         vo.setActivityId(id);
         List<Long> memberIds = fetchSegmentMembers(tenantId, segmentId, 2000);
         vo.setTotal(memberIds.size());
-        // 按操作人数据范围过滤分群快照成员：超出范围的会员记 SKIPPED，不发放券
-        List<Long> allowedMemberIds = scopedMemberIds(ctx);
+        // 目标会员 = 分群快照 ∩ 操作人数据范围 ∩ 活动适用范围；不满足的记 SKIPPED 不发券，total 仍以分群快照人数为基准
+        Set<Long> allowedMemberIds = toSet(scopedMemberIds(ctx));
+        Set<Long> activityMemberIds = toSet(activityScopeMemberIds(ctx, a));
         for (Long memberId : memberIds) {
             MktActivityJoin join = new MktActivityJoin();
             join.setTenantId(tenantId);
@@ -157,6 +160,8 @@ public class CampaignService {
                 String skipReason = null;
                 if (allowedMemberIds != null && !allowedMemberIds.contains(memberId)) {
                     skipReason = "超出数据范围";
+                } else if (activityMemberIds != null && !activityMemberIds.contains(memberId)) {
+                    skipReason = "超出活动范围";
                 } else if (skipGranted && hasGranted(tenantId, memberId, couponActivityId)) {
                     skipReason = "已持有该券模板的券";
                 } else if (hasSentJoin(tenantId, id, memberId)) {
@@ -220,6 +225,36 @@ public class CampaignService {
         return vo;
     }
 
+    /**
+     * 活动适用范围对应的会员 ID（null 表示不限）：
+     * TENANT=租户全部；STORE=会员登记门店等于 scopeId；BRAND=会员品牌归属等于 scopeId；
+     * CUSTOM 现模型仅在 scope_id 存单值（无跨店集合配置），按 scopeId 单店语义处理。
+     */
+    private List<Long> activityScopeMemberIds(UserContext ctx, MktActivity a) {
+        String scopeType = a.getScopeType();
+        if (scopeType == null || "TENANT".equalsIgnoreCase(scopeType)) return null;
+        Long scopeId = a.getScopeId();
+        if (scopeId == null || scopeId <= 0) return new ArrayList<>();
+        try {
+            if ("STORE".equalsIgnoreCase(scopeType) || "CUSTOM".equalsIgnoreCase(scopeType)) {
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), null,
+                        new ArrayList<>(java.util.Collections.singletonList(scopeId)), 5000);
+                return ids == null ? new ArrayList<>() : ids;
+            }
+            if ("BRAND".equalsIgnoreCase(scopeType)) {
+                List<Long> ids = memberFeignClient.memberIdsByScope(ctx.getTenantId(), scopeId, null, 5000);
+                return ids == null ? new ArrayList<>() : ids;
+            }
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        return new ArrayList<>();
+    }
+
+    private static Set<Long> toSet(List<Long> ids) {
+        return ids == null ? null : new HashSet<>(ids);
+    }
+
     /** 当前操作人数据范围内的会员 ID（ALL 返回 null 表示不限）；用于过滤分群快照成员。 */
     private List<Long> scopedMemberIds(UserContext ctx) {
         String ds = ctx.getDataScope();
@@ -265,10 +300,14 @@ public class CampaignService {
     public PageResult<MktActivityJoin> members(UserContext ctx, Long id, long pageNum, long pageSize, String status) {
         requireCampaign(ctx, id);
         long size = Math.min(Math.max(pageSize, 1), 100);
+        // 明细按操作人数据范围收敛：STORE/CUSTOM 仅授权门店会员、BRAND 仅本品牌、ALL 全租户
+        List<Long> allowed = scopedMemberIds(ctx);
+        if (allowed != null && allowed.isEmpty()) return PageResult.of(0, new ArrayList<>());
         LambdaQueryWrapper<MktActivityJoin> qw = new LambdaQueryWrapper<MktActivityJoin>()
                 .eq(MktActivityJoin::getTenantId, ctx.getTenantId())
                 .eq(MktActivityJoin::getActivityId, id)
                 .orderByDesc(MktActivityJoin::getId);
+        if (allowed != null) qw.in(MktActivityJoin::getMemberId, allowed);
         if (StringUtils.hasText(status)) qw.eq(MktActivityJoin::getStatus, status);
         Page<MktActivityJoin> page = joinMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
         return PageResult.of(page.getTotal(), page.getRecords());

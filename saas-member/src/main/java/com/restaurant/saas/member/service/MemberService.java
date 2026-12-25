@@ -411,13 +411,21 @@ public class MemberService {
         return vo;
     }
 
-    /** 储值入账/赠送：幂等键 (tenant_id, biz_no, biz_type)。 */
+    /**
+     * 储值变动（带符号）：正数入账/赠送，负数冲回（如充值退款）。
+     * 幂等键 (tenant_id, biz_no, biz_type)：重复调用返回当前余额不重复变更；
+     * 扣减后余额不能为负，余额不足抛 40001 且不落流水、不改变余额。
+     */
     @Transactional
     public InternalDtos.BalanceResultVO balanceAdd(InternalDtos.BalanceReq req) {
         if (req == null || req.getTenantId() == null || req.getMemberId() == null
-                || req.getAmount() == null || req.getAmount().compareTo(BigDecimal.ZERO) <= 0
+                || req.getAmount() == null || req.getAmount().signum() == 0
                 || !StringUtils.hasText(req.getBizNo())) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/amount(>0)/bizNo 不能为空");
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/amount(非0)/bizNo 不能为空");
+        }
+        BigDecimal delta = req.getAmount().setScale(2, java.math.RoundingMode.HALF_UP);
+        if (delta.signum() == 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "amount 不能为 0");
         }
         String bizType = StringUtils.hasText(req.getBizType()) ? req.getBizType() : "TOPUP";
         MemMember before = requireMember(req.getTenantId(), req.getMemberId());
@@ -431,8 +439,14 @@ public class MemberService {
             vo.setBalance(before.getBalance());
             return vo;
         }
-        int rows = memberMapper.addBalance(req.getTenantId(), req.getMemberId(), req.getAmount());
-        if (rows == 0) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        int rows = memberMapper.addBalance(req.getTenantId(), req.getMemberId(), delta);
+        if (rows == 0) {
+            if (delta.signum() < 0) {
+                // 条件更新未命中：会员仍存在即余额不足（不落流水、不改变余额）
+                throw new BizException(ErrorCode.BAD_REQUEST, "余额不足，无法扣减");
+            }
+            throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        }
         MemMember after = requireMember(req.getTenantId(), req.getMemberId());
 
         MemBalanceLog log = new MemBalanceLog();
@@ -440,7 +454,7 @@ public class MemberService {
         log.setMemberId(req.getMemberId());
         log.setBizType(bizType);
         log.setBizNo(req.getBizNo());
-        log.setBalanceDelta(req.getAmount());
+        log.setBalanceDelta(delta);
         log.setBalanceAfter(after.getBalance());
         log.setRemark(req.getRemark() == null ? "" : req.getRemark());
         log.setCreatedAt(LocalDateTime.now());
@@ -450,6 +464,49 @@ public class MemberService {
         vo.setMemberId(after.getId());
         vo.setBalance(after.getBalance());
         return vo;
+    }
+
+    /** 充值结算实际到账口径：本金 TOPUP / 赠金 TOPUP_GIFT / 赠积分 ACTIVITY_REWARD 三类流水（无本金流水视为未结算）。 */
+    public InternalDtos.TopupSettlementVO topupSettlement(Long tenantId, Long memberId, String payNo) {
+        if (tenantId == null || memberId == null || !StringUtils.hasText(payNo)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId/payNo 不能为空");
+        }
+        MemMember m = requireMember(tenantId, memberId);
+        String pn = payNo.trim();
+        InternalDtos.TopupSettlementVO vo = new InternalDtos.TopupSettlementVO();
+        vo.setMemberId(memberId);
+        vo.setBalance(m.getBalance());
+        vo.setPoints(m.getPoints());
+        vo.setPrincipal(BigDecimal.ZERO.setScale(2));
+        vo.setGiftAmount(BigDecimal.ZERO.setScale(2));
+        vo.setGiftPoints(0);
+        MemBalanceLog principalLog = findBalanceLog(tenantId, memberId, "TOPUP", pn);
+        if (principalLog == null) {
+            vo.setExists(false);
+            return vo;
+        }
+        vo.setExists(true);
+        vo.setPrincipal(principalLog.getBalanceDelta() == null
+                ? BigDecimal.ZERO.setScale(2) : principalLog.getBalanceDelta().setScale(2, java.math.RoundingMode.HALF_UP));
+        MemBalanceLog giftLog = findBalanceLog(tenantId, memberId, "TOPUP_GIFT", pn + "-GIFT");
+        if (giftLog != null && giftLog.getBalanceDelta() != null && giftLog.getBalanceDelta().signum() > 0) {
+            vo.setGiftAmount(giftLog.getBalanceDelta().setScale(2, java.math.RoundingMode.HALF_UP));
+        }
+        MemPointLog ptLog = findPointLog(tenantId, pn + "-PT", "ACTIVITY_REWARD");
+        if (ptLog != null && memberId.equals(ptLog.getMemberId()) && ptLog.getPointsDelta() != null
+                && ptLog.getPointsDelta() > 0) {
+            vo.setGiftPoints(ptLog.getPointsDelta());
+        }
+        return vo;
+    }
+
+    private MemBalanceLog findBalanceLog(Long tenantId, Long memberId, String bizType, String bizNo) {
+        List<MemBalanceLog> rows = balanceLogMapper.selectList(new LambdaQueryWrapper<MemBalanceLog>()
+                .eq(MemBalanceLog::getTenantId, tenantId)
+                .eq(MemBalanceLog::getMemberId, memberId)
+                .eq(MemBalanceLog::getBizType, bizType)
+                .eq(MemBalanceLog::getBizNo, bizNo));
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     /**

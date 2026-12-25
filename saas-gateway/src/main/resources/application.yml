@@ -19,8 +19,8 @@ spring:
         add-to-simple-url-handler-mapping: true
         cors-configurations:
           '[/**]':
-            # 默认 *（本地开发）；生产通过 CORS_ALLOWED_ORIGINS 指定逗号分隔的显式域名
-            allowedOriginPatterns: "${CORS_ALLOWED_ORIGINS:*}"
+            # 默认仅本机前端开发端口；生产必须通过 CORS_ALLOWED_ORIGINS 指定逗号分隔的显式域名，禁止 *
+            allowedOriginPatterns: "${CORS_ALLOWED_ORIGINS:http://localhost:8080}"
             allowedMethods: "*"
             allowedHeaders: "*"
             allowCredentials: true
@@ -61,6 +61,14 @@ spring:
           uri: ${SAAS_PAY_URL:http://localhost:8109}
           predicates:
             - Path=/api/pay/**
+        - id: saas-insight
+          uri: ${SAAS_INSIGHT_URL:http://localhost:8110}
+          predicates:
+            - Path=/api/insight/**
+          # 经营参谋含真实模型多轮分析（约 4~10s）与「一键转交营销 Agent 执行」（同步多步 Agent，约 5~40s），
+          # 全局 10s 响应超时会 504；本路由单独放宽到 120s（网关按毫秒解析 route.metadata.response-timeout）
+          metadata:
+            response-timeout: 120000
 
 saas:
   infra:
@@ -71,13 +79,13 @@ saas:
 logging:
   level:
     root: INFO
-    com.restaurant.saas: DEBUG
+    com.restaurant.saas: INFO
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,ai-runtime
   endpoint:
     health:
       probes:

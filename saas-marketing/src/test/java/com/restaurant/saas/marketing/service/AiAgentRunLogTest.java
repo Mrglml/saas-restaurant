@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -215,10 +216,69 @@ class AiAgentRunLogTest {
         assertThat(vo.isSuccess()).isTrue();
         assertThat(vo.getReply()).startsWith("（大模型调用失败，已降级为内置多步规划）");
         assertThat(vo.getRunId()).isNotNull();
+        assertThat(vo.getRuntimeRunId()).isNotBlank();
+        assertThat(vo.getFallbackReason()).isEqualTo("LLM_FAILED");
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
         assertThat(row.get("SOURCE")).isEqualTo("AGENT_RULE_FALLBACK");
         assertThat(((Number) row.get("SUCCESS")).intValue()).isEqualTo(1);
+        assertThat(String.valueOf(row.get("RUNTIME_RUN_ID"))).isEqualTo(vo.getRuntimeRunId());
+        assertThat(String.valueOf(row.get("FALLBACK_REASON"))).isEqualTo("LLM_FAILED");
         assertThat(String.valueOf(row.get("STEPS_JSON"))).contains("create_activity");
+    }
+
+    @Test
+    @DisplayName("运行时治理接入：模型调用在隔离线程执行、执行记录落 runtimeRunId/tokensUsed；同幂等键在途重复提交 40909")
+    void runtimeGovernanceAndIdempotency() throws Exception {
+        doReturn(true).when(llmClient).isLlmAvailable();
+        List<String> threads = new java.util.concurrent.CopyOnWriteArrayList<>();
+        doAnswer(inv -> {
+            threads.add(Thread.currentThread().getName());
+            return new LlmClient.ChatResult("已完成查询。", Collections.emptyList(), 321);
+        }).when(llmClient).chatWithTools(anyString(), any(ArrayNode.class), any(ArrayNode.class));
+
+        AiDtos.AgentRunVO vo = run("查看本月营销情况");
+        assertThat(vo.getSource()).isEqualTo("AGENT_LLM");
+        assertThat(vo.isSuccess()).isTrue();
+        assertThat(threads).isNotEmpty().allMatch(t -> t.startsWith("saas-agent-"));
+        assertThat(vo.getRuntimeRunId()).isNotBlank();
+        assertThat(vo.getTokensUsed()).isEqualTo(321);
+        assertThat(vo.getFallbackReason()).isNullOrEmpty();
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM ai_agent_run WHERE id = ?", vo.getRunId());
+        assertThat(String.valueOf(row.get("RUNTIME_RUN_ID"))).isEqualTo(vo.getRuntimeRunId());
+        assertThat(((Number) row.get("TOKENS_USED")).intValue()).isEqualTo(321);
+        assertThat(String.valueOf(row.get("FALLBACK_REASON"))).isEmpty();
+        AiDtos.AgentRunHistoryVO detail = runLogService.detail(ctx(), vo.getRunId());
+        assertThat(detail.getRuntimeRunId()).isEqualTo(vo.getRuntimeRunId());
+        assertThat(detail.getTokensUsed()).isEqualTo(321);
+
+        // 并发幂等：同租户 + 同幂等键在途重复提交被运行时拒绝（40909），首单完成后正常返回
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(inv -> {
+            entered.countDown();
+            release.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            return new LlmClient.ChatResult("幂等首单完成。", Collections.emptyList(), 10);
+        }).when(llmClient).chatWithTools(anyString(), any(ArrayNode.class), any(ArrayNode.class));
+
+        AiDtos.AgentRunReq req = new AiDtos.AgentRunReq();
+        req.setGoal("幂等目标");
+        req.setIdempotencyKey("idem-mkt-1");
+        AiDtos.AgentRunReq dup = new AiDtos.AgentRunReq();
+        dup.setGoal("幂等目标");
+        dup.setIdempotencyKey("idem-mkt-1");
+        java.util.concurrent.ExecutorService caller = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<AiDtos.AgentRunVO> first = caller.submit(() -> agentService.run(ctx(), req));
+            assertThat(entered.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            BizException e = catchThrowableOfType(() -> agentService.run(ctx(), dup), BizException.class);
+            assertThat(e.getCode()).isEqualTo(ErrorCode.IDEMPOTENT_PROCESSING.getCode());
+            assertThat(e.getMessage()).contains("请勿重复提交");
+            release.countDown();
+            assertThat(first.get(3, java.util.concurrent.TimeUnit.SECONDS).getSource()).isEqualTo("AGENT_LLM");
+        } finally {
+            caller.shutdownNow();
+        }
     }
 
     @Test

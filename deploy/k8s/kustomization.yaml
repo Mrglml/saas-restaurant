@@ -13,6 +13,7 @@ resources:
   - deployments/saas-auth.yaml
   - deployments/saas-gateway.yaml
   - deployments/saas-infra.yaml
+  - deployments/saas-insight.yaml
   - deployments/saas-marketing.yaml
   - deployments/saas-member.yaml
   - deployments/saas-org.yaml
@@ -24,6 +25,7 @@ resources:
   - services/saas-auth.yaml
   - services/saas-gateway.yaml
   - services/saas-infra.yaml
+  - services/saas-insight.yaml
   - services/saas-marketing.yaml
   - services/saas-member.yaml
   - services/saas-org.yaml
@@ -35,6 +37,7 @@ resources:
   - pdb/saas-auth.yaml
   - pdb/saas-gateway.yaml
   - pdb/saas-infra.yaml
+  - pdb/saas-insight.yaml
   - pdb/saas-marketing.yaml
   - pdb/saas-member.yaml
   - pdb/saas-org.yaml
@@ -45,6 +48,7 @@ resources:
   - hpa/saas-auth.yaml
   - hpa/saas-gateway.yaml
   - hpa/saas-infra.yaml
+  - hpa/saas-insight.yaml
   - hpa/saas-marketing.yaml
   - hpa/saas-member.yaml
   - hpa/saas-org.yaml

@@ -95,6 +95,7 @@ public class MemberApiDtos {
         private Boolean levelUp;
     }
 
+    /** 储值变动：amount 正数入账、负数冲回（扣减不得超过当前余额）；bizType/bizNo 幂等。 */
     @Data
     public static class BalanceReq {
         private Long tenantId;
@@ -109,6 +110,18 @@ public class MemberApiDtos {
     public static class BalanceResult {
         private Long memberId;
         private BigDecimal balance;
+    }
+
+    /** 充值结算实际入账口径（按 payNo 查 TOPUP / TOPUP_GIFT / ACTIVITY_REWARD 流水，供退款冲正）。 */
+    @Data
+    public static class TopupSettlement {
+        private Boolean exists;
+        private Long memberId;
+        private BigDecimal principal;
+        private BigDecimal giftAmount;
+        private Integer giftPoints;
+        private BigDecimal balance;
+        private Integer points;
     }
 
     @Data

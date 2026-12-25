@@ -123,6 +123,13 @@ public class MemberInternalController {
         return memberService.balanceAdd(req);
     }
 
+    @GetMapping("/topup/settlement")
+    public InternalDtos.TopupSettlementVO topupSettlement(@RequestParam Long tenantId,
+                                                          @RequestParam Long memberId,
+                                                          @RequestParam String payNo) {
+        return memberService.topupSettlement(tenantId, memberId, payNo);
+    }
+
     @PostMapping("/segments/preview")
     public com.restaurant.saas.member.dto.SegmentDtos.PreviewVO segmentPreview(
             @RequestBody InternalDtos.SegmentPreviewReq req) {

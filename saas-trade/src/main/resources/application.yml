@@ -60,13 +60,13 @@ saas:
 logging:
   level:
     root: INFO
-    com.restaurant.saas: DEBUG
+    com.restaurant.saas: INFO
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,ai-runtime
   endpoint:
     health:
       probes:

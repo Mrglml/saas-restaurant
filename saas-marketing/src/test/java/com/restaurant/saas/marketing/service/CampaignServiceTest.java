@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -868,5 +869,124 @@ class CampaignServiceTest {
         assertThat(e.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(e.getMessage()).contains("券模板未启用");
         assertThat(jdbc.queryForObject("SELECT status FROM mkt_activity WHERE id = ?", String.class, cid)).isEqualTo("DRAFT");
+    }
+
+    private com.restaurant.saas.api.org.OrgStoreDTO store101Dto() {
+        com.restaurant.saas.api.org.OrgStoreDTO dto = new com.restaurant.saas.api.org.OrgStoreDTO();
+        dto.setId(101L);
+        dto.setTenantId(TENANT);
+        dto.setBrandId(1L);
+        dto.setStatus(1);
+        return dto;
+    }
+
+    private Long createScopedCampaign(String scopeType, Long scopeId, Long couponTplId, Long segmentId) {
+        ActivityDtos.ActivityReq cr = new ActivityDtos.ActivityReq();
+        cr.setName("范围定向-" + scopeType + "-" + scopeId);
+        cr.setScopeType(scopeType);
+        cr.setScopeId(scopeId);
+        cr.setRuleJson(json(rule(segmentId, couponTplId, 1, true)));
+        cr.setStartTime(LocalDateTime.now().minusDays(1).withNano(0));
+        cr.setEndTime(LocalDateTime.now().plusDays(30).withNano(0));
+        Long cid = campaignService.create(ctx(TENANT), cr).getId();
+        activityService.updateStatus(ctx(TENANT), cid, "ENABLED");
+        return cid;
+    }
+
+    @Test
+    @DisplayName("活动范围 STORE：分群快照 ∩ 操作人范围 ∩ 活动适用门店，跨店会员记 SKIPPED「超出活动范围」且不发券")
+    void executeFiltersByStoreActivityScope() {
+        when(orgFeignClient.getStore(101L)).thenReturn(store101Dto());
+        Long tplId = enabledTemplate(5, 10);
+        Long cid = createScopedCampaign("STORE", 101L, tplId, 21L);
+
+        mockSegment(21L, 1001L, 1002L, 1003L);
+        when(memberFeignClient.memberIdsByScope(eq(TENANT), isNull(), eq(Arrays.asList(101L)), eq(5000)))
+                .thenReturn(new ArrayList<>(Arrays.asList(1001L, 1003L)));
+
+        CampaignDtos.ExecuteVO vo = campaignService.execute(ctx(TENANT), cid);
+        assertThat(vo.getTotal()).isEqualTo(3);
+        assertThat(vo.getSent()).isEqualTo(2);
+        assertThat(vo.getSkipped()).isEqualTo(1);
+        assertThat(vo.getFailed()).isZero();
+
+        assertThat(str(joinOf(cid, 1001L), "STATUS")).isEqualTo("SENT");
+        assertThat(str(joinOf(cid, 1003L), "STATUS")).isEqualTo("SENT");
+        Map<String, Object> skipped = joinOf(cid, 1002L);
+        assertThat(str(skipped, "STATUS")).isEqualTo("SKIPPED");
+        assertThat(str(skipped, "REASON")).isEqualTo("超出活动范围");
+        assertThat(num(skipped, "COUPON_INSTANCE_ID")).isZero();
+        assertThat(instanceCount()).isEqualTo(2);
+        assertThat(instanceCountOf(1002L)).isZero();
+    }
+
+    @Test
+    @DisplayName("活动范围 BRAND：仅本品牌会员发送，其他品牌会员 SKIPPED「超出活动范围」")
+    void executeFiltersByBrandActivityScope() {
+        Long tplId = enabledTemplate(5, 10);
+        Long cid = createScopedCampaign("BRAND", 1L, tplId, 22L);
+
+        mockSegment(22L, 2001L, 2002L);
+        when(memberFeignClient.memberIdsByScope(eq(TENANT), eq(1L), isNull(), eq(5000)))
+                .thenReturn(new ArrayList<>(Arrays.asList(2001L)));
+
+        CampaignDtos.ExecuteVO vo = campaignService.execute(ctx(TENANT), cid);
+        assertThat(vo.getTotal()).isEqualTo(2);
+        assertThat(vo.getSent()).isEqualTo(1);
+        assertThat(vo.getSkipped()).isEqualTo(1);
+        assertThat(vo.getFailed()).isZero();
+        assertThat(str(joinOf(cid, 2001L), "STATUS")).isEqualTo("SENT");
+        Map<String, Object> skipped = joinOf(cid, 2002L);
+        assertThat(str(skipped, "STATUS")).isEqualTo("SKIPPED");
+        assertThat(str(skipped, "REASON")).isEqualTo("超出活动范围");
+        assertThat(instanceCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("执行明细按操作人数据范围收敛：STORE 仅授权门店会员、BRAND 仅本品牌、越权门店读活动/明细 40301")
+    void membersScopedByOperatorRange() {
+        when(orgFeignClient.getStore(101L)).thenReturn(store101Dto());
+        Long tplId = enabledTemplate(5, 10);
+        Long cid = createScopedCampaign("STORE", 101L, tplId, 23L);
+        mockSegment(23L, 1001L, 1002L, 1003L);
+        when(memberFeignClient.memberIdsByScope(eq(TENANT), isNull(), eq(Arrays.asList(101L)), eq(5000)))
+                .thenReturn(new ArrayList<>(Arrays.asList(1001L, 1003L)));
+        CampaignDtos.ExecuteVO vo = campaignService.execute(ctx(TENANT), cid);
+        assertThat(vo.getSent()).isEqualTo(2);
+        assertThat(vo.getSkipped()).isEqualTo(1);
+
+        UserContext store101 = new UserContext();
+        store101.setTenantId(TENANT);
+        store101.setUserId(9002L);
+        store101.setDataScope("STORE");
+        store101.setStoreIds(new ArrayList<>(Arrays.asList(101L)));
+        PageResult<MktActivityJoin> page = campaignService.members(store101, cid, 1, 10, null);
+        assertThat(page.getTotal()).isEqualTo(2);
+        assertThat(page.getList()).extracting(MktActivityJoin::getMemberId).containsExactlyInAnyOrder(1001L, 1003L);
+
+        // 跨店门店账号读活动/明细 40301
+        UserContext store102 = new UserContext();
+        store102.setTenantId(TENANT);
+        store102.setUserId(9003L);
+        store102.setDataScope("STORE");
+        store102.setStoreIds(new ArrayList<>(Arrays.asList(102L)));
+        BizException eDetail = catchThrowableOfType(
+                () -> campaignService.members(store102, cid, 1, 10, null), BizException.class);
+        assertThat(eDetail.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        BizException eActivity = catchThrowableOfType(
+                () -> activityService.requireAccessible(store102, cid), BizException.class);
+        assertThat(eActivity.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+
+        // BRAND 操作人仅看本品牌会员（模拟品牌会员只含 1002 → 仅返回 1002 的明细，不含 1001/1003）
+        UserContext brand1 = new UserContext();
+        brand1.setTenantId(TENANT);
+        brand1.setUserId(9004L);
+        brand1.setDataScope("BRAND");
+        brand1.setBrandId(1L);
+        when(memberFeignClient.memberIdsByScope(eq(TENANT), eq(1L), isNull(), eq(5000)))
+                .thenReturn(new ArrayList<>(Arrays.asList(1002L)));
+        PageResult<MktActivityJoin> brandPage = campaignService.members(brand1, cid, 1, 10, null);
+        assertThat(brandPage.getTotal()).isEqualTo(1);
+        assertThat(brandPage.getList()).extracting(MktActivityJoin::getMemberId).containsExactly(1002L);
     }
 }

@@ -26,5 +26,11 @@ public class AiAgentRun {
     private String activityIds;
     private Long segmentId;
     private String stepsJson;
+    /** 运行时 run ID（AgentRuntime 上下文，便于串联日志与指标） */
+    private String runtimeRunId;
+    /** 本次 run 累计 Token */
+    private Integer tokensUsed;
+    /** 大模型失败/中断原因（空表示未降级） */
+    private String fallbackReason;
     private LocalDateTime createdAt;
 }

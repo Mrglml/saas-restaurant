@@ -3,6 +3,7 @@ package com.restaurant.saas.trade.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.restaurant.saas.api.product.ProductApiDtos;
 import com.restaurant.saas.api.product.ProductFeignClient;
+import com.restaurant.saas.api.support.FeignErrorUtil;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
@@ -69,6 +70,9 @@ public class CartService {
         if (qty < 1 || qty > MAX_QTY) throw new BizException(ErrorCode.BAD_REQUEST, "qty 范围 1~99");
         long mid = resolveMember(ctx, req.getMemberId());
         long skuId = req.getSkuId() == null || req.getSkuId() < 0 ? 0L : req.getSkuId();
+        // 加购前校验商品存在性、SKU 归属与门店适用性（固定错误码：商品不存在 40401、SKU 不存在或不属于该商品 40001、
+        // 门店未铺货/不适用 40301）；已铺货但停售/下架/库存不足仍允许加购，由列表标记 saleable=false 展示
+        assertProductApplicable(ctx, req.getStoreId(), req.getProductId(), skuId, (int) qty);
         TradeCartItem existing = findOne(ctx.getTenantId(), req.getStoreId(), mid, req.getProductId(), skuId);
         LocalDateTime now = LocalDateTime.now();
         if (existing != null) {
@@ -131,6 +135,38 @@ public class CartService {
                 : (ctx.getUserId() == null ? 0L : ctx.getUserId());
         if (mid <= 0) throw new BizException(ErrorCode.UNAUTHORIZED, "需登录会员操作购物车");
         return mid;
+    }
+
+    /** 调用商品内部批量算价接口校验加购商品（失败按 FeignErrorUtil 归一抛出，不吞异常）。 */
+    private void assertProductApplicable(UserContext ctx, Long storeId, Long productId, long skuId, int qty) {
+        ProductApiDtos.PriceBatchReq preq = new ProductApiDtos.PriceBatchReq();
+        preq.setTenantId(ctx.getTenantId());
+        preq.setStoreId(storeId);
+        ProductApiDtos.Item it = new ProductApiDtos.Item();
+        it.setProductId(productId);
+        it.setSkuId(skuId);
+        it.setQty(qty);
+        preq.setItems(Collections.singletonList(it));
+        List<ProductApiDtos.PriceItem> result;
+        try {
+            result = productFeignClient.priceBatch(preq);
+        } catch (Exception e) {
+            throw FeignErrorUtil.toBiz(e);
+        }
+        if (result == null || result.isEmpty() || result.get(0) == null) {
+            throw new BizException(ErrorCode.SERVICE_BUSY, "商品校验失败，请稍后重试");
+        }
+        String reason = result.get(0).getReason();
+        if ("商品不存在".equals(reason)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "商品不存在: " + productId);
+        }
+        if ("规格不存在或已停售".equals(reason)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "SKU 不存在或不属于该商品: " + skuId);
+        }
+        if ("门店未铺货".equals(reason)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "商品未铺货或不适用于该门店: " + productId);
+        }
+        // 其余（商品已停售/门店已下架/库存不足）均为已铺货商品当前不可售：允许加购，列表按 saleable=false 展示
     }
 
     private TradeCartItem requireOwn(UserContext ctx, Long id) {

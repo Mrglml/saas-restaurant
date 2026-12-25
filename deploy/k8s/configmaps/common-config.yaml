@@ -17,4 +17,10 @@ data:
   SAAS_MARKETING_URL: "http://saas-marketing:8107"
   SAAS_TRADE_URL: "http://saas-trade:8108"
   SAAS_PAY_URL: "http://saas-pay:8109"
+  SAAS_INSIGHT_URL: "http://saas-insight:8110"
   TZ: "Asia/Shanghai"
+  # 生产安全默认值：跳过演示种子、关闭演示密码初始化与模拟支付回调、日志 INFO
+  SPRING_FLYWAY_LOCATIONS: "classpath:db/migration"
+  SAAS_DEMO_INIT_PASSWORDS: "false"
+  PAY_MOCK_ENABLED: "false"
+  LOGGING_LEVEL_COM_RESTAURANT_SAAS: "INFO"

@@ -178,6 +178,34 @@ public class MarketingApiDtos {
         private BigDecimal balance;
     }
 
+    /** 充值退款冲正请求（pay 在退款单置 SUCCESS 前调用；refundNo 派生幂等）。 */
+    @Data
+    public static class TopupRevokeReq {
+        private Long tenantId;
+        private Long memberId;
+        private String payNo;
+        private String refundNo;
+        /** 本次退款金额 */
+        private BigDecimal refundAmount;
+        /** 原支付单金额（按 refundAmount/payAmount 计算赠金/赠积分比例） */
+        private BigDecimal payAmount;
+        /** 本次退款后累计是否已全额退完 */
+        private Boolean fullRefund;
+    }
+
+    /** 充值退款冲正结果（均为本次实际冲回值）。 */
+    @Data
+    public static class TopupRevokeResp {
+        private Long memberId;
+        private BigDecimal principalReversed;
+        private BigDecimal giftAmountReversed;
+        private Integer giftPointsReversed;
+        private Integer revokedCoupons;
+        private BigDecimal balance;
+        /** 同一 refundNo 重复调用幂等返回时置 true */
+        private Boolean alreadyReversed;
+    }
+
     @Data
     public static class SeckillReq {
         private Long tenantId;
@@ -298,5 +326,61 @@ public class MarketingApiDtos {
         private long total;
         private long usable;
         private List<MemberCouponBrief> coupons = new ArrayList<>();
+    }
+
+    /**
+     * 内部接口：经营参谋把诊断出的可执行建议转交营销 Agent 执行
+     * （POST /internal/marketing/ai/agent/run）。数据范围与操作人由调用方（saas-insight）携带，
+     * 营销侧按同一范围执行，保证「分析范围 = 执行范围」。
+     */
+    @Data
+    public static class AgentRunInternalReq {
+        private Long tenantId;
+        private Long userId;
+        private String username;
+        /** ALL / BRAND / STORE / CUSTOM */
+        private String dataScope;
+        private Long brandId;
+        private List<Long> storeIds = new ArrayList<>();
+        /** 自然语言执行目标（来自经营参谋规则诊断给出的 marketingGoal，非模型编造） */
+        private String goal;
+        /** 幂等键：同键在途重复提交由运行时返回 40909，防重复建活动/发券 */
+        private String idempotencyKey;
+    }
+
+    /** 内部接口返回：营销 Agent 单次执行结果摘要（轨迹、活动 ID、发券执行计数等）。 */
+    @Data
+    public static class AgentRunInternalResp {
+        private Long runId;
+        private String runtimeRunId;
+        private Integer tokensUsed;
+        private String fallbackReason;
+        private String goal;
+        private String reply;
+        /** AGENT_LLM / AGENT_RULE / AGENT_RULE_FALLBACK */
+        private String source;
+        private String sourceLabel;
+        private boolean success;
+        private int stepCount;
+        private long totalElapsedMs;
+        private List<Long> activityIds = new ArrayList<>();
+        private Long segmentId;
+        private Integer segmentCount;
+        private Integer campaignTotal;
+        private Integer campaignSent;
+        private Integer campaignSkipped;
+        private Integer campaignFailed;
+        private List<StepBrief> steps = new ArrayList<>();
+    }
+
+    /** 执行轨迹摘要（详情由营销侧 /api/marketing/ai/agent/runs/{id} 查看）。 */
+    @Data
+    public static class StepBrief {
+        private int index;
+        private String thought;
+        private String tool;
+        private String result;
+        private Boolean ok;
+        private long elapsedMs;
     }
 }

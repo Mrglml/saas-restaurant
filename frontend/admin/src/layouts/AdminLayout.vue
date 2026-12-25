@@ -36,6 +36,10 @@
             <el-icon><MagicStick /></el-icon>
             <span>AI 营销助手</span>
           </el-menu-item>
+          <el-menu-item index="/ai/insight">
+            <el-icon><Odometer /></el-icon>
+            <span>经营参谋</span>
+          </el-menu-item>
         </el-menu-item-group>
 
         <el-menu-item-group title="会员运营">
@@ -194,6 +198,7 @@ import {
   List,
   MagicStick,
   Menu,
+  Odometer,
   OfficeBuilding,
   Present,
   PriceTag,

@@ -125,6 +125,18 @@ public class InternalDtos {
         private BigDecimal balance;
     }
 
+    /** 充值结算流水口径（本金/赠金/赠积分按实际到账流水汇总）。 */
+    @Data
+    public static class TopupSettlementVO {
+        private Boolean exists;
+        private Long memberId;
+        private BigDecimal principal;
+        private BigDecimal giftAmount;
+        private Integer giftPoints;
+        private BigDecimal balance;
+        private Integer points;
+    }
+
     @Data
     public static class SegmentMembersVO {
         private long total;

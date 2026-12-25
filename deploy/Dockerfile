@@ -8,7 +8,7 @@ WORKDIR /app
 ARG JAR_FILE
 COPY ${JAR_FILE} /app/app.jar
 
-ENV JAVA_OPTS="-Xms256m -Xmx512m" \
+ENV JAVA_OPTS="-Xms256m -Xmx512m -XX:MaxMetaspaceSize=256m" \
     TZ=Asia/Shanghai
 
 EXPOSE 8100

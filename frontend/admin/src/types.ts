@@ -769,3 +769,234 @@ export interface CartVO {
   allSaleable: boolean
   items: CartItemVO[]
 }
+
+// ===== 经营参谋（门店经营分析 Agent · 分析 → 执行 → 复盘闭环） =====
+export interface InsightDailyPointVO {
+  date: string
+  paidAmount: number | string
+  orderCount: number
+}
+
+export interface InsightOverviewVO {
+  from?: string
+  to?: string
+  previousFrom?: string
+  previousTo?: string
+  paidAmount: number | string
+  orderCount: number
+  avgTicket: number | string
+  promoAmount: number | string
+  refundAmount: number | string
+  payingMembers: number
+  repeatBuyers: number
+  repeatRatePct: number
+  revenueChangePct: number
+  orderChangePct: number
+  avgTicketChangePct: number
+  repeatRateChangePct: number
+  dailyTrend: InsightDailyPointVO[]
+}
+
+export interface InsightMemberHealthVO {
+  totalMembers: number
+  newMembers: number
+  dormantMembers: number
+  neverPurchasedMembers: number
+  dormantRatePct: number
+  dormantDays: number
+}
+
+export interface InsightCouponEffectVO {
+  granted: number
+  used: number
+  unused: number
+  expired: number
+  usedRatePct: number
+  prevGranted: number
+  prevUsed: number
+  prevUsedRatePct: number
+  usedRateChangePct: number
+}
+
+export interface InsightProductSalesVO {
+  productId?: number | null
+  productName?: string
+  qty: number
+  amount: number | string
+}
+
+export interface InsightProductInsightVO {
+  onSaleProductCount: number
+  soldProductCount: number
+  sellThroughRatePct: number
+  topProducts: InsightProductSalesVO[]
+}
+
+export interface InsightStoreRankVO {
+  rank: number
+  storeId?: number | null
+  storeName?: string
+  paidAmount: number | string
+  orderCount: number
+  payingMembers: number
+  sharePct: number
+}
+
+export interface InsightAnomalyVO {
+  code: string
+  level: string
+  title: string
+  evidence?: string
+  advice?: string
+}
+
+export interface InsightActionVO {
+  code: string
+  title: string
+  detail?: string
+  executable: boolean
+  marketingGoal?: string | null
+}
+
+export interface InsightReportVO {
+  periodKey?: string
+  periodLabel?: string
+  from?: string
+  to?: string
+  previousFrom?: string
+  previousTo?: string
+  scopeLabel?: string
+  generatedAt?: string
+  overview?: InsightOverviewVO
+  memberHealth?: InsightMemberHealthVO
+  couponEffect?: InsightCouponEffectVO
+  productInsight?: InsightProductInsightVO
+  storeRanking: InsightStoreRankVO[]
+  anomalies: InsightAnomalyVO[]
+  actions: InsightActionVO[]
+  highlights: string[]
+  dataWarnings: string[]
+}
+
+export interface InsightStepVO {
+  index: number
+  thought?: string
+  tool?: string
+  args?: unknown
+  result?: string
+  ok?: boolean
+  elapsedMs?: number
+}
+
+export interface InsightAgentRunVO {
+  runId?: number
+  runtimeRunId?: string
+  tokensUsed?: number
+  fallbackReason?: string
+  goal: string
+  periodKey?: string
+  periodLabel?: string
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  stepCount: number
+  totalElapsedMs: number
+  steps: InsightStepVO[]
+  suggestions: string[]
+  report?: InsightReportVO
+}
+
+export interface InsightRunHistoryVO {
+  id: number
+  runtimeRunId?: string
+  tokensUsed?: number
+  fallbackReason?: string
+  goal: string
+  periodKey?: string
+  periodLabel?: string
+  reply: string
+  source: string
+  sourceLabel: string
+  success: boolean
+  stepCount: number
+  totalElapsedMs: number
+  createdAt?: string
+  triggerType?: string
+  alerted?: boolean
+  report?: InsightReportVO
+  steps: InsightStepVO[]
+}
+
+export interface InsightActionExecuteReq {
+  runId: number
+  actionCode: string
+  confirmed: boolean
+}
+
+export interface InsightReviewVO {
+  status: string
+  readyAt?: string
+  daysElapsed: number
+  from?: string
+  to?: string
+  granted: number
+  used: number
+  usedRatePct: number
+  prevGranted: number
+  prevUsed: number
+  prevUsedRatePct: number
+  usedRateChangePct: number
+  verdict?: string
+  verdictLabel?: string
+  summary?: string
+}
+
+export interface InsightExecutionVO {
+  id: number
+  runId?: number
+  actionCode?: string
+  actionTitle?: string
+  marketingGoal?: string
+  status: string
+  success: boolean
+  alreadyExecuted: boolean
+  reply?: string
+  errorMsg?: string
+  marketingRunId?: number
+  marketingRuntimeRunId?: string
+  marketingSource?: string
+  marketingSourceLabel?: string
+  marketingTokensUsed?: number
+  fallbackReason?: string
+  marketingStepCount: number
+  activityIds: number[]
+  segmentId?: number
+  segmentCount?: number
+  campaignTotal?: number
+  campaignSent?: number
+  campaignSkipped?: number
+  campaignFailed?: number
+  elapsedMs: number
+  createdAt?: string
+  reviewStatus?: string
+  reviewReadyAt?: string
+  review?: InsightReviewVO
+}
+
+export interface InsightPatrolConfigVO {
+  enabled: boolean
+  periodKey: string
+  periodLabel: string
+  scopeLabel?: string
+  lastPatrolAt?: string
+  lastRunId?: number
+  lastAnomalyCount: number
+  hasAlert: boolean
+  schedule?: string
+}
+
+export interface InsightPatrolUpdateReq {
+  enabled: boolean
+  periodKey: string
+}
