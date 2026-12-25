@@ -7,7 +7,7 @@ spring:
   datasource:
     # 本机默认直连 MySQL（本机账号/库初始化见 README）；生产通过 DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD 覆盖
     driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/saas_pay?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/saas_pay?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true}
     username: ${DB_USERNAME:saas}
     password: ${DB_PASSWORD:saas123456}
   flyway:

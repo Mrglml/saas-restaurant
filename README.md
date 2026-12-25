@@ -235,7 +235,7 @@
 
 环境要求：JDK 8、Maven 3.6+、Node 20（仅构建前端需要）、**MySQL 8.0**（Flyway 8.5 不支持 MySQL 5.7；Redis、RocketMQ、Nacos 默认关闭，无需安装）。
 
-本地默认连接 `127.0.0.1:3307` 的 MySQL 8（每服务 `saas_<服务>`、测试用 `saas_<服务>_test`；首次启动由 JDBC `createDatabaseIfNotExist` 自动建库，再由 Flyway 建表并写入演示种子），初始化开发账号：
+本地默认连接 `127.0.0.1:3306` 的 MySQL 8（每服务 `saas_<服务>`、测试用 `saas_<服务>_test`；首次启动由 JDBC `createDatabaseIfNotExist` 自动建库，再由 Flyway 建表并写入演示种子），初始化开发账号：
 
 ```sql
 CREATE USER IF NOT EXISTS 'saas'@'localhost' IDENTIFIED BY 'saas123456';
@@ -245,7 +245,7 @@ GRANT ALL PRIVILEGES ON `saas_%`.* TO 'saas'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
-> 本机 MySQL 若监听 3306，可用环境变量覆盖：`DB_URL=jdbc:mysql://127.0.0.1:3306/saas_system?...`、`DB_USERNAME`、`DB_PASSWORD`（生产 `/opt/saas/env` 即如此覆盖）；运行 `mvn test` 的测试库地址在测试类属性中，默认 3307。
+> 若本机 MySQL 端口或账号不同，可用环境变量覆盖：`DB_URL=jdbc:mysql://127.0.0.1:3306/saas_system?...`、`DB_USERNAME`、`DB_PASSWORD`（生产 `/opt/saas/env` 即如此覆盖）；运行 `mvn test` 的测试库地址在测试类属性中，默认 3306。
 
 ```bash
 # 1. 编译打包（根目录）
