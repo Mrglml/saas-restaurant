@@ -24,6 +24,12 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
     int closeIfCreated(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
                        @Param("reason") String reason, @Param("time") LocalDateTime time);
 
+    /** 商户完成订单（出餐/结单）：仅 PAID → COMPLETED。 */
+    @Update("UPDATE trade_order SET status = 'COMPLETED', updated_at = #{time} "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'PAID'")
+    int markCompleted(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                      @Param("time") LocalDateTime time);
+
     @Update("UPDATE trade_order SET release_done = 1, updated_at = CURRENT_TIMESTAMP "
             + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}")
     int markReleaseDone(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo);

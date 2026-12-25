@@ -231,6 +231,10 @@ export interface OrderSummaryVO {
   orderType: string
   activityId?: number
   groupId?: number
+  tableId?: number
+  tableNo?: string
+  guestCount?: number
+  remark?: string
   status: string
   storeId?: number
   memberId?: number
@@ -728,12 +732,31 @@ export interface OrderCreateVO {
   orderNo: string
   payNo?: string
   status: string
+  orderType?: string
+  tableId?: number
+  tableNo?: string
+  guestCount?: number
+  remark?: string
   totalAmount?: string
   promoAmount?: string
   couponAmount?: string
   pointsAmount?: string
   payableAmount: string
   usedPoints?: number
+}
+
+/** 扫码点餐桌台（qrToken 为桌贴二维码凭证） */
+export interface DiningTableVO {
+  id: number
+  tenantId?: number
+  storeId: number
+  tableNo: string
+  name?: string
+  capacity?: number
+  qrToken: string
+  status: number
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface CalculateResultVO {

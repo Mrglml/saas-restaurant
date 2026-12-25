@@ -256,6 +256,34 @@ public class PayService {
         PayPayment p = find(ctx.getTenantId(), req.getPayNo().trim());
         if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
         checkAccess(ctx, p);
+        return doNotify(ctx.getTenantId(), req);
+    }
+
+    /**
+     * C 端扫码点餐内部模拟支付（渠道直接成功）：仅由 trade 内部接口调用。
+     * 按租户 + 支付单号定位，金额必须与支付单一致；支付成功通知 trade orderPaid 与后台 mockNotify 同一链路。
+     */
+    public PayApiDtos.PaymentVO mockPay(Long tenantId, String payNo, BigDecimal amount) {
+        if (tenantId == null || !StringUtils.hasText(payNo) || amount == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/payNo/amount 必填");
+        }
+        PayDtos.NotifyReq req = new PayDtos.NotifyReq();
+        req.setPayNo(payNo.trim());
+        req.setAmount(amount);
+        req.setSuccess(true);
+        doNotify(tenantId, req);
+        PayPayment latest = find(tenantId, payNo.trim());
+        if (latest == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + payNo);
+        return toVO(latest);
+    }
+
+    /** 回调核心（渠道无关）：验金额 → 条件更新状态 → 业务通知 → 写回调日志。 */
+    private PayDtos.NotifyVO doNotify(Long tenantId, PayDtos.NotifyReq req) {
+        if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "payNo/amount 必填");
+        }
+        PayPayment p = find(tenantId, req.getPayNo().trim());
+        if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
         boolean success = req.getSuccess() == null || req.getSuccess();
         boolean revertableTopup = false;
         try {

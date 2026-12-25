@@ -84,6 +84,13 @@ public class TradeController {
         return R.ok(orderService.cancel(UserContextHolder.require(), orderNo, req == null ? null : req.getReason()));
     }
 
+    /** 完成订单（PAID → COMPLETED，堂食出餐/结单）。 */
+    @PostMapping("/orders/{orderNo}/complete")
+@RequiresPermission("trade:order:write")
+    public R<TradeDtos.OrderVO> complete(@PathVariable("orderNo") String orderNo) {
+        return R.ok(orderService.complete(UserContextHolder.require(), orderNo));
+    }
+
     @PostMapping("/orders/{orderNo}/refund")
 @RequiresPermission("trade:order:refund")
     public R<TradeDtos.RefundResultVO> refund(@PathVariable("orderNo") String orderNo,

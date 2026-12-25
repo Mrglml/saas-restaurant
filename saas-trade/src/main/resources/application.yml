@@ -52,6 +52,14 @@ saas:
     url: ${SAAS_MARKETING_URL:http://localhost:8107}
   pay:
     url: ${SAAS_PAY_URL:http://localhost:8109}
+  jwt:
+    # 与网关/认证共用同一密钥；C 端会话令牌在内部再派生独立密钥，双向不可与后台 JWT 混用
+    secret: ${JWT_SECRET:saas-dev-only-jwt-secret-change-me-0123456789}
+  c:
+    # C 端扫码会话有效期（小时）
+    session-hours: ${C_SESSION_HOURS:12}
+    # 演示环境手机号入会验证码（未接入短信通道，生产需替换为短信验证码校验）
+    member-code: ${C_MEMBER_CODE:123456}
   trade:
     order-expire-minutes: 15
     close-expired-enabled: true

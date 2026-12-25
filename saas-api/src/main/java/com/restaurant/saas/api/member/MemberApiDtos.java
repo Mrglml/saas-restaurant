@@ -162,4 +162,13 @@ public class MemberApiDtos {
         private Long segmentId;
         private Integer count;
     }
+
+    /** C 端扫码点餐手机号入会（JOIN_MEMBER 幂等：已有会员补全归属、不覆盖已有品牌/门店）。 */
+    @Data
+    public static class CustomerJoinReq {
+        private Long tenantId;
+        private Long storeId;
+        private String phone;
+        private String name;
+    }
 }

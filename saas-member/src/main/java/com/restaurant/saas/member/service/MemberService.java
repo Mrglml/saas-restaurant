@@ -226,6 +226,37 @@ public class MemberService {
         return toBrief(m);
     }
 
+    /**
+     * C 端扫码点餐手机号入会（JOIN_MEMBER 事件，幂等）：
+     * 新手机号落为本店会员（品牌取门店品牌）；已有会员不覆盖已有品牌/门店归属，仅补全空缺；
+     * 停用会员不允许登录入会。调用方（trade）已校验 C 会话与门店存在。
+     */
+    @Transactional
+    public MemberDtos.MemberBriefVO customerJoin(Long tenantId, Long storeId, String phone, String name) {
+        if (tenantId == null || storeId == null || storeId <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/storeId 必填");
+        }
+        if (!StringUtils.hasText(phone) || !PHONE.matcher(phone.trim()).matches()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
+        }
+        String p = phone.trim();
+        List<MemMember> exists = memberMapper.selectList(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenantId).eq(MemMember::getPhone, p));
+        if (!exists.isEmpty() && (exists.get(0).getStatus() == null || exists.get(0).getStatus() != 1)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用，请联系门店工作人员");
+        }
+        MemberDtos.CreateMemberReq req = new MemberDtos.CreateMemberReq();
+        req.setPhone(p);
+        String displayName = StringUtils.hasText(name) ? name.trim() : "扫码顾客";
+        req.setName(displayName.length() > 32 ? displayName.substring(0, 32) : displayName);
+        req.setRegisterStoreId(storeId);
+        MemMember m = doCreate(null, tenantId, req, true, "JOIN_MEMBER");
+        if (m.getStatus() == null || m.getStatus() != 1) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员已停用，请联系门店工作人员");
+        }
+        return toBrief(m);
+    }
+
     public InternalDtos.PointsCheckVO pointsCheck(InternalDtos.PointsCheckReq req) {
         if (req == null || req.getTenantId() == null || req.getMemberId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/memberId 不能为空");

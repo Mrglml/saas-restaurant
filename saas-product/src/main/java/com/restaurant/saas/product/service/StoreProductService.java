@@ -1,14 +1,18 @@
 package com.restaurant.saas.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.restaurant.saas.api.org.OrgStoreDTO;
+import com.restaurant.saas.api.product.ProductApiDtos;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.product.dto.InternalDtos;
 import com.restaurant.saas.product.dto.ProductDtos;
+import com.restaurant.saas.product.entity.ProdCategory;
 import com.restaurant.saas.product.entity.ProdProduct;
 import com.restaurant.saas.product.entity.ProdProductStore;
 import com.restaurant.saas.product.entity.ProdSku;
+import com.restaurant.saas.product.mapper.ProdCategoryMapper;
 import com.restaurant.saas.product.mapper.ProdProductMapper;
 import com.restaurant.saas.product.mapper.ProdProductStoreMapper;
 import com.restaurant.saas.product.mapper.ProdSkuMapper;
@@ -32,16 +36,19 @@ public class StoreProductService {
     private final ProdProductMapper productMapper;
     private final ProdProductStoreMapper storeMapper;
     private final ProdSkuMapper skuMapper;
+    private final ProdCategoryMapper categoryMapper;
     private final OrgStoreLookupService orgLookup;
     private final ProductCache productCache;
     private final ProductService productService;
 
     public StoreProductService(ProdProductMapper productMapper, ProdProductStoreMapper storeMapper,
-                               ProdSkuMapper skuMapper, OrgStoreLookupService orgLookup,
+                               ProdSkuMapper skuMapper, ProdCategoryMapper categoryMapper,
+                               OrgStoreLookupService orgLookup,
                                ProductCache productCache, ProductService productService) {
         this.productMapper = productMapper;
         this.storeMapper = storeMapper;
         this.skuMapper = skuMapper;
+        this.categoryMapper = categoryMapper;
         this.orgLookup = orgLookup;
         this.productCache = productCache;
         this.productService = productService;
@@ -125,6 +132,94 @@ public class StoreProductService {
         vo.setStoreStatus(row.getStatus());
         vo.setProductStatus(p.getStatus());
         vo.setStock(row.getStock());
+        return vo;
+    }
+
+    // ===================== C 端扫码点餐菜单 =====================
+
+    /**
+     * C 端菜单：仅返回启用分类与门店在售（商品启用 + 门店上架）商品；
+     * 价格取门店生效价（改价优先，否则起售 SKU / 建议价），库存 <=0 标记估清；SKU 按 sort/id 排序。
+     */
+    public ProductApiDtos.MenuVO menu(Long tenantId, Long storeId) {
+        if (tenantId == null || storeId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/storeId 必填");
+        }
+        OrgStoreDTO store = orgLookup.requireStore(tenantId, storeId);
+        if (store.getStatus() != null && store.getStatus() == 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "门店已停用，暂不接待点餐");
+        }
+        List<ProductDtos.StoreProductVO> all = loadStoreProducts(tenantId, storeId);
+        Map<Long, List<ProdSku>> skuMap = new HashMap<>();
+        List<Long> onSaleIds = new ArrayList<>();
+        for (ProductDtos.StoreProductVO vo : all) {
+            boolean onSale = vo.getProductStatus() != null && vo.getProductStatus() == 1
+                    && vo.getStoreStatus() != null && vo.getStoreStatus() == 1;
+            if (onSale) onSaleIds.add(vo.getProductId());
+        }
+        if (!onSaleIds.isEmpty()) {
+            for (ProdSku sku : skuMapper.selectList(new LambdaQueryWrapper<ProdSku>()
+                    .eq(ProdSku::getTenantId, tenantId).eq(ProdSku::getStatus, 1)
+                    .in(ProdSku::getProductId, onSaleIds)
+                    .orderByAsc(ProdSku::getSort).orderByAsc(ProdSku::getId))) {
+                skuMap.computeIfAbsent(sku.getProductId(), k -> new ArrayList<>()).add(sku);
+            }
+        }
+        Map<Long, ProductApiDtos.MenuCategory> catMap = new java.util.LinkedHashMap<>();
+        for (ProdCategory c : categoryMapper.selectList(new LambdaQueryWrapper<ProdCategory>()
+                .eq(ProdCategory::getTenantId, tenantId).eq(ProdCategory::getStatus, 1)
+                .orderByAsc(ProdCategory::getSort).orderByAsc(ProdCategory::getId))) {
+            ProductApiDtos.MenuCategory mc = new ProductApiDtos.MenuCategory();
+            mc.setId(c.getId());
+            mc.setName(c.getName());
+            mc.setSort(c.getSort());
+            catMap.put(c.getId(), mc);
+        }
+        ProductApiDtos.MenuCategory other = null;
+        for (ProductDtos.StoreProductVO vo : all) {
+            if (!onSaleIds.contains(vo.getProductId())) continue;
+            ProductApiDtos.MenuProduct mp = new ProductApiDtos.MenuProduct();
+            mp.setProductId(vo.getProductId());
+            mp.setName(vo.getProductName());
+            mp.setSpec(vo.getSpec());
+            mp.setUnit(vo.getUnit());
+            mp.setImage(vo.getImage());
+            Long categoryId = vo.getCategoryId() == null ? 0L : vo.getCategoryId();
+            mp.setCategoryId(categoryId);
+            mp.setPrice(vo.getEffectivePrice());
+            mp.setMemberDiscount(Boolean.TRUE.equals(vo.getJoinMemberDiscount()));
+            int stock = vo.getStock() == null ? 0 : Math.max(vo.getStock(), 0);
+            mp.setStock(stock);
+            mp.setSoldOut(stock <= 0);
+            boolean override = Boolean.TRUE.equals(vo.getPriceOverride());
+            for (ProdSku sku : skuMap.getOrDefault(vo.getProductId(), Collections.emptyList())) {
+                if (sku.getPrice() == null) continue;
+                ProductApiDtos.MenuSku ms = new ProductApiDtos.MenuSku();
+                ms.setSkuId(sku.getId());
+                ms.setName(sku.getName() == null ? "" : sku.getName());
+                ms.setPrice(override && vo.getSalePrice() != null ? vo.getSalePrice() : sku.getPrice());
+                ms.setSort(sku.getSort());
+                mp.getSkus().add(ms);
+            }
+            ProductApiDtos.MenuCategory target = catMap.get(categoryId);
+            if (target == null) {
+                // 分类被停用或商品未归类：归入「其他」，避免在售商品从菜单消失
+                if (other == null) {
+                    other = new ProductApiDtos.MenuCategory();
+                    other.setId(0L);
+                    other.setName("其他");
+                    other.setSort(Integer.MAX_VALUE);
+                }
+                target = other;
+            }
+            target.getProducts().add(mp);
+        }
+        ProductApiDtos.MenuVO vo = new ProductApiDtos.MenuVO();
+        vo.setStoreId(storeId);
+        for (ProductApiDtos.MenuCategory mc : catMap.values()) {
+            if (!mc.getProducts().isEmpty()) vo.getCategories().add(mc);
+        }
+        if (other != null && !other.getProducts().isEmpty()) vo.getCategories().add(other);
         return vo;
     }
 

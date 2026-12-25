@@ -452,6 +452,36 @@ class PayServiceTest {
         assertThat(notFound.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode());
     }
 
+    @Test
+    @DisplayName("C 端内部模拟支付 mockPay：无需后台登录态，按租户+单号+金额走成功回调；参数缺失 40001、金额不符 40903、单号不存在 40401")
+    void mockPayInternalForCEnd() {
+        String payNo = newPayment("ORDER", "O202612170021", "88.00");
+        UserContextHolder.clear();
+
+        PayApiDtos.PaymentVO vo = payService.mockPay(TENANT, payNo, new BigDecimal("88.00"));
+        assertThat(vo.getStatus()).isEqualTo("SUCCESS");
+        verify(tradeFeignClient, times(1)).orderPaid(eq("O202612170021"), any());
+        assertThat(payStatus(payNo)).isEqualTo("SUCCESS");
+        assertThat(logCount(payNo)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT process_result FROM pay_notify_log WHERE pay_no = ?", String.class, payNo))
+                .isEqualTo("ORDER:PAID");
+
+        assertThat(catchThrowableOfType(() -> payService.mockPay(null, payNo, new BigDecimal("88.00")), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, " ", new BigDecimal("88.00")), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+        assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, payNo, null), BizException.class).getCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+
+        String payNo2 = newPayment("ORDER", "O202612170022", "66.00");
+        assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, payNo2, new BigDecimal("1.00")), BizException.class).getCode())
+                .isEqualTo(ErrorCode.PAY_AMOUNT_MISMATCH.getCode());
+        verify(tradeFeignClient, never()).orderPaid(eq("O202612170022"), any());
+
+        assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, "PT-NONE", new BigDecimal("1.00")), BizException.class).getCode())
+                .isEqualTo(ErrorCode.NOT_FOUND.getCode());
+    }
+
     // ===================== 关单 =====================
 
     @Test

@@ -22,6 +22,10 @@ public interface MemberFeignClient {
     MemberApiDtos.MemberBrief getMember(@PathVariable("id") Long id,
                                         @RequestParam("tenantId") Long tenantId);
 
+    /** C 端扫码点餐手机号入会（JOIN_MEMBER 幂等，归属门店=当前扫码门店）。 */
+    @PostMapping("/c/join")
+    MemberApiDtos.MemberBrief customerJoin(@RequestBody MemberApiDtos.CustomerJoinReq req);
+
     /** ids 用英文逗号分隔。 */
     @GetMapping("/members/batch")
     List<MemberApiDtos.MemberBrief> batchMembers(@RequestParam("tenantId") Long tenantId,

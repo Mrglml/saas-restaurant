@@ -87,6 +87,7 @@ import {
   Document,
   FolderOpened,
   Goods,
+  Grid,
   List,
   MagicStick,
   Menu,
@@ -186,6 +187,7 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { path: '/trade/cart', label: '购物车', icon: markRaw(ShoppingCart) },
       { path: '/trade/orders', label: '订单管理', icon: markRaw(List) },
+      { path: '/trade/tables', label: '桌台点餐码', icon: markRaw(Grid) },
       {
         path: '/trade/topup',
         label: '充值与模拟支付',

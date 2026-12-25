@@ -36,6 +36,12 @@ public class PayApiDtos {
     }
 
     @Data
+    public static class MockPayReq {
+        private Long tenantId;
+        private BigDecimal amount;
+    }
+
+    @Data
     public static class RefundReq {
         private Long tenantId;
         private String payNo;

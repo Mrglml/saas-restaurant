@@ -99,11 +99,64 @@ public class OrderService {
         if (req.getStoreId() == null) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
         support.assertStoreAccess(ctx, req.getStoreId());
         support.assertMemberAccess(ctx, req.getMemberId());
+        return createInternal(ctx.getTenantId(), token, req, null);
+    }
+
+    /** 堂食（扫码点餐）下单元数据：桌台快照 + 人数 + 备注；普通订单为 null。 */
+    public static class DineInMeta {
+        private final Long tableId;
+        private final String tableNo;
+        private final int guestCount;
+        private final String remark;
+
+        public DineInMeta(Long tableId, String tableNo, Integer guestCount, String remark) {
+            this.tableId = tableId == null ? 0L : tableId;
+            this.tableNo = tableNo == null ? "" : tableNo;
+            int gc = guestCount == null ? 1 : guestCount;
+            if (gc < 1 || gc > 99) throw new BizException(ErrorCode.BAD_REQUEST, "就餐人数范围 1~99");
+            this.guestCount = gc;
+            String r = remark == null ? "" : remark.trim();
+            if (r.length() > 200) throw new BizException(ErrorCode.BAD_REQUEST, "备注不能超过 200 字");
+            this.remark = r;
+        }
+    }
+
+    /**
+     * C 端扫码点餐堂食下单：调用方已校验 C 会话（租户/门店/桌台），游客可直接下单（memberId=0）；
+     * 游客不支持券/积分；其余计价、锁券、扣积分、预扣库存、幂等与普通订单完全一致。
+     */
+    public TradeDtos.OrderCreateVO createDineIn(Long tenantId, Long storeId, Long memberId, String idempotencyKey,
+                                                DineInMeta meta, TradeDtos.OrderCreateReq req) {
+        if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        if (!StringUtils.hasText(idempotencyKey)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请求头 Idempotency-Key 必填");
+        }
+        String token = idempotencyKey.trim();
+        if (token.length() > 64) throw new BizException(ErrorCode.BAD_REQUEST, "Idempotency-Key 长度不能超过 64");
+        if (meta == null) throw new BizException(ErrorCode.BAD_REQUEST, "堂食桌台信息不能为空");
+        req.setStoreId(storeId);
+        long mid = memberId == null || memberId <= 0 ? 0L : memberId;
+        req.setMemberId(mid);
+        if (mid <= 0) {
+            if (req.getCouponInstanceId() != null && req.getCouponInstanceId() > 0) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "游客下单不能使用优惠券，请先手机号入会");
+            }
+            if (req.getUsePoints() != null && req.getUsePoints() > 0) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "游客下单不能使用积分，请先手机号入会");
+            }
+            req.setCouponInstanceId(null);
+            req.setUsePoints(0);
+        }
+        return createInternal(tenantId, token, req, meta);
+    }
+
+    private TradeDtos.OrderCreateVO createInternal(Long tenantId, String token, TradeDtos.OrderCreateReq req,
+                                                   DineInMeta meta) {
+        if (req.getStoreId() == null) throw new BizException(ErrorCode.BAD_REQUEST, "storeId 必填");
         TradeCalcService.validateItems(req.getItems());
         long memberId = req.getMemberId() == null ? 0L : req.getMemberId();
         if (memberId < 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");
-        Long tenantId = ctx.getTenantId();
-        String reqHash = requestHash(req);
+        String reqHash = requestHash(req, meta);
 
         TradeOrder existing = support.findByToken(tenantId, token);
         if (existing != null) {
@@ -125,9 +178,13 @@ public class OrderService {
         order.setStoreId(req.getStoreId());
         order.setBrandId(store.getBrandId() == null ? 0L : store.getBrandId());
         order.setMemberId(memberId);
-        order.setOrderType("NORMAL");
+        order.setOrderType(meta == null ? "NORMAL" : "DINE_IN");
         order.setActivityId(0L);
         order.setGroupId(0L);
+        order.setTableId(meta == null ? 0L : meta.tableId);
+        order.setTableNo(meta == null ? "" : TradeSupport.truncate(meta.tableNo, 32));
+        order.setGuestCount(meta == null ? 0 : meta.guestCount);
+        order.setRemark(meta == null ? "" : TradeSupport.truncate(meta.remark, 255));
         order.setStatus("CREATED");
         order.setTotalAmount(TradeSupport.scale2(null));
         order.setPromoAmount(TradeSupport.scale2(null));
@@ -290,7 +347,7 @@ public class OrderService {
             }
             throw new BizException(ErrorCode.IDEMPOTENT_PROCESSING, "相同请求处理中，请稍后重试");
         }
-        if (!"NORMAL".equals(order.getOrderType())) {
+        if (!"NORMAL".equals(order.getOrderType()) && !"DINE_IN".equals(order.getOrderType())) {
             throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT, "幂等键已被其他请求使用");
         }
         try {
@@ -354,13 +411,18 @@ public class OrderService {
         }
     }
 
-    private String requestHash(TradeDtos.OrderCreateReq req) {
+    private String requestHash(TradeDtos.OrderCreateReq req, DineInMeta meta) {
         StringBuilder sb = new StringBuilder();
         sb.append("store=").append(req.getStoreId());
         sb.append(";member=").append(req.getMemberId() == null ? 0 : req.getMemberId());
         sb.append(";coupon=").append(req.getCouponInstanceId() == null ? 0 : req.getCouponInstanceId());
         sb.append(";points=").append(req.getUsePoints() == null ? 0 : req.getUsePoints());
         sb.append(";calcHash=").append(req.getCalcHash() == null ? "" : req.getCalcHash().trim());
+        if (meta != null) {
+            sb.append(";table=").append(meta.tableId);
+            sb.append(";guest=").append(meta.guestCount);
+            sb.append(";remark=").append(meta.remark);
+        }
         List<String> its = new ArrayList<>();
         for (TradeDtos.OrderItemReq it : req.getItems()) {
             its.add(it.getProductId() + ":" + (it.getSkuId() == null ? 0 : it.getSkuId()) + ":" + it.getQty());
@@ -490,6 +552,11 @@ public class OrderService {
         TradeDtos.OrderCreateVO vo = new TradeDtos.OrderCreateVO();
         vo.setOrderNo(o.getOrderNo());
         vo.setStatus(o.getStatus());
+        vo.setOrderType(o.getOrderType());
+        vo.setTableId(o.getTableId());
+        vo.setTableNo(o.getTableNo());
+        vo.setGuestCount(o.getGuestCount());
+        vo.setRemark(o.getRemark());
         vo.setTotalAmount(o.getTotalAmount());
         vo.setPromoAmount(o.getPromoAmount());
         vo.setCouponAmount(o.getCouponAmount());
@@ -510,6 +577,11 @@ public class OrderService {
         TradeOrder o = support.requireOrderByNo(ctx.getTenantId(), orderNo);
         support.checkAccess(ctx, o);
         return toVO(o);
+    }
+
+    /** 按租户 + 订单号读取详情（C 端等调用方已自行完成归属校验）。 */
+    public TradeDtos.OrderVO detail(Long tenantId, String orderNo) {
+        return toVO(support.requireOrderByNo(tenantId, orderNo));
     }
 
     /** 内部只读摘要（AI 客服查订单工具）：按租户 + 订单号查询，不做数据范围校验（调用方为同租户内部服务）。 */
@@ -578,6 +650,10 @@ public class OrderService {
             vo.setOrderType(o.getOrderType());
             vo.setActivityId(o.getActivityId());
             vo.setGroupId(o.getGroupId());
+            vo.setTableId(o.getTableId());
+            vo.setTableNo(o.getTableNo());
+            vo.setGuestCount(o.getGuestCount());
+            vo.setRemark(o.getRemark());
             vo.setStatus(o.getStatus());
             vo.setStoreId(o.getStoreId());
             vo.setMemberId(o.getMemberId());
@@ -607,6 +683,10 @@ public class OrderService {
         vo.setOrderType(o.getOrderType());
         vo.setActivityId(o.getActivityId());
         vo.setGroupId(o.getGroupId());
+        vo.setTableId(o.getTableId());
+        vo.setTableNo(o.getTableNo());
+        vo.setGuestCount(o.getGuestCount());
+        vo.setRemark(o.getRemark());
         vo.setStatus(o.getStatus());
         vo.setTotalAmount(o.getTotalAmount());
         vo.setPromoAmount(o.getPromoAmount());
@@ -664,6 +744,16 @@ public class OrderService {
     public TradeDtos.OrderVO cancel(UserContext ctx, String orderNo, String reason) {
         TradeOrder o = support.requireOrderByNo(ctx.getTenantId(), orderNo);
         support.checkAccess(ctx, o);
+        return doCancel(o, reason);
+    }
+
+    /** C 端取消本人会话下的待支付堂食订单（订单归属由调用方按 C 会话校验）。 */
+    public TradeDtos.OrderVO cancelDineIn(Long tenantId, String orderNo, String reason) {
+        TradeOrder o = support.requireOrderByNo(tenantId, orderNo);
+        return doCancel(o, reason);
+    }
+
+    private TradeDtos.OrderVO doCancel(TradeOrder o, String reason) {
         if ("CLOSED".equals(o.getStatus())) {
             return toVO(o);
         }
@@ -672,12 +762,30 @@ public class OrderService {
         }
         String r = StringUtils.hasText(reason) ? TradeSupport.truncate(reason.trim(), 32) : "USER_CANCEL";
         int rows = orderMapper.closeIfCreated(o.getTenantId(), o.getOrderNo(), r, LocalDateTime.now());
-        TradeOrder latest = support.requireOrderByNo(o.getTenantId(), orderNo);
+        TradeOrder latest = support.requireOrderByNo(o.getTenantId(), o.getOrderNo());
         if (rows == 0 && !"CLOSED".equals(latest.getStatus())) {
             throw new BizException(ErrorCode.STATE_CHANGED, "订单状态已变化，无法取消");
         }
         releaseOrder(latest);
-        return toVO(support.requireOrderByNo(o.getTenantId(), orderNo));
+        return toVO(support.requireOrderByNo(o.getTenantId(), o.getOrderNo()));
+    }
+
+    /** 商户完成订单（PAID → COMPLETED，堂食出餐/结单）：按后台数据范围校验，幂等。 */
+    public TradeDtos.OrderVO complete(UserContext ctx, String orderNo) {
+        TradeOrder o = support.requireOrderByNo(ctx.getTenantId(), orderNo);
+        support.checkAccess(ctx, o);
+        if ("COMPLETED".equals(o.getStatus())) {
+            return toVO(o);
+        }
+        if (!"PAID".equals(o.getStatus())) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "仅已支付订单可完成，当前状态: " + o.getStatus());
+        }
+        int rows = orderMapper.markCompleted(o.getTenantId(), o.getOrderNo(), LocalDateTime.now());
+        TradeOrder latest = support.requireOrderByNo(o.getTenantId(), o.getOrderNo());
+        if (rows == 0 && !"COMPLETED".equals(latest.getStatus())) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "订单状态已变化，无法完成");
+        }
+        return toVO(latest);
     }
 
     /** 关单后释放：库存 / 积分 / 券 / 关支付单；release_done 幂等。 */

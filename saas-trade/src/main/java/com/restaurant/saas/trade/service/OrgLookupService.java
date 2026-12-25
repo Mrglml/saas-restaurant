@@ -40,6 +40,29 @@ public class OrgLookupService {
         }
     }
 
+    /** 取某品牌下的门店 ID（桌台列表按品牌范围收敛用）。 */
+    public java.util.List<Long> listStoreIdsByBrand(Long tenantId, Long brandId) {
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        if (tenantId == null || brandId == null) return ids;
+        try {
+            java.util.List<OrgStoreDTO> stores = orgFeignClient.listStores(null, brandId);
+            if (stores != null) {
+                for (OrgStoreDTO s : stores) {
+                    if (s != null && tenantId.equals(s.getTenantId()) && brandId.equals(s.getBrandId())
+                            && s.getId() != null) {
+                        ids.add(s.getId());
+                    }
+                }
+            }
+            return ids;
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("查询品牌门店失败 brandId={}", brandId, e);
+            throw new BizException(ErrorCode.SERVICE_BUSY, "组织服务不可用");
+        }
+    }
+
     /** 校验当前用户是否能操作该门店（ALL/BRAND/STORE）。 */
     public OrgStoreDTO checkStoreAccess(UserContext ctx, Long storeId) {
         OrgStoreDTO store = requireStore(ctx.getTenantId(), storeId);

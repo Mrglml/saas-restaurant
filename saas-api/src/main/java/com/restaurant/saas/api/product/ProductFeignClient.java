@@ -25,6 +25,11 @@ public interface ProductFeignClient {
     @PostMapping("/stock/settle")
     ProductApiDtos.StockOpResult settle(@RequestBody ProductApiDtos.StockOpReq req);
 
+    /** C 端扫码点餐菜单：门店在售分类 + 商品（生效价/规格/估清）。 */
+    @GetMapping("/menu")
+    ProductApiDtos.MenuVO menu(@RequestParam("tenantId") Long tenantId,
+                               @RequestParam("storeId") Long storeId);
+
     /** 经营洞察：在售商品目录规模（租户在售 SPU 数 + 指定门店在售商品数）。 */
     @GetMapping("/insight/catalog")
     InsightApiDtos.ProductCatalog insightCatalog(@RequestParam("tenantId") Long tenantId,

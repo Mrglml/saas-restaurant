@@ -58,4 +58,44 @@ public class ProductApiDtos {
         private Boolean success;
         private List<Failed> failed = new ArrayList<>();
     }
+
+    // ===================== C 端扫码点餐菜单（/internal/product/menu） =====================
+
+    @Data
+    public static class MenuSku {
+        private Long skuId;
+        private String name;
+        private BigDecimal price;
+        private Integer sort;
+    }
+
+    @Data
+    public static class MenuProduct {
+        private Long productId;
+        private String name;
+        private String spec;
+        private String unit;
+        private String image;
+        private Long categoryId;
+        /** 门店生效价（门店改价优先；否则取起售 SKU 价/建议价） */
+        private BigDecimal price;
+        private Boolean memberDiscount;
+        private Integer stock;
+        private Boolean soldOut;
+        private List<MenuSku> skus = new ArrayList<>();
+    }
+
+    @Data
+    public static class MenuCategory {
+        private Long id;
+        private String name;
+        private Integer sort;
+        private List<MenuProduct> products = new ArrayList<>();
+    }
+
+    @Data
+    public static class MenuVO {
+        private Long storeId;
+        private List<MenuCategory> categories = new ArrayList<>();
+    }
 }

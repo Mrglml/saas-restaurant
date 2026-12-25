@@ -56,7 +56,8 @@ spring:
         - id: saas-trade
           uri: ${SAAS_TRADE_URL:http://localhost:8108}
           predicates:
-            - Path=/api/trade/**
+            # /api/trade/** 后台交易接口；/api/c/** C 端扫码点餐接口（网关放行，服务内按 C 会话令牌校验）
+            - Path=/api/trade/**,/api/c/**
         - id: saas-pay
           uri: ${SAAS_PAY_URL:http://localhost:8109}
           predicates:

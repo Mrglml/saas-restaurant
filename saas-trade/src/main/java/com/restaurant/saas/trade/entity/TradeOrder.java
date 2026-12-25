@@ -24,6 +24,13 @@ public class TradeOrder {
     private String orderType;
     private Long activityId;
     private Long groupId;
+    /** 堂食（扫码点餐）下单时的桌台快照；非堂食订单为 0 / 空串 */
+    private Long tableId;
+    private String tableNo;
+    /** 堂食就餐人数（0 表示未填写） */
+    private Integer guestCount;
+    /** 顾客备注（≤200 字） */
+    private String remark;
     private String status;
     private BigDecimal totalAmount;
     private BigDecimal promoAmount;
