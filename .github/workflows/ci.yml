@@ -8,8 +8,20 @@ on:
 
 jobs:
   backend:
-    name: 后端测试（JDK 8 + H2）
+    name: 后端测试（JDK 8 + MySQL 8）
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=30
     steps:
       - uses: actions/checkout@v4
       - name: Setup JDK 8
@@ -18,8 +30,11 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
-      - name: mvn test（13 模块，H2 + Flyway，无外部中间件依赖）
+      - name: mvn test（13 模块，MySQL 8 测试库 + Flyway）
         run: mvn -B test
+        env:
+          DB_USERNAME: root
+          DB_PASSWORD: root
       - name: 上传 surefire 测试报告
         if: always()
         uses: actions/upload-artifact@v4

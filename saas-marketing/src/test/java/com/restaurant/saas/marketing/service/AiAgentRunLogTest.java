@@ -19,6 +19,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,8 +50,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 营销 Agent 执行记录落库（ai_agent_run）与历史接口测试：
  * 规则规划落库 + 列表/详情接口、LLM 工具循环落库、LLM 失败降级落库、详情不存在/未登录、轨迹字段完整性。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_marketing_agent_log_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

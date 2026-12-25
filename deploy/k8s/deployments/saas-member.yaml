@@ -45,6 +45,8 @@ spec:
           env:
             - name: JAVA_OPTS
               value: "-Xms512m -Xmx1024m -XX:MaxMetaspaceSize=256m -Duser.timezone=Asia/Shanghai"
+            - name: DB_URL
+              value: "jdbc:mysql://mysql:3306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
           resources:
             requests:
               cpu: "512m"

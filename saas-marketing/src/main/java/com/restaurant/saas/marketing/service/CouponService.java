@@ -266,7 +266,8 @@ public class CouponService {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/activityId/memberId/bizNo 必填");
         }
         MktActivity tpl = requireType(tenantId, activityId, "COUPON");
-        LocalDateTime now = LocalDateTime.now();
+        // 券有效期列为秒精度，统一截断纳秒，避免 MySQL 对小数秒四舍五入后 validFrom 略大于当前时间
+        LocalDateTime now = LocalDateTime.now().withNano(0);
         List<MktCouponGrantLog> existed = grantLogMapper.selectList(new LambdaQueryWrapper<MktCouponGrantLog>()
                 .eq(MktCouponGrantLog::getTenantId, tenantId)
                 .eq(MktCouponGrantLog::getActivityId, activityId)
@@ -470,7 +471,7 @@ public class CouponService {
         if ("LOCKED".equals(inst.getStatus()) && req.getOrderNo().equals(inst.getLockedOrderNo())) {
             return opResp(inst);
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now().withNano(0);
         if (!"UNUSED".equals(inst.getStatus())) {
             throw new BizException(ErrorCode.COUPON_UNAVAILABLE, "券状态不可用: " + inst.getStatus());
         }

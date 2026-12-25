@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -31,11 +32,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 系统模块（认证聚合 / 用户分页 / 配置 / 角色 / 菜单 / 内部接口）集成测试：
- * 真实 H2 + Flyway + MockMvc，覆盖租户+账号+角色数据范围聚合、停用/不存在租户与账号、
+ * 真实 MySQL 测试库 + Flyway + MockMvc，覆盖租户+账号+角色数据范围聚合、停用/不存在租户与账号、
  * 多角色取最高数据范围与品牌门店归属、配置租户优先于平台默认、分页与筛选、内部接口协议。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_system_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_system_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.demo.init-passwords=false",
         "logging.level.root=WARN"
 })

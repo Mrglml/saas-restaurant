@@ -5,11 +5,11 @@ spring:
   application:
     name: saas-insight
   datasource:
-    # 默认本地/测试用 H2；部署时通过环境变量切 MySQL（DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD）
-    driver-class-name: ${DB_DRIVER:org.h2.Driver}
-    url: ${DB_URL:jdbc:h2:mem:saas_insight;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
-    username: ${DB_USERNAME:sa}
-    password: ${DB_PASSWORD:}
+    # 本机默认直连 MySQL（本机账号/库初始化见 README）；生产通过 DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD 覆盖
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/saas_insight?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:saas}
+    password: ${DB_PASSWORD:saas123456}
   flyway:
     enabled: true
     locations: "classpath:db/migration"

@@ -14,6 +14,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,12 +32,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * AI 智能客服（推荐点餐）集成测试（真实 H2 + Flyway + Mock OrgFeignClient；未配置 AI_API_KEY → 内置规则推荐）：
+ * AI 智能客服（推荐点餐）集成测试（真实 MySQL 测试库 + Flyway + Mock OrgFeignClient；未配置 AI_API_KEY → 内置规则推荐）：
  * 预算/人数搭配（总价不超预算）、不辣/辣口味、面/饭筛选、纯饮品/小食、门店 FAQ、预算不足兜底、空菜单、
  * 参数与数据范围校验、MockMvc 接口与未登录拦截。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_product_ai_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc
@@ -60,10 +62,10 @@ class AiOrderAssistantTest {
         jdbc.update("DELETE FROM prod_product_store");
         jdbc.update("DELETE FROM prod_product");
         jdbc.update("DELETE FROM prod_category");
-        jdbc.update("ALTER TABLE prod_category ALTER COLUMN id RESTART WITH 100");
-        jdbc.update("ALTER TABLE prod_product ALTER COLUMN id RESTART WITH 1000");
-        jdbc.update("ALTER TABLE prod_sku ALTER COLUMN id RESTART WITH 1000");
-        jdbc.update("ALTER TABLE prod_product_store ALTER COLUMN id RESTART WITH 1000");
+        jdbc.update("ALTER TABLE prod_category AUTO_INCREMENT = 100");
+        jdbc.update("ALTER TABLE prod_product AUTO_INCREMENT = 1000");
+        jdbc.update("ALTER TABLE prod_sku AUTO_INCREMENT = 1000");
+        jdbc.update("ALTER TABLE prod_product_store AUTO_INCREMENT = 1000");
         jdbc.update("INSERT INTO prod_category (id, tenant_id, parent_id, name, sort, status) VALUES "
                 + "(1,1,0,'招牌面食',1,1),(2,1,0,'饮品',2,1),(3,1,0,'特色米饭',3,1),(4,1,0,'小食',4,1)");
         jdbc.update("INSERT INTO prod_product (id, tenant_id, source, store_id, category_id, name, spec, unit, suggest_price, join_member_discount, status) VALUES "

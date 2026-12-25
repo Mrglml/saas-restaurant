@@ -14,7 +14,7 @@ public class MybatisPlusConfig {
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        PaginationInnerInterceptor page = new PaginationInnerInterceptor(DbType.H2);
+        PaginationInnerInterceptor page = new PaginationInnerInterceptor(DbType.MYSQL);
         page.setMaxLimit(100L);
         interceptor.addInnerInterceptor(page);
         return interceptor;

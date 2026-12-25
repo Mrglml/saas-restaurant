@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,10 +61,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * C 端扫码点餐全流程接口测试：桌台管理（数据范围）→ 扫码换取 C 会话 → 菜单 → 试算（游客禁券/积分）→ 堂食下单
  * （幂等重放/冲突、桌台人数备注快照）→ 模拟支付 → 商户完成订单 → 取消/超时关单 → 会话失效（重置二维码/停用/删除）
- * → 手机号入会/用券/积分 → 订单归属校验。真实 H2 + Flyway，远端 Feign 全部 Mock。
+ * → 手机号入会/用券/积分 → 订单归属校验。真实 MySQL 测试库 + Flyway，远端 Feign 全部 Mock。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_trade_customer_api_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

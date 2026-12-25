@@ -23,6 +23,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -57,14 +58,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 经营参谋 Agent 集成测试（真实 H2 + Flyway 落库，Mock 五个 Feign 下游与大模型）：
+ * 经营参谋 Agent 集成测试（真实 MySQL 测试库 + Flyway 落库，Mock 五个 Feign 下游与大模型）：
  * 规则诊断落库与报告结构、数据范围透传、交易数据源故障部分降级、LLM 工具循环（轨迹回放 + Token 记账）、
  * 零工具证据护栏、LLM 异常降级、历史分页/详情/越权、权限点与参数校验。
  * 夹具（每个周期返回同一组数据）：本期净营收 20000 / 100 单 / 复购率 15%，上期 26000 / 104 单 / 22.2%；
  * 门店 101 湖滨店 16000、102 城西店 4000；会员 200 人 / 沉睡 80 人（40%）；发券 50 核销 4（8%）；在售 20 动销 2。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_insight_agent_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_insight_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.insight.patrol.enabled=false",
         "logging.level.root=WARN"
 })

@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -33,12 +34,13 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
 /**
- * 会员规则集成测试：真实 H2 + Flyway 落库，仅组织 Feign 被 Mock。
+ * 会员规则集成测试：真实 MySQL 测试库 + Flyway 落库，仅组织 Feign 被 Mock。
  * 覆盖：DEFAULT &lt; TENANT &lt; BRAND &lt; STORE 生效合并、缓存命中与失效、写入 upsert + 审计、
  * 门店覆盖与重置、写/读访问控制、强制下发（TENANT/BRAND/STORE）对下层覆盖的清理、参数校验与事务原子性、审计分页隔离。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_member_rule_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)

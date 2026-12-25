@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -42,12 +43,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 拼团集成测试：真实 H2 + Flyway 落库，远端 Feign（org / product / marketing / member / pay）全部 Mock。
+ * 拼团集成测试：真实 MySQL 测试库 + Flyway 落库，远端 Feign（org / product / marketing / member / pay）全部 Mock。
  * 覆盖：开团成功落库（团 + 订单 + 明细 + 活动明细 + 团长记录）、活动/商品/限购校验、开团与参团库存/支付失败补偿、
  * 参团名额条件更新（OPEN→SUCCESS 满员）、重复参团/过期团/已满团/非本租户、查询降级、过期任务。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_trade_groupbuy_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })
