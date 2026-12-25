@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -32,11 +33,12 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 /**
- * 购物车集成测试（真实 H2 + Flyway，Mock ProductFeignClient 批量算价）：
+ * 购物车集成测试（真实 MySQL 测试库 + Flyway，Mock ProductFeignClient 批量算价）：
  * 加入/同商品合并数量（上限 99）、列表实时算价与小计、算价失败降级、改数量/删除/清空、租户隔离、参数校验。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_trade_cart_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

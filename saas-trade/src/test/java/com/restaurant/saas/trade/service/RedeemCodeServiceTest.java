@@ -12,6 +12,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -30,11 +31,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * 核销码服务集成测试：真实 H2 + Flyway + MyBatis-Plus，
+ * 核销码服务集成测试：真实 MySQL 测试库 + Flyway + MyBatis-Plus，
  * 覆盖生成校验与 bizNo 幂等、同/跨租户隔离、核销一码一次、过期自动置 EXPIRED、门店数据范围校验。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_trade_redeem_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

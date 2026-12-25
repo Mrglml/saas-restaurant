@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -21,11 +22,12 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.when;
 
 /**
- * C 端扫码入会测试（真实 H2 + Flyway）：新手机号幂等入会（JOIN_MEMBER 场景，默认称呼）、
+ * C 端扫码入会测试（真实 MySQL 测试库 + Flyway）：新手机号幂等入会（JOIN_MEMBER 场景，默认称呼）、
  * 已有会员不重复建档且不覆盖已有归属、停用会员拒绝入会、参数校验。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_member_customer_join_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",
         "saas.member.tag-auto-initial-delay-ms=3600000",

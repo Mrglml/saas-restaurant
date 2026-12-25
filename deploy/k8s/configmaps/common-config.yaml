@@ -19,6 +19,8 @@ data:
   SAAS_PAY_URL: "http://saas-pay:8109"
   SAAS_INSIGHT_URL: "http://saas-insight:8110"
   TZ: "Asia/Shanghai"
+  # 数据库驱动（MySQL 8；DB_URL 按服务指向各自 schema，账号密码在 saas-secret）
+  DB_DRIVER: "com.mysql.cj.jdbc.Driver"
   # 生产安全默认值：跳过演示种子、关闭演示密码初始化与模拟支付回调、日志 INFO
   SPRING_FLYWAY_LOCATIONS: "classpath:db/migration"
   SAAS_DEMO_INIT_PASSWORDS: "false"

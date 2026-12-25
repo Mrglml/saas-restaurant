@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,10 +39,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 交易域写路径数据范围测试：门店账号对非本店门店的试算/加购/下单/秒杀/拼团全部 40301，本店正常；品牌越权 40301。
- * 真实 H2 + Flyway + MockMvc；远端 Feign（org/product/marketing/member/pay）Mock。
+ * 真实 MySQL 测试库 + Flyway + MockMvc；远端 Feign（org/product/marketing/member/pay）Mock。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_trade_scope_api_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Arrays;
@@ -19,12 +20,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 /**
- * AUTO 标签自动打标集成测试：真实 H2 + Flyway 落库（不 Mock 任何依赖）。
+ * AUTO 标签自动打标集成测试：真实 MySQL 测试库 + Flyway 落库（不 Mock 任何依赖）。
  * 覆盖：保存即打标、幂等刷新、规则变更清理失效 AUTO 绑定、手工绑定保留、and/or/not 组合规则、
  * 停用/改 MANUAL 清理、非法规则校验、存量空规则标签跳过与失败汇总、多租户隔离与全量任务。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_member_tag_auto_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",
         "saas.member.tag-auto-initial-delay-ms=3600000",

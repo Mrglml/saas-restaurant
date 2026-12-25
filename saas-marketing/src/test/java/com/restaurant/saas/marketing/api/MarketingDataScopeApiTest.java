@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,11 +37,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 营销数据范围测试：列表/详情按数据范围收敛且保持一致：
- * 真实 H2 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
+ * 真实 MySQL 测试库 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
  * Org / Member Feign 被 Mock（品牌 1 门店 [101,102]；门店 101→会员[1001]、102→[1002]）。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_marketing_datascope_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

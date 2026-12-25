@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -35,12 +36,13 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 
 /**
- * 商品中心服务集成测试（真实 H2 + Flyway + MyBatis-Plus，Mock OrgFeignClient）：
+ * 商品中心服务集成测试（真实 MySQL 测试库 + Flyway + MyBatis-Plus，Mock OrgFeignClient）：
  * 分类树增删改校验、商品创建/更新/上下架权限与价格校验、SKU 生命周期、
  * 连锁商品下发（幂等/越权/失败明细）、批量价格查询各失败原因与生效价来源。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_product_service_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -63,10 +65,10 @@ class ProductServiceTest {
         jdbc.update("DELETE FROM prod_product_store");
         jdbc.update("DELETE FROM prod_product");
         jdbc.update("DELETE FROM prod_category");
-        jdbc.update("ALTER TABLE prod_category ALTER COLUMN id RESTART WITH 100");
-        jdbc.update("ALTER TABLE prod_product ALTER COLUMN id RESTART WITH 1000");
-        jdbc.update("ALTER TABLE prod_sku ALTER COLUMN id RESTART WITH 1000");
-        jdbc.update("ALTER TABLE prod_product_store ALTER COLUMN id RESTART WITH 1000");
+        jdbc.update("ALTER TABLE prod_category AUTO_INCREMENT = 100");
+        jdbc.update("ALTER TABLE prod_product AUTO_INCREMENT = 1000");
+        jdbc.update("ALTER TABLE prod_sku AUTO_INCREMENT = 1000");
+        jdbc.update("ALTER TABLE prod_product_store AUTO_INCREMENT = 1000");
         jdbc.update("INSERT INTO prod_category (id, tenant_id, parent_id, name, sort, status) VALUES "
                 + "(1,1,0,'招牌面食',1,1),(2,1,0,'饮品',2,1)");
         jdbc.update("INSERT INTO prod_product (id, tenant_id, source, store_id, category_id, name, spec, unit, suggest_price, join_member_discount, status) VALUES "

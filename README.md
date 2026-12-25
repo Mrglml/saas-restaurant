@@ -33,9 +33,9 @@
 
 | 形态 | 状态 | 说明 |
 |---|---|---|
-| 本地开发 / 测试 | 可用 | H2 内存库 + Flyway，无需外部中间件；10 个服务端口 `8100~8109`，前端 dev `5173` |
+| 本地开发 / 测试 | 可用 | 本机 MySQL 8 + Flyway（初始化见「快速开始」）；Redis / RocketMQ / Nacos 默认关闭；11 个服务端口 `8100~8110`，前端 dev `5173` |
 | 阿里云轻量 4核8G | 已实测 | Ubuntu 22.04 + JDK 8 + MySQL 8.0.46 + Redis 6.0.16 + RocketMQ 5.1.4 + Nacos 2.2.3 + Nginx；systemd 托管 10 个服务，健康检查通过 |
-| Docker Compose | 清单就绪，未实跑 | `deploy/docker-compose.yml`（10 个服务 + web）与 `deploy/docker-compose.mysql.yml` |
+| Docker Compose | 清单就绪，未实跑 | `deploy/docker-compose.yml`（MySQL 8 + 11 个服务 + web） |
 | Kubernetes | 清单就绪，未 apply | `deploy/k8s/`：Deployment、Service、Ingress、ConfigMap、Secret、HPA、PDB、`kustomization.yaml` |
 
 ## 平台简介
@@ -47,7 +47,7 @@
 - **Java 后端**：JDK 8 + Spring Boot 2.7.18 + Spring Cloud 2021.0.9 + Spring Cloud Alibaba 2021.0.5.0，13 个 Maven 模块（3 个基础模块 + 10 个服务）
 - **网关与调用**：Spring Cloud Gateway 统一入口，负责 JWT 校验、剥离伪造头并重建 `X-User-*` / `X-Permissions`、路由与操作日志脱敏上报；服务间只走 OpenFeign `/internal/**`（`X-Internal-Token`），网关不转发 `/internal/**`
 - **注册中心**：Nacos 2.2.3，`NACOS_ENABLED=true` 时 10 个服务全部注册，默认关闭，本地零中间件即可启动
-- **数据与中间件**：MySQL 8（8 个独立 schema，Flyway 管理 55 张表）/ 本地与测试用 H2（`MODE=MySQL`）；Caffeine + Redis 两级缓存；Redis 分布式锁可降级本地锁；RocketMQ 会员事件 Topic `MEMBER_EVENT`，发送失败降级同步 Feign；跨服务禁止跨库 JOIN
+- **数据与中间件**：MySQL 8（9 个独立 schema，Flyway 管理表结构与演示种子）；Caffeine + Redis 两级缓存；Redis 分布式锁可降级本地锁；RocketMQ 会员事件 Topic `MEMBER_EVENT`，发送失败降级同步 Feign；跨服务禁止跨库 JOIN
 - **权限与数据范围**：JWT HS256；接口级 RBAC 注解 `@RequiresPermission`；`tenantId` 仅来自 `UserContext`；数据范围贯穿列表、详情、写路径与报表
 - **核心链路**：会员规则继承与下发 → 商品与门店铺货 → 统一活动表配置营销 → 8 步试算 → `Idempotency-Key` 幂等下单与失败补偿 → 模拟支付回调 → 部分 / 多次退款与奖励追回 → 数据报表
 - **AI 助手与 Agent**：可选接入 OpenAI 兼容模型，用于点餐推荐、客服 Agent、活动草案与营销 Agent；未配置时走内置规则；执行记录落 `ai_agent_run`
@@ -92,9 +92,9 @@
 | 消息队列 | `MqProducer` / `RocketMqProducer` 向 Topic `MEMBER_EVENT` 发送会员事件；`MemberEventConsumer` 幂等发奖；`saas.mq.enabled=false` 时与同步 Feign 行为一致 |
 | 注册中心 | Nacos 2.2.3，10 个服务注册（`DEFAULT_GROUP`），`NACOS_ENABLED` 开关，默认关闭 |
 | 健康检查 | 各服务提供 `GET /actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness`；网关不暴露 `/actuator/**` |
-| 数据迁移与种子 | Flyway 管理 8 个 schema 共 55 张表；H2 / MySQL 双方言种子放在 `db/seed/{h2,mysql}`；生产可设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过种子 |
+| 数据迁移与种子 | Flyway 管理 9 个服务 schema 的表结构（`db/migration`）与 MySQL 演示种子（`db/seed/mysql`）；生产可设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过种子 |
 | 演示数据 | `scripts/seed_demo_data.py` 生成会员、订单、支付、退款与充值数据 |
-| 测试与 CI | 51 个测试类、409 个用例；GitHub Actions 运行后端测试与前端构建 |
+| 测试与 CI | 63 个测试类、475 个用例（MySQL 8 测试库 + Flyway）；GitHub Actions 运行后端测试与前端构建 |
 | 部署清单 | Docker Compose（默认与 MySQL overlay）、K8s 清单、通用 Dockerfile |
 
 ### 会员中心
@@ -213,8 +213,7 @@
 | Spring Cloud Gateway | 随 Spring Cloud 2021.0.9 | 服务网关 |
 | OpenFeign | 随 Spring Cloud 2021.0.9 | 服务间调用，契约在 `saas-api` |
 | MyBatis-Plus | 3.4.1 | ORM |
-| MySQL | 8.0.46 | 云上关系型数据库 |
-| H2 | 2.1.214 | 本地 / 测试内存库（`MODE=MySQL`） |
+| MySQL | 8.0 | 唯一关系型数据库（云上 8.0.46，本地 / 测试同为 MySQL 8） |
 | Flyway | 8.5.13 | 数据库版本迁移（`flyway-mysql` 支持 MySQL 8） |
 | Redis | 服务端 6.0.16 | 缓存与分布式锁；客户端随 Spring Boot 2.7.18 |
 | Caffeine | 2.9.3 | 本地缓存 |
@@ -234,7 +233,19 @@
 
 ## 快速开始
 
-环境要求：JDK 8、Maven 3.6+、Node 20（仅构建前端需要）。默认使用 H2 内存库 + Flyway，不需要安装 MySQL、Redis、RocketMQ 或 Nacos。
+环境要求：JDK 8、Maven 3.6+、Node 20（仅构建前端需要）、**MySQL 8.0**（Flyway 8.5 不支持 MySQL 5.7；Redis、RocketMQ、Nacos 默认关闭，无需安装）。
+
+本地默认连接 `127.0.0.1:3307` 的 MySQL 8（每服务 `saas_<服务>`、测试用 `saas_<服务>_test`；首次启动由 JDBC `createDatabaseIfNotExist` 自动建库，再由 Flyway 建表并写入演示种子），初始化开发账号：
+
+```sql
+CREATE USER IF NOT EXISTS 'saas'@'localhost' IDENTIFIED BY 'saas123456';
+CREATE USER IF NOT EXISTS 'saas'@'127.0.0.1' IDENTIFIED BY 'saas123456';
+GRANT ALL PRIVILEGES ON `saas_%`.* TO 'saas'@'localhost';
+GRANT ALL PRIVILEGES ON `saas_%`.* TO 'saas'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+> 本机 MySQL 若监听 3306，可用环境变量覆盖：`DB_URL=jdbc:mysql://127.0.0.1:3306/saas_system?...`、`DB_USERNAME`、`DB_PASSWORD`（生产 `/opt/saas/env` 即如此覆盖）；运行 `mvn test` 的测试库地址在测试类属性中，默认 3307。
 
 ```bash
 # 1. 编译打包（根目录）
@@ -264,36 +275,37 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 - 登录：租户 `weiduoduo`，账号 `chain_admin` / `brand_admin` / `store_mgr_101` / `store_mgr_102`，口令 `123456`
 - 接口：经网关访问 `http://localhost:8100/api/...`，除 `/api/auth/login` 外需带 `Authorization: Bearer <token>`
 - 可选中间件与 AI：`NACOS_ENABLED=true`（+ `NACOS_ADDR`）、`SAAS_REDIS_ENABLED=true`、`SAAS_MQ_ENABLED=true`；`AI_ENABLED=true` + `AI_API_KEY`（仅环境变量）。完整环境变量见 [`deploy/.env.example`](deploy/.env.example)
-- 云上与容器部署：`deploy/docker-compose.yml`（MySQL 覆盖文件 `deploy/docker-compose.mysql.yml`）、`deploy/k8s/`、`deploy/nginx/admin.conf`；切换 MySQL 8 需同时设置 `DB_DRIVER=com.mysql.cj.jdbc.Driver`、`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`
+- 云上与容器部署：`deploy/docker-compose.yml`（内置 MySQL 8 容器）、`deploy/k8s/`、`deploy/nginx/admin.conf`；服务默认连本地 MySQL 8，部署时通过 `DB_DRIVER=com.mysql.cj.jdbc.Driver`、`DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 指向实际数据库（K8s 模板需注入对应环境变量）
 
 ## 测试与验证
 
-### 自动化测试（409 例 / 51 个测试类）
+### 自动化测试（475 例 / 63 个测试类）
 
 | 模块 | 用例数 | 覆盖内容 |
 |---|---|---|
-| `saas-marketing` | 143 | 8 步试算、活动 schema 校验、券与券包、精准营销、发奖与退款追回、活动与券积分报表、AI 助手与营销 Agent、缓存与 MQ、RBAC 与数据范围 |
-| `saas-member` | 66 | 会员规则继承、强制下发、审计、AUTO 标签、分群 DSL、开卡入会与签到事件、成长值变更、MQ 发布、数据范围与 RBAC、配置写守卫 |
-| `saas-trade` | 56 | 订单幂等、补偿、退款追回、购物车、秒杀、拼团、核销码、订单统计、交易写范围、数据范围 API |
-| `saas-product` | 39 | 分类、连锁商品与 SKU、铺货、门店商品、改价、库存、AI 点餐助手、AI 客服 Agent、缓存 |
-| `saas-pay` | 24 | 支付单、回调、退款、充值、幂等与金额校验、范围校验、RBAC |
-| `saas-gateway` | 23 | 路由鉴权、身份与权限头注入和剥离、操作日志脱敏审计 |
-| `saas-framework` | 17 | 分布式锁（本地与 Redis 降级）、RBAC 拦截器、内部令牌 |
+| `saas-marketing` | 153 | 8 步试算、活动 schema 校验、券与券包、精准营销、发奖与退款追回、活动与券积分报表、AI 助手与营销 Agent、缓存与 MQ、RBAC 与数据范围 |
+| `saas-member` | 71 | 会员规则继承、强制下发、审计、AUTO 标签、分群 DSL、开卡入会与签到事件、成长值变更、MQ 发布、数据范围与 RBAC、配置写守卫 |
+| `saas-trade` | 63 | 订单幂等、补偿、退款追回、购物车、秒杀、拼团、核销码、订单统计、交易写范围、数据范围 API |
+| `saas-product` | 43 | 分类、连锁商品与 SKU、铺货、门店商品、改价、库存、AI 点餐助手、AI 客服 Agent、缓存 |
+| `saas-pay` | 27 | 支付单、回调、退款、充值、幂等与金额校验、范围校验、RBAC |
+| `saas-gateway` | 24 | 路由鉴权、身份与权限头注入和剥离、操作日志脱敏审计 |
+| `saas-framework` | 31 | 分布式锁（本地与 Redis 降级）、RBAC 拦截器、内部令牌 |
 | `saas-system` | 15 | 鉴权聚合（角色、权限点、数据范围）、登录回写、租户解析、接口权限 |
 | `saas-org` | 10 | 数据范围、门店与品牌查询、内部接口、RBAC |
 | `saas-auth` | 8 | 登录成功与失败、登录日志、JWT 权限 claim |
 | `saas-infra` | 8 | 登录与操作日志写入截断、租户隔离筛选、接口权限 |
-| **合计** | **409** | **51 个测试类**（0 失败 / 0 错误 / 0 跳过） |
+| `saas-insight` | 22 | 经营参谋 Agent、闭环复盘、诊断规则与统计周期 |
+| **合计** | **475** | **63 个测试类**（0 失败 / 0 错误 / 0 跳过） |
 
 ### 运行验证
 
 | 项目 | 结果 |
 |---|---|
-| 后端 `mvn test` | 409/409 通过（51 个测试类；H2 + Flyway + MockMvc，无外部中间件依赖） |
+| 后端 `mvn test` | 475/475 通过（63 个测试类；MySQL 8 测试库 + Flyway + MockMvc，每个测试类 clean+migrate 隔离） |
 | 前端 `npm run build` | `vue-tsc --noEmit` 与 `vite build` 通过 |
 | 端到端冒烟 | `scripts/e2e_smoke_test.py` 经网关覆盖登录、会员、商品、营销、交易、支付与越权检查 |
 | 公网环境 | 26 个页面在 360 / 390px 宽度下无横向溢出；RBAC、AI 推荐加购、支付退款与积分商城流程可用 |
-| 云上部署 | 阿里云轻量 4核8G：10 个服务健康；Flyway 初始化 8 个 schema 共 55 张表；Redis、RocketMQ、Nacos 联通；重启后数据保留 |
+| 云上部署 | 阿里云轻量 4核8G：11 个服务健康；MySQL 8.0.46 管理 9 个 schema 共 69 张表；Redis、RocketMQ、Nacos 联通；重启后数据保留 |
 | 真实模型 | `deepseek-chat` Function Calling：点餐助手、客服 Agent、活动草案与营销 Agent 均返回预期 `source` |
 
 > 尚未验证：性能压测与容量基线（不给出 QPS 结论）；真实浏览器逐页人工点击与麦克风语音；Docker Compose 与 Kubernetes 在真实环境运行（仅做过 YAML 解析与结构校验）；HTTPS、域名备案、真实支付渠道验签、refreshToken 等生产化项暂未接入。

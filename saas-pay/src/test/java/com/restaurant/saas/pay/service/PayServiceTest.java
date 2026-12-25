@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -45,12 +46,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 支付服务集成测试：真实 H2 + Flyway 落库，远端 Feign（trade / marketing）全部 Mock。
+ * 支付服务集成测试：真实 MySQL 测试库 + Flyway 落库，远端 Feign（trade / marketing）全部 Mock。
  * 覆盖：建支付单幂等与校验、渠道回调（金额校验 / 成功幂等 / 失败 / 状态冲突 / 充值结算 / 业务失败重放自愈）、
  * 关单幂等、退款累计校验与状态校验、查询数据范围。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:saas_pay_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:3307/saas_pay_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)
