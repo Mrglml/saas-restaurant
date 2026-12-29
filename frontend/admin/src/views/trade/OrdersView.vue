@@ -2,37 +2,35 @@
   <div class="page">
     <div class="page-card">
       <div class="toolbar">
-        <el-select v-model="query.status" placeholder="订单状态" clearable style="width: 140px" @change="search">
-          <el-option v-for="s in STATUSES" :key="s.value" :label="s.label" :value="s.value" />
-        </el-select>
+        <div class="order-switch" role="group" aria-label="订单状态">
+          <button v-for="s in [{ value: '', label: '全部订单' }, ...STATUSES]" :key="s.value"
+            :aria-pressed="query.status === s.value" @click="query.status = s.value; search()">{{ s.label }}</button>
+        </div>
         <el-select v-model="query.orderType" placeholder="订单类型" clearable style="width: 140px" @change="search">
-          <el-option label="NORMAL 普通" value="NORMAL" />
-          <el-option label="DINE_IN 扫码堂食" value="DINE_IN" />
-          <el-option label="SECKILL 秒杀" value="SECKILL" />
-          <el-option label="GROUP_BUY 拼团" value="GROUP_BUY" />
+          <el-option v-for="(name, type) in orderTypes" :key="type" :label="name" :value="type" />
         </el-select>
         <el-input v-model="query.memberId" placeholder="会员 ID" clearable style="width: 120px" @keyup.enter="search" />
         <el-input v-model="query.storeId" placeholder="门店 ID" clearable style="width: 120px" @keyup.enter="search" />
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
         <div class="spacer"></div>
-        <span class="muted">共 {{ total }} 笔订单（按数据范围收敛）</span>
+        <span class="muted">共 {{ total }} 笔订单</span>
       </div>
 
-      <el-table :data="list" v-loading="loading" border stripe>
+      <el-table :data="list" v-loading="loading">
         <el-table-column label="订单号" width="190">
           <template #default="{ row }">
-            <span class="mono">{{ row.orderNo }}</span>
+            <el-button type="primary" link class="mono" @click="openDetail(row.orderNo)">{{ row.orderNo }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="90">
+        <el-table-column label="类型" width="72">
           <template #default="{ row }">
             <el-tag size="small" effect="plain" :type="row.orderType === 'DINE_IN' ? 'warning' : undefined">
-              {{ row.orderType }}
+              {{ orderTypes[row.orderType] || row.orderType }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="桌台" width="150">
+        <el-table-column label="桌台" width="114">
           <template #default="{ row }">
             <template v-if="row.orderType === 'DINE_IN'">
               <el-tag size="small" type="warning" effect="dark">{{ row.tableNo || '-' }} 桌</el-tag>
@@ -43,7 +41,7 @@
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="84">
           <template #default="{ row }">
             <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
@@ -66,7 +64,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="createdAt" label="下单时间" width="160" />
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.orderNo)">详情</el-button>
             <el-button v-if="row.status === 'CREATED'" link type="success" @click="mockPay(row)">模拟支付</el-button>
@@ -101,7 +99,7 @@
               <el-tag size="small" :type="statusType(detail.status)" style="margin-left: 8px">
                 {{ statusLabel(detail.status) }}
               </el-tag>
-              <el-tag size="small" effect="plain" style="margin-left: 6px">{{ detail.orderType }}</el-tag>
+              <el-tag size="small" effect="plain" style="margin-left: 6px">{{ orderTypes[detail.orderType] || detail.orderType }}</el-tag>
             </div>
             <div class="detail-actions">
               <el-button v-if="detail.status === 'CREATED'" size="small" type="success" @click="mockPayDetail">模拟支付</el-button>
@@ -239,6 +237,18 @@
   </div>
 </template>
 
+<style scoped>
+.order-switch { display:flex; width:100%; gap:5px; overflow:auto; border-bottom:1px solid var(--app-border); margin-bottom:6px; }
+.order-switch button { background:none; border:0; border-bottom:3px solid transparent; padding:8px 14px 14px; flex:none; color:var(--app-text-secondary); font-size:14px; }
+.order-switch button:hover, .order-switch button[aria-pressed=true] { color:var(--app-primary); }
+.order-switch button[aria-pressed=true] { border-color:currentColor; font-weight:650; }
+@media (max-width:760px) {
+  .order-switch { display:grid; grid-template-columns:repeat(4,1fr); padding-bottom:10px; }
+  .order-switch button { padding:9px 0; border:none; font-size:13px; border-radius:8px; }
+  .order-switch button[aria-pressed=true] { background:var(--app-sidebar-active); }
+}
+</style>
+
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -247,24 +257,9 @@ import { mockNotify } from '@/api/pay'
 import { errMsg } from '@/api/request'
 import type { OrderSummaryVO, OrderVO } from '@/types'
 
-const STATUSES = [
-  { value: 'CREATED', label: '待支付' },
-  { value: 'PAID', label: '已支付' },
-  { value: 'COMPLETED', label: '已完成' },
-  { value: 'CLOSED', label: '已关闭' },
-  { value: 'REFUNDING', label: '退款中' },
-  { value: 'REFUNDED', label: '已退款' }
-]
-function statusLabel(s: string) {
-  return STATUSES.find((x) => x.value === s)?.label || s
-}
-function statusType(s: string): 'warning' | 'success' | 'primary' | 'info' | 'danger' {
-  if (s === 'CREATED') return 'warning'
-  if (s === 'PAID' || s === 'COMPLETED') return 'success'
-  if (s === 'REFUNDING') return 'warning'
-  if (s === 'REFUNDED') return 'danger'
-  return 'info'
-}
+import { STATUSES, statusType, statusLabel } from '@/utils/orderStatus'
+
+const orderTypes: Record<string, string> = { NORMAL: '普通', DINE_IN: '堂食', SECKILL: '秒杀', GROUP_BUY: '拼团' }
 
 const query = reactive<{
   pageNum: number
@@ -278,7 +273,9 @@ const list = ref<OrderSummaryVO[]>([])
 const total = ref(0)
 const loading = ref(false)
 
+let latestRequest = 0
 async function load() {
+  const request = ++latestRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = { pageNum: query.pageNum, pageSize: query.pageSize }
@@ -287,10 +284,11 @@ async function load() {
     if (query.memberId) params.memberId = Number(query.memberId)
     if (query.storeId) params.storeId = Number(query.storeId)
     const r = await pageOrders(params)
+    if (request !== latestRequest) return
     list.value = r.list
     total.value = r.total
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 function search() {
@@ -395,6 +393,7 @@ async function doCancel(orderNo: string) {
   }
 }
 
+let refundRequest: { amount: string; id: string } | undefined
 const refundVisible = ref(false)
 const refunding = ref(false)
 const refundOrderNo = ref('')
@@ -404,6 +403,7 @@ const paidTotal = ref('0.00')
 const refundForm = reactive({ amount: '', reason: '' })
 
 function openRefundDialog(orderNo: string, paid?: string | number, refunded?: string | number) {
+  refundRequest = undefined
   refundOrderNo.value = orderNo
   const p = Number(paid || 0)
   const r = Number(refunded || 0)
@@ -416,6 +416,7 @@ function openRefundDialog(orderNo: string, paid?: string | number, refunded?: st
 }
 
 async function submitRefund() {
+  if (refunding.value) return
   const amt = refundForm.amount.trim()
   if (amt && !(Number(amt) > 0)) {
     ElMessage.warning('退款金额必须大于 0')
@@ -427,7 +428,14 @@ async function submitRefund() {
   }
   refunding.value = true
   try {
-    const data: { amount?: string; reason?: string } = { reason: refundForm.reason.trim() || '门店后台退款' }
+    if (refundRequest?.amount !== amt) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      refundRequest = { amount: amt, id: Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') }
+    }
+    const data: { requestId: string; amount?: string; reason?: string } = {
+      requestId: refundRequest.id,
+      reason: refundForm.reason.trim() || '门店后台退款'
+    }
     if (amt) data.amount = amt
     const r = await refundOrder(refundOrderNo.value, data)
     ElMessage.success(

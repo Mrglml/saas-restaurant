@@ -1,13 +1,13 @@
 :root {
-  --brand: #f0562e;
-  --brand-dark: #d8431c;
-  --brand-soft: #fff1ec;
+  --brand: #126452;
+  --brand-dark: #084b3d;
+  --brand-soft: #e5f3e9;
   --green: #16a34a;
-  --text: #1f2937;
-  --text-2: #6b7280;
-  --text-3: #9ca3af;
-  --line: #eef0f3;
-  --bg: #f5f6f8;
+  --text: #162f27;
+  --text-2: #51665e;
+  --text-3: #697971;
+  --line: #e6ebe6;
+  --bg: #f5f7f3;
   --card: #ffffff;
   --radius: 14px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -22,7 +22,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: #e9ebef;
+  background: #e6ece5;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
   font-size: 14px;
@@ -98,17 +98,12 @@ input {
   text-align: center;
 }
 
-.scan-icon {
-  width: 72px;
-  height: 72px;
-  border-radius: 20px;
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+.scan-page { background: linear-gradient(#fff4d9, #fbfcf4 60%, #e6f3e8); }
+.scan-art { width: min(56vw, 225px); margin-bottom: 15px; }
+.scan-page h1 { font-size: 28px; letter-spacing: .05em; }
+.scan-page p { margin: 0 0 16px; line-height: 1.8; }
+.scan-page .btn { min-width: 168px; }
+.store-icon { width: 54px; }
 
 .spinner {
   width: 26px;
@@ -147,7 +142,7 @@ input {
 .btn.primary {
   background: linear-gradient(135deg, var(--brand), var(--brand-dark));
   color: #fff;
-  box-shadow: 0 4px 12px rgba(240, 86, 46, 0.25);
+  box-shadow: 0 4px 12px rgba(18, 100, 82, 0.18);
 }
 
 .btn.ghost {
@@ -182,6 +177,8 @@ input {
 }
 
 .store-bar {
+  background: linear-gradient(115deg, #fff1d0, #f3f7e4);
+  padding: 16px 14px;
   gap: 10px;
   border-bottom: 1px solid var(--line);
 }
@@ -270,7 +267,7 @@ input {
   flex-shrink: 0;
   overflow-y: auto;
   padding-bottom: calc(80px + var(--safe-b));
-  background: #f0f1f4;
+  background: #f3f6ef;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -333,7 +330,7 @@ input {
   height: 72px;
   flex-shrink: 0;
   border-radius: 10px;
-  background: linear-gradient(135deg, #fff1ec, #ffe0d3);
+  background: linear-gradient(135deg, #e5f3e9, #ffedce);
   color: var(--brand);
   font-size: 26px;
   font-weight: 700;
@@ -343,6 +340,9 @@ input {
   overflow: hidden;
 }
 
+.prod-thumb img.placeholder { object-fit: contain; padding: 6px; }
+.prod-card:nth-child(3n+2) .prod-thumb { background: #fff1d1; }
+.prod-card:nth-child(3n+3) .prod-thumb { background: #e4f1e3; }
 .prod-thumb img {
   width: 100%;
   height: 100%;
@@ -417,7 +417,7 @@ input {
 }
 
 .price {
-  color: var(--brand-dark);
+  color: #ad441f;
   font-weight: 700;
   font-size: 16px;
 }
@@ -427,8 +427,8 @@ input {
 }
 
 .add-btn {
-  min-width: 28px;
-  height: 28px;
+  min-width: 35px;
+  height: 35px;
   padding: 0 10px;
   border-radius: 14px;
   background: var(--brand);
@@ -438,7 +438,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(240, 86, 46, 0.3);
+  box-shadow: 0 2px 8px rgba(18, 100, 82, 0.18);
 }
 
 /* ================= 底部购物车栏 ================= */
@@ -449,7 +449,7 @@ input {
   bottom: calc(10px + var(--safe-b));
   height: 56px;
   border-radius: 28px;
-  background: #1f2937;
+  background: #162f27;
   color: #fff;
   display: flex;
   align-items: center;
@@ -501,23 +501,23 @@ input {
 }
 
 .cart-total .sub {
-  font-size: 11px;
-  color: #9ca3af;
+  font-size: 12px;
+  color: #d5e4db;
 }
 
 .checkout-btn {
   height: 44px;
   padding: 0 24px;
   border-radius: 22px;
-  background: linear-gradient(135deg, var(--brand), var(--brand-dark));
-  color: #fff;
+  background: #ffca65;
+  color: #392810;
   font-weight: 700;
   font-size: 15px;
 }
 
 .checkout-btn:disabled {
-  background: #4b5563;
-  color: #9ca3af;
+  background: #425d52;
+  color: #cfdbd2;
 }
 
 /* ================= 弹层与底部面板 ================= */
@@ -672,7 +672,7 @@ input {
 .opt-pill {
   padding: 8px 12px;
   border-radius: 10px;
-  background: #f5f6f8;
+  background: #f5f7f3;
   border: 1px solid transparent;
   font-size: 13px;
 }
@@ -973,8 +973,8 @@ input {
   height: 40px;
   padding: 0 12px;
   border-radius: 10px;
-  background: #f5f6f8;
-  border: 1px solid #eef0f3;
+  background: #f5f7f3;
+  border: 1px solid #e6ebe6;
   width: 100%;
 }
 

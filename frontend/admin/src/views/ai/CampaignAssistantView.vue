@@ -649,14 +649,14 @@ onBeforeUnmount(() => {
   justify-content: center;
   font-size: 11px;
   font-weight: 700;
-  color: #ffb58c;
-  background: rgba(255, 122, 69, 0.16);
-  border: 1px solid rgba(255, 150, 100, 0.28);
+  color: var(--app-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-8);
 }
 .avatar.assistant {
-  background: #2a1d16;
-  color: #f0c2a4;
-  border-color: #3c2c22;
+  background: var(--el-color-primary-light-9);
+  color: var(--app-primary);
+  border-color: var(--app-border);
 }
 .bubble {
   max-width: 82%;
@@ -671,10 +671,10 @@ onBeforeUnmount(() => {
 }
 .bubble.user {
   max-width: 72%;
-  background: linear-gradient(135deg, #ff9a5c 0%, #ff6a3a 100%);
+  background: linear-gradient(135deg, var(--app-primary) 0%, var(--app-primary-strong) 100%);
   border-color: transparent;
-  color: #1c0e07;
-  box-shadow: 0 10px 22px -14px rgba(255, 122, 69, 0.8);
+  color: white;
+  box-shadow: 0 10px 22px -14px #14645024;
 }
 .bubble.thinking {
   color: var(--app-text-secondary);
@@ -743,9 +743,9 @@ onBeforeUnmount(() => {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #2a1d16;
-  color: #f0c2a4;
-  border: 1px solid #3c2c22;
+  background: var(--el-color-primary-light-9);
+  color: var(--app-primary);
+  border: 1px solid var(--app-border);
   font-size: 10px;
   line-height: 16px;
   text-align: center;
@@ -777,11 +777,11 @@ onBeforeUnmount(() => {
   flex: 1;
   font-family: var(--app-font-mono, Consolas, Menlo, monospace);
   font-size: 11px;
-  background: #0e0a08;
+  background: var(--app-surface-alt);
   border: 1px solid var(--app-border);
   border-radius: 6px;
   padding: 2px 6px;
-  color: #f0decd;
+  color: var(--app-text);
   word-break: break-all;
 }
 .step-result {
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
 .rule-box {
   flex: 1;
   margin: 0;
-  background: #0e0a08;
+  background: var(--app-surface-alt);
   border-radius: 8px;
 }
 .draft-alert {

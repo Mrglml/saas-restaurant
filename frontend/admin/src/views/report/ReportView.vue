@@ -4,7 +4,7 @@
       <div>
         <h3 class="head-title">经营数据报表</h3>
         <p class="muted">
-          订单指标按当前账号数据范围实时聚合（{{ scopeText }}）；活动效果取自统一活动表 mkt_activity 的券、发奖与积分兑换统计。
+          统计范围为{{ scopeText }}。支付金额包含已退款部分，退款金额单独统计。
         </p>
       </div>
       <div class="head-actions">
@@ -399,6 +399,7 @@ const STATUS_META: Record<string, { label: string; type: TagType; color: string 
 
 const TYPE_LABEL: Record<string, string> = {
   NORMAL: '普通订单',
+  DINE_IN: '堂食订单',
   SECKILL: '秒杀订单',
   GROUP_BUY: '拼团订单'
 }

@@ -1,90 +1,36 @@
-/**
- * 食刻云 · 商家运营后台 视觉令牌（Design Tokens）— Ember Noir 暗夜鎏金主题
- * 约定：全站深色（html.dark），主题色为琥珀橙，背景为黑曜石深咖；
- *       新增页面优先引用本文件变量，避免在 scoped style 中硬编码品牌色。
- */
-:root,
-html.dark {
-  color-scheme: dark;
-
-  /* ===== 品牌主色（琥珀橙，覆盖 Element Plus 主题变量） ===== */
-  --el-color-primary: #ff7a45;
-  --el-color-primary-light-3: #ffa16e;
-  --el-color-primary-light-5: #b95930;
-  --el-color-primary-light-7: #703a25;
-  --el-color-primary-light-8: #4d281a;
-  --el-color-primary-light-9: #2a1710;
-  --el-color-primary-dark-2: #ffa576;
-
-  /* ===== 语义色（暗底可读） ===== */
-  --el-color-success: #5ecb8b;
-  --el-color-success-light-3: #8eddad;
-  --el-color-success-light-5: #3b8a5d;
-  --el-color-success-light-7: #22553a;
-  --el-color-success-light-8: #193c29;
-  --el-color-success-light-9: #12251b;
-  --el-color-success-dark-2: #89dfb0;
-
-  --el-color-warning: #f0b04c;
-  --el-color-warning-light-3: #f5c77f;
-  --el-color-warning-light-5: #aa7e38;
-  --el-color-warning-light-7: #6d5127;
-  --el-color-warning-light-8: #45341c;
-  --el-color-warning-light-9: #2a2013;
-  --el-color-warning-dark-2: #f5c372;
-
-  --el-color-danger: #f26363;
-  --el-color-danger-light-3: #f68f8f;
-  --el-color-danger-light-5: #ad4949;
-  --el-color-danger-light-7: #6f2f2f;
-  --el-color-danger-light-8: #472020;
-  --el-color-danger-light-9: #2c1515;
-  --el-color-danger-dark-2: #f78d8d;
-
-  --el-color-error: #f26363;
-  --el-color-error-light-3: #f68f8f;
-  --el-color-error-light-5: #ad4949;
-  --el-color-error-light-7: #6f2f2f;
-  --el-color-error-light-8: #472020;
-  --el-color-error-light-9: #2c1515;
-  --el-color-error-dark-2: #f78d8d;
-
-  --el-color-info: #a49486;
-  --el-color-info-light-3: #bcafa4;
-  --el-color-info-light-5: #736a61;
-  --el-color-info-light-7: #4b443e;
-  --el-color-info-light-8: #322d29;
-  --el-color-info-light-9: #201c19;
-  --el-color-info-dark-2: #b8a99c;
-
-  /* ===== 应用语义色 ===== */
-  --app-primary: #ff7a45;
-  --app-primary-strong: #ff9252;
-  --app-success: #5ecb8b;
-  --app-warning: #f0b04c;
-  --app-danger: #f26363;
-  --app-danger-text: #ff7e7a;
-  --app-info: #a49486;
-  --app-info-bg: #100c0a;
-
-  /* ===== 背景 / 文字 / 边框 ===== */
-  --app-bg: #0b0807;
-  --app-bg-elevated: #120e0c;
-  --app-surface: #15100d;
-  --app-surface-alt: #1a1310;
-  --app-surface-gradient: linear-gradient(140deg, #1d1512 0%, #130f0c 100%);
-  --app-surface-warm: linear-gradient(135deg, rgba(255, 122, 69, 0.16) 0%, rgba(23, 17, 14, 0.72) 56%, rgba(17, 12, 10, 0.94) 100%);
-  --app-sidebar-bg: #0d0a08;
-  --app-sidebar-active: rgba(255, 122, 69, 0.12);
-  --app-sidebar-text: #c8b5a5;
-  --app-sidebar-group: #806b5b;
-  --app-text: #f4e9dd;
-  --app-text-secondary: #c2ad9d;
-  --app-text-muted: #8e7a6a;
-  --app-border: #2d221c;
-  --app-border-warm: #4a3022;
-  --app-border-strong: #3b2b22;
-
+:root {
+  color-scheme: light;
+  --app-primary: #106653;
+  --app-primary-strong: #084d3f;
+  --app-success: #137550;
+  --app-warning: #a65d0d;
+  --app-danger: #c34337;
+  --app-danger-text: var(--app-danger);
+  --app-info: #52677c;
+  --app-info-bg: #f3f6f9;
+  --app-bg: #f4f6f3;
+  --app-bg-elevated: #fff;
+  --app-surface: #fff;
+  --app-surface-alt: #f6f8f6;
+  --app-surface-gradient: var(--app-surface);
+  --app-surface-warm: #fff5df;
+  --app-sidebar-bg: #fff;
+  --app-sidebar-active: #e5f3ec;
+  --app-sidebar-text: #465750;
+  --app-sidebar-group: #788780;
+  --app-text: #192f28;
+  --app-text-secondary: #51655d;
+  --app-text-muted: #697c74;
+  --app-border: #e1e8e3;
+  --app-border-warm: #e8d9b7;
+  --app-border-strong: #c9d6ce;
+  --app-shadow-card: 0 3px 10px #15332404, 0 1px 2px #15332405;
+  --app-shadow-hover: 0 6px 20px #15332410;
+  --app-glow: 0 5px 14px #14645020;
+  --app-sidebar-width: 218px;
+  --app-header-height: 64px;
+  --app-page-padding: 24px clamp(18px, 2.3vw, 42px) 40px;
+  --app-transition-fast: 0.16s ease;
   /* ===== 圆角 ===== */
   --app-radius-sm: 8px;
   --app-radius-md: 12px;
@@ -99,18 +45,9 @@ html.dark {
   --app-space-5: 20px;
   --app-space-6: 24px;
 
-  /* ===== 阴影 ===== */
-  --app-shadow-card: 0 18px 44px -28px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 221, 198, 0.04) inset;
-  --app-shadow-hover: 0 16px 36px -18px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 122, 69, 0.18);
-  --app-glow: 0 18px 40px -16px rgba(255, 122, 69, 0.5);
-
-  /* ===== 布局尺寸 ===== */
-  --app-sidebar-width: 216px;
-  --app-header-height: 56px;
-  --app-page-padding: 18px 22px 26px;
 
   /* ===== 字体 ===== */
-  --app-font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --app-font-family: 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --app-font-display: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
   --app-font-mono: Consolas, Menlo, Monaco, monospace;
   --app-font-size-xs: 11px;
@@ -121,91 +58,38 @@ html.dark {
   --app-font-size-xl: 17px;
   --app-font-size-display: 24px;
 
-  /* ===== 数据可视化调色板（暗底） ===== */
-  --chart-grid: #3a2c24;
-  --chart-axis-text: #9c8777;
-  --chart-bar: #ff8d52;
-  --chart-line: #63d7c3;
-  --chart-status-created: #f0b04c;
-  --chart-status-paid: #5ecb8b;
-  --chart-status-completed: #7aa7ff;
-  --chart-status-refunding: #f0b04c;
-  --chart-status-refunded: #f26363;
-  --chart-status-closed: #8e7a6a;
 
-  /* ===== 过渡 ===== */
-  --app-transition-fast: 0.15s ease;
-
-  /* ===== Element Plus 暗色变量（覆盖默认深色） ===== */
-  --el-bg-color-page: #0b0807;
-  --el-bg-color: #14100d;
-  --el-bg-color-overlay: #1a1310;
-  --el-text-color-primary: #f4e9dd;
-  --el-text-color-regular: #d9c8b9;
-  --el-text-color-secondary: #b8a494;
-  --el-text-color-placeholder: #877365;
-  --el-text-color-disabled: #66574b;
-  --el-border-color: #3a2b22;
-  --el-border-color-light: #33261f;
-  --el-border-color-lighter: #2b211b;
-  --el-border-color-extra-light: #241b16;
-  --el-border-color-dark: #4a372c;
-  --el-border-color-darker: #5a4335;
-  --el-fill-color: #1d1612;
-  --el-fill-color-light: #19130f;
-  --el-fill-color-lighter: #15100d;
-  --el-fill-color-extra-light: #120e0c;
-  --el-fill-color-dark: #231914;
-  --el-fill-color-darker: #2b1f19;
-  --el-fill-color-blank: #120e0c;
-  --el-mask-color: rgba(5, 3, 2, 0.78);
-  --el-mask-color-extra-light: rgba(5, 3, 2, 0.45);
-  --el-box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
-  --el-box-shadow-light: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --el-box-shadow-lighter: 0 4px 14px rgba(0, 0, 0, 0.35);
-  --el-box-shadow-dark: 0 24px 60px rgba(0, 0, 0, 0.65);
-  --el-disabled-bg-color: #17110e;
-  --el-disabled-text-color: #66574b;
-  --el-disabled-border-color: #2a201a;
-
-  /* 表格 */
-  --el-table-border-color: #2b211b;
-  --el-table-bg-color: #14100d;
-  --el-table-tr-bg-color: #14100d;
-  --el-table-header-bg-color: #1b1411;
-  --el-table-header-text-color: #cbb8a8;
-  --el-table-text-color: #e9dbcc;
-  --el-table-row-hover-bg-color: rgba(255, 122, 69, 0.07);
-  --el-table-current-row-bg-color: rgba(255, 122, 69, 0.1);
-  --el-table-expanded-cell-bg-color: #100c0a;
-
-  /* 输入类 */
-  --el-input-bg-color: #0f0b09;
-  --el-input-border-color: #33261e;
-  --el-input-hover-border-color: #6d4631;
-  --el-input-focus-border-color: #ff7a45;
-  --el-input-text-color: #f1e5d8;
-  --el-input-placeholder-color: #806c5d;
-  --el-input-icon-color: #a58f7e;
-
-  /* 浮层 */
-  --el-dialog-bg-color: #17110e;
-  --el-dialog-border-radius: 18px;
-  --el-drawer-bg-color: #120e0c;
-  --el-popover-bg-color: #1b1411;
-  --el-popper-border-radius: 12px;
-
-  /* 按钮（默认暗面） */
-  --el-button-text-color: #ead9ca;
-  --el-button-bg-color: #1b1310;
-  --el-button-border-color: #3a2a21;
-  --el-button-hover-text-color: #fff3e7;
-  --el-button-hover-bg-color: #2a1c15;
-  --el-button-hover-border-color: #6a4430;
-  --el-button-active-text-color: #fff3e7;
-  --el-button-active-bg-color: #332016;
-  --el-button-active-border-color: #7b4d35;
-  --el-button-disabled-text-color: #6f5e51;
-  --el-button-disabled-bg-color: #17110e;
-  --el-button-disabled-border-color: #2a201a;
+  --chart-grid: #e0e8e4;
+  --chart-axis-text: #677b72;
+  --chart-bar: #198469;
+  --chart-line: #e69227;
+  --chart-status-created: #f0b046;
+  --chart-status-paid: #188167;
+  --chart-status-completed: #5787cd;
+  --chart-status-refunding: #be8028;
+  --chart-status-refunded: #d56051;
+  --chart-status-closed: #a0ada7;
+  --el-color-primary: var(--app-primary);
+  --el-color-primary-light-3: #24826a;
+  --el-color-primary-light-5: #68a490;
+  --el-color-primary-light-7: #a4ccbd;
+  --el-color-primary-light-8: #c9e3d9;
+  --el-color-primary-light-9: #eaf6f0;
+  --el-color-primary-dark-2: var(--app-primary-strong);
+  --el-color-success: var(--app-success);
+  --el-color-danger: var(--app-danger);
+  --el-color-error: var(--app-danger);
+  --el-color-warning: var(--app-warning);
+  --el-color-info: var(--app-info);
+  --el-font-family: var(--app-font-family);
+  --el-border-radius-base: 8px;
+  --el-text-color-primary: var(--app-text);
+  --el-text-color-regular: var(--app-text-secondary);
+  --el-text-color-secondary: var(--app-text-muted);
+  --el-text-color-placeholder: #84928c;
+  --el-border-color: var(--app-border-strong);
+  --el-border-color-light: var(--app-border);
+  --el-border-color-lighter: #edf1ee;
+  --el-fill-color-light: var(--app-surface-alt);
+  --el-bg-color-page: var(--app-bg);
 }

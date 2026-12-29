@@ -3,19 +3,21 @@
     <div v-if="drawerOpen" class="sidebar-mask" @click="drawerOpen = false"></div>
     <el-aside width="216px" class="sidebar" :class="{ open: drawerOpen }">
       <div class="brand">
-        <div class="brand-logo">食</div>
+        <img src="/mark.svg" alt="" width="38" />
         <div>
           <div class="brand-name">食刻云</div>
-          <div class="brand-sub">商家运营后台</div>
+          <div class="brand-sub">商家工作台</div>
         </div>
       </div>
+      <el-input v-model="filter" class="filter" :prefix-icon="Search" placeholder="查找功能" clearable aria-label="查找功能" />
+      <div v-if="!visibleGroups.length" class="empty">未找到相关功能</div>
       <el-menu
         :default-active="activePath"
         router
         class="menu"
         background-color="transparent"
-        text-color="#c8b5a5"
-        active-text-color="#1c0e07"
+        text-color="var(--app-sidebar-text)"
+        active-text-color="var(--app-primary)"
         @select="drawerOpen = false"
       >
         <template v-for="g in visibleGroups" :key="g.title">
@@ -41,24 +43,21 @@
           <button class="menu-btn" type="button" aria-label="展开或收起导航" @click="drawerOpen = !drawerOpen">
             <el-icon :size="18"><Menu /></el-icon>
           </button>
+          <span class="section" v-if="section">{{ section }}　/</span>
           <div class="header-title">{{ route.meta.title || '商家后台' }}</div>
         </div>
         <div class="header-right">
-          <el-tag class="header-tag" size="small" effect="plain" type="info" v-if="profile?.dataScope">
-            数据范围 {{ scopeLabel(profile.dataScope) }}
-          </el-tag>
-          <el-tag class="header-tag" size="small" effect="plain" v-for="r in profile?.roleCodes || []" :key="r">
-            {{ r }}
-          </el-tag>
+          <span v-if="profile?.dataScope" class="scope"><el-icon><Shop /></el-icon>{{ scopeLabel(profile.dataScope) }}</span>
           <el-dropdown @command="onCommand">
             <span class="user-chip">
               <el-avatar :size="26" class="avatar">{{ avatarText }}</el-avatar>
               <span class="user-name">{{ profile?.displayName || profile?.username || '未登录' }}</span>
+              <el-icon><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled>
-                  租户 {{ profile?.tenantId }} · 用户 {{ profile?.userId }}
+                  {{ profile?.roleCodes?.join(" / ") }} · 租户 {{ profile?.tenantId }} · 用户 {{ profile?.userId }}
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -66,7 +65,7 @@
           </el-dropdown>
         </div>
       </el-header>
-      <el-main class="main">
+      <el-main ref="main" class="main">
         <router-view />
       </el-main>
     </el-container>
@@ -79,6 +78,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
   Aim,
+  ArrowDown,
+  Search,
   Box,
   ChatDotRound,
   CircleCheck,
@@ -138,11 +139,25 @@ const MENU_GROUPS: MenuGroup[] = [
     ]
   },
   {
-    title: 'AI 助手',
+    title: '交易中心',
     items: [
-      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
-      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
-      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
+      { path: '/trade/cart', label: '购物车', icon: markRaw(ShoppingCart) },
+      { path: '/trade/orders', label: '订单管理', icon: markRaw(List) },
+      { path: '/trade/tables', label: '桌台点餐码', icon: markRaw(Grid) },
+      {
+        path: '/trade/topup',
+        label: '充值与模拟支付',
+        icon: markRaw(Wallet)
+      },
+      { path: '/trade/redeem', label: '核销台', icon: markRaw(CircleCheck) }
+    ]
+  },
+  {
+    title: '商品中心',
+    items: [
+      { path: '/product/products', label: '连锁商品', icon: markRaw(Goods) },
+      { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
+      { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) }
     ]
   },
   {
@@ -152,14 +167,6 @@ const MENU_GROUPS: MenuGroup[] = [
       { path: '/member/members', label: '会员管理', icon: markRaw(User) },
       { path: '/member/tags', label: '会员标签', icon: markRaw(PriceTag) },
       { path: '/member/segments', label: '会员分群', icon: markRaw(UserFilled) }
-    ]
-  },
-  {
-    title: '商品中心',
-    items: [
-      { path: '/product/products', label: '连锁商品', icon: markRaw(Goods) },
-      { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
-      { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) }
     ]
   },
   {
@@ -183,17 +190,11 @@ const MENU_GROUPS: MenuGroup[] = [
     ]
   },
   {
-    title: '交易中心',
+    title: 'AI 助手',
     items: [
-      { path: '/trade/cart', label: '购物车', icon: markRaw(ShoppingCart) },
-      { path: '/trade/orders', label: '订单管理', icon: markRaw(List) },
-      { path: '/trade/tables', label: '桌台点餐码', icon: markRaw(Grid) },
-      {
-        path: '/trade/topup',
-        label: '充值与模拟支付',
-        icon: markRaw(Wallet)
-      },
-      { path: '/trade/redeem', label: '核销台', icon: markRaw(CircleCheck) }
+      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
+      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
+      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
     ]
   },
   {
@@ -214,10 +215,13 @@ const MENU_GROUPS: MenuGroup[] = [
   }
 ]
 
+const main = ref<{ $el: HTMLElement }>()
+const filter = ref('')
+const section = computed(() => MENU_GROUPS.find(g => g.items.some(i => i.path === route.path))?.title)
 const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
-    items: g.items.filter((item) => auth.can(router.resolve(item.path).meta.permission))
+    items: g.items.filter((item) => (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission))
   })).filter((g) => g.items.length > 0)
 )
 
@@ -225,6 +229,8 @@ watch(
   () => route.fullPath,
   () => {
     drawerOpen.value = false
+    filter.value = ''
+    main.value?.$el.scrollTo(0, 0)
   }
 )
 const avatarText = computed(() => {
@@ -233,7 +239,7 @@ const avatarText = computed(() => {
 })
 
 function scopeLabel(s: string) {
-  const map: Record<string, string> = { ALL: '全部', BRAND: '品牌', STORE: '门店', CUSTOM: '自定义' }
+  const map: Record<string, string> = { ALL: '全部门店', BRAND: '所属品牌', STORE: '所属门店', CUSTOM: '指定门店' }
   return map[s] || s
 }
 
@@ -247,262 +253,39 @@ async function onCommand(cmd: string) {
 </script>
 
 <style scoped>
-.layout {
-  height: 100vh;
-  min-width: 0;
-  background: var(--app-bg);
-}
-.sidebar-mask {
-  display: none;
-}
-.sidebar {
-  flex-shrink: 0;
-  border-right: 1px solid #241b15;
-  background:
-    radial-gradient(340px 220px at 0% 0%, rgba(255, 122, 69, 0.14), transparent 64%),
-    radial-gradient(300px 260px at 0% 100%, rgba(194, 69, 45, 0.08), transparent 70%),
-    var(--app-sidebar-bg);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  z-index: 2001;
-  transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-.body {
-  min-width: 0;
-  background: var(--app-bg);
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 20px 18px 16px;
-  margin-bottom: 4px;
-}
-.brand-logo {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  flex: none;
-  border-radius: 12px;
-  background: linear-gradient(140deg, #ffa064 0%, #e85c30 52%, #c2452d 100%);
-  color: #fffaf6;
-  font-family: var(--app-font-display);
-  font-weight: 700;
-  font-size: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow:
-    0 12px 24px -10px rgba(255, 122, 69, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.4);
-}
-.brand-logo::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  pointer-events: none;
-}
-.brand-name {
-  color: #fff7ef;
-  font-family: var(--app-font-display);
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1.2;
-}
-.brand-sub {
-  color: #967e6c;
-  font-size: 10px;
-  margin-top: 3px;
-  letter-spacing: 0.16em;
-}
-.menu {
-  border-right: none;
-  flex: 1;
-  background: transparent !important;
-  padding-bottom: 14px;
-}
-.menu :deep(.el-menu-item-group__title) {
-  color: var(--app-sidebar-group);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  padding: 15px 18px 5px;
-}
-.menu :deep(.el-menu-item) {
-  height: 40px;
-  line-height: 40px;
-  margin: 2px 9px;
-  padding-left: 16px !important;
-  border-radius: 10px;
-  color: var(--app-sidebar-text);
-  font-size: 13px;
-  transition:
-    background 0.16s ease,
-    color 0.16s ease;
-}
-.menu :deep(.el-menu-item .el-icon) {
-  color: inherit;
-  opacity: 0.88;
-}
-.menu :deep(.el-menu-item:hover) {
-  background: rgba(255, 255, 255, 0.055);
-  color: #fff3e7;
-}
-.menu :deep(.el-menu-item.is-active) {
-  background: linear-gradient(135deg, #ff9a5c 0%, #ff6a3a 100%);
-  color: #1c0e07 !important;
-  font-weight: 600;
-  box-shadow:
-    0 10px 22px -12px rgba(255, 122, 69, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-.menu :deep(.el-menu-item.is-active .el-icon) {
-  color: #1c0e07;
-  opacity: 1;
-}
-.header {
-  height: 56px;
-  background: rgba(13, 10, 8, 0.82);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid #271d17;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 20px;
-  min-width: 0;
-  position: relative;
-  z-index: 5;
-}
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-.header-title {
-  font-family: var(--app-font-display);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: #f7ede2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.menu-btn {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 1px solid #3a2b22;
-  border-radius: 10px;
-  background: #1a1310;
-  color: #f0e1d3;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    border-color 0.16s ease,
-    background 0.16s ease;
-}
-.menu-btn:hover {
-  border-color: #7a4e36;
-  background: #231813;
-}
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.header :deep(.el-tag) {
-  background: rgba(255, 238, 224, 0.045);
-  border-color: #382a22;
-  color: #c9b5a4;
-}
-.user-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: #e9d9ca;
-  cursor: pointer;
-  margin-left: 6px;
-  min-width: 0;
-  padding: 4px 8px;
-  border-radius: 999px;
-  transition: background 0.16s ease;
-}
-.user-chip:hover {
-  background: rgba(255, 122, 69, 0.1);
-}
-.avatar {
-  background: linear-gradient(140deg, #ffa064, #e85c30);
-  color: #1c0e07;
-  font-size: 12px;
-  font-weight: 700;
-}
-.main {
-  padding: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  min-width: 0;
-  background:
-    radial-gradient(980px 440px at 88% -12%, rgba(255, 122, 69, 0.09), transparent 62%),
-    radial-gradient(760px 440px at -8% 108%, rgba(194, 69, 45, 0.08), transparent 64%),
-    var(--app-bg);
-}
-
-/* 窄屏（<760px）：侧栏折叠为抽屉，顶栏只保留菜单按钮与头像，避免横向溢出 */
-@media (max-width: 760px) {
-  .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 232px !important;
-    transform: translateX(-100%);
-    box-shadow: 16px 0 48px rgba(0, 0, 0, 0.55);
-  }
-  .sidebar.open {
-    transform: translateX(0);
-  }
-  .sidebar-mask {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 2000;
-    background: rgba(5, 3, 2, 0.66);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-  }
-  .menu-btn {
-    display: inline-flex;
-  }
-  .header {
-    height: 54px;
-    padding: 0 10px;
-  }
-  .header-title {
-    font-size: 15px;
-  }
-  .header-right .header-tag {
-    display: none;
-  }
-  .user-chip {
-    margin-left: 0;
-    padding: 3px 4px;
-  }
-  .user-name {
-    display: none;
-  }
+.layout { height:100%; }
+.sidebar { display:flex; flex-direction:column; background:white; border-right:1px solid var(--app-border); width:var(--app-sidebar-width); }
+.brand { display:flex; gap:11px; padding:23px 24px; align-items:center; }
+.brand-name { font-size:21px; font-weight:800; letter-spacing:2px; color:var(--app-primary-strong); }
+.brand-sub { font-size:11px; color:var(--app-text-muted); letter-spacing:.14em; margin-top:2px; }
+.filter { width:auto; margin:0 16px 12px; }
+.filter :deep(.el-input__wrapper) { background:var(--app-bg); box-shadow:none; min-height:36px; }
+.empty { text-align:center; font-size:13px; color:var(--app-text-muted); margin-top:24px; }
+.menu { border:none; padding:0 12px 32px; overflow-y:auto; --el-menu-item-height:41px; --el-menu-hover-bg-color:var(--app-surface-alt); }
+.menu :deep(.el-menu-item-group__title) { color:var(--app-sidebar-group); padding:18px 16px 7px!important; font-size:12px; letter-spacing:.06em; }
+.menu .el-menu-item { padding:0 15px!important; border-radius:9px; margin-bottom:2px; gap:6px; font-size:14px; }
+.menu .el-menu-item.is-active { background:var(--app-sidebar-active); font-weight:650; }
+.menu .el-menu-item.is-active::after { content:''; margin-left:auto; width:6px; height:6px; background:currentColor; border-radius:50%; }
+.menu .el-icon { width:19px; font-size:18px; }
+.body { min-width:0; flex-direction:column; }
+.header,.header-left,.header-right,.user-chip,.scope { display:flex; align-items:center; gap:14px; }
+.header { flex-shrink:0; height:var(--app-header-height); justify-content:space-between; padding:0 clamp(18px,2.3vw,42px); background:#fff; border-bottom:1px solid var(--app-border); }
+.header-title { font-size:17px; font-weight:650; }
+.section,.scope { font-size:13px; color:var(--app-text-muted); }
+.scope { gap:6px; border-right:1px solid var(--app-border); padding-right:18px; }
+.user-chip { cursor:pointer; font-weight:600; gap:9px; }
+.avatar { background:#ffe8ba; color:#854916; }
+.main { padding:0; }
+.menu-btn { display:none; background:none; border:0; color:var(--app-primary); padding:8px; }
+@media(max-width:920px) {
+ .sidebar { position:fixed; left:0; inset-block:0; z-index:1101; visibility:hidden; transform:translateX(-100%); transition:transform .2s; }
+ .sidebar.open { visibility:visible; transform:none; }
+ .sidebar-mask { position:fixed; inset:0; background:#17352c59; z-index:1100; }
+ .menu-btn { display:flex; }
+ .header { height:55px; padding:0 14px 0 6px; }
+ .header-left { gap:5px; }
+ .scope,.section { display:none; }
+ .user-name { max-width:24vw; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+ .header-title { font-size:15px; }
 }
 </style>

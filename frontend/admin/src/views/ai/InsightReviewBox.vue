@@ -123,9 +123,9 @@ function verdictType(v?: string): 'success' | 'warning' | 'info' {
   white-space: pre-wrap;
 }
 .delta-up {
-  color: #6fcf97;
+  color: var(--app-success);
 }
 .delta-down {
-  color: #ff8a80;
+  color: var(--app-danger);
 }
 </style>

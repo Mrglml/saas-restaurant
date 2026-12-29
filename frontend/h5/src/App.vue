@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkoutKeys, paymentConfirmed } from './checkout.mjs'
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   ApiError,
@@ -11,6 +12,7 @@ import {
   fetchOrder,
   isAuthError,
   memberLogin,
+  requestLoginCode,
   payOrder,
   scan,
   setSessionToken
@@ -67,6 +69,8 @@ const selectedCouponId = ref(0)
 const usePointsOn = ref(false)
 const pointsInput = ref(0)
 const submitting = ref(false)
+const submission = checkoutKeys(genKey)
+const sendingCode = ref(false)
 
 const loginForm = reactive({ phone: '', code: '', name: '' })
 const loggingIn = ref(false)
@@ -292,6 +296,7 @@ function changeQty(key: string, delta: number) {
 }
 
 function clearCart() {
+  submission.clear()
   cart.value = []
   cartOpen.value = false
 }
@@ -354,6 +359,21 @@ function onPointsChange() {
   recalc()
 }
 
+async function sendCode() {
+  const phone = loginForm.phone.trim()
+  if (!/^1[3-9]\d{9}$/.test(phone)) return toast('请输入正确的手机号')
+  if (sendingCode.value) return
+  sendingCode.value = true
+  try {
+    await requestLoginCode(phone)
+    toast('验证码已发送，5 分钟内有效')
+  } catch (e) {
+    if (!handleErr(e)) toast(errText(e))
+  } finally {
+    sendingCode.value = false
+  }
+}
+
 function openLogin() {
   loginOpen.value = true
 }
@@ -393,7 +413,7 @@ function genKey(): string {
 
 async function submitOrder() {
   if (submitting.value) return
-  if (!calc.value) {
+  if (!calc.value || calcLoading.value) {
     toast('正在计算优惠，请稍候')
     return
   }
@@ -416,17 +436,23 @@ async function submitOrder() {
       if (selectedCouponId.value > 0) payload.couponInstanceId = selectedCouponId.value
       if (usePointsOn.value && pointsInput.value > 0) payload.usePoints = Math.floor(pointsInput.value)
     }
-    const created = await createOrder(genKey(), payload)
+    const s = session.value
+    const signature = JSON.stringify([s?.tenantId, s?.storeId, s?.tableId, s?.memberId, payload])
+    const created = await createOrder(submission.forOrder(signature), payload)
     checkoutOpen.value = false
     clearCart()
     calc.value = null
     remark.value = ''
     await enterOrder(created.orderNo)
-    toast('下单成功，请尽快支付')
+    toast(created.status === 'CREATED' ? '下单成功，请尽快支付' : statusText(created.status))
   } catch (e) {
     if (handleErr(e)) return
     toast(errText(e))
-    recalc()
+    // 超时和处理中保留首次报价与请求号，避免在库存已经预扣后重新试算。
+    if (e instanceof ApiError && e.code >= 40000 && e.code < 50000 && e.code !== 40909) {
+      submission.clear()
+      recalc()
+    }
   } finally {
     submitting.value = false
   }
@@ -472,7 +498,8 @@ async function payNow() {
   paying.value = true
   try {
     order.value = await payOrder(orderNo)
-    toast('支付成功')
+    const status = order.value.status
+    toast(paymentConfirmed(status) ? '支付成功' : '订单' + statusText(status))
   } catch (e) {
     if (handleErr(e)) return
     toast(errText(e))
@@ -539,7 +566,7 @@ onMounted(() => {
 
     <!-- 需要扫码 -->
     <div v-else-if="phase === 'needScan'" class="center-page scan-page">
-      <div class="scan-icon">⌗</div>
+      <img class="scan-art" src="./soup.svg" alt="" />
       <h1>扫码点餐</h1>
       <p class="muted">{{ scanError || '请扫描餐桌上的二维码进入点餐' }}</p>
       <button class="btn primary" @click="enterMenu">重新进入</button>
@@ -548,6 +575,7 @@ onMounted(() => {
     <!-- 菜单 -->
     <div v-else-if="phase === 'menu'" class="menu-page">
       <header class="topbar store-bar">
+          <img class="store-icon" src="./soup.svg" alt="" />
         <div class="store-main">
           <div class="store-name">{{ session?.storeName || '门店' }}</div>
           <div class="store-sub">
@@ -559,7 +587,7 @@ onMounted(() => {
         <button v-if="session && session.memberId > 0" class="member-chip" @click="openLogin">
           {{ session.member?.name || '会员' }}
         </button>
-        <button v-else class="member-chip guest" @click="openLogin">会员登录</button>
+        <button v-else-if="session?.memberLoginEnabled" class="member-chip guest" @click="openLogin">会员登录</button>
       </header>
       <button v-if="lastOrderNo" class="order-pill" @click="viewLastOrder">
         查看当前订单 · {{ lastOrderNo.slice(-6) }}
@@ -593,7 +621,7 @@ onMounted(() => {
             <div v-for="p in activeProducts" :key="p.productId" class="prod-card" :class="{ soldout: p.soldOut }">
               <div class="prod-thumb">
                 <img v-if="p.image" :src="p.image" alt="" loading="lazy" />
-                <span v-else>{{ p.name.slice(0, 1) }}</span>
+                <img v-else src="./soup.svg" alt="" class="placeholder" />
               </div>
               <div class="prod-info">
                 <div class="prod-name">{{ p.name }}</div>
@@ -608,7 +636,7 @@ onMounted(() => {
                 </div>
                 <div class="prod-bottom">
                   <span class="price">{{ priceLabel(p) }}</span>
-                  <button v-if="!p.soldOut" class="add-btn" @click="pickProduct(p)">
+                  <button v-if="!p.soldOut" class="add-btn" :aria-label="'选择' + p.name" @click="pickProduct(p)">
                     {{ (p.skus || []).length > 1 ? '选规格' : '＋' }}
                   </button>
                 </div>
@@ -620,8 +648,10 @@ onMounted(() => {
 
       <!-- 底部购物车栏 -->
       <div v-if="categories.length" class="cart-bar">
-        <button class="cart-icon" @click="cartOpen = cart.length > 0">
-          🛒
+        <button class="cart-icon" aria-label="查看购物车" @click="cartOpen = cart.length > 0">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8h16l1 13H3zM8 11V7a4 4 0 1 1 8 0v4" />
+          </svg>
           <span v-if="cartCount > 0" class="badge">{{ cartCount }}</span>
         </button>
         <div class="cart-total" @click="cartOpen = cart.length > 0">
@@ -722,7 +752,7 @@ onMounted(() => {
         <div class="order-actions">
           <template v-if="order.status === 'CREATED'">
             <button class="btn ghost" :disabled="paying" @click="cancelCurrent">取消订单</button>
-            <button class="btn primary grow" :disabled="paying" @click="payNow">
+            <button v-if="session?.mockPayEnabled" class="btn primary grow" :disabled="paying" @click="payNow">
               {{ paying ? '支付中…' : `立即支付 ¥${money(order.payableAmount)}` }}
             </button>
           </template>
@@ -731,7 +761,7 @@ onMounted(() => {
             <button class="btn primary grow" @click="backToMenu">继续点餐</button>
           </template>
         </div>
-        <p v-if="order.status === 'CREATED'" class="pay-tip">演示环境为模拟支付，点击「立即支付」即支付成功</p>
+        <p v-if="order.status === 'CREATED'" class="pay-tip">{{ session?.mockPayEnabled ? '演示环境使用模拟支付' : '线上支付未开启，请联系店员' }}</p>
       </template>
     </div>
 
@@ -846,7 +876,7 @@ onMounted(() => {
             </div>
           </section>
 
-          <section class="card">
+          <section v-if="member || session?.memberLoginEnabled" class="card">
             <template v-if="member">
               <div class="member-box">
                 <div>
@@ -992,7 +1022,10 @@ onMounted(() => {
               maxlength="32"
               placeholder="称呼（选填）"
             />
-            <div class="muted sm-text" style="margin-top: 8px">演示环境验证码固定为 123456</div>
+            <div v-if="session?.demoLogin" class="muted sm-text" style="margin-top: 8px">演示模式，请使用门店提供的演示验证码</div>
+            <button v-else class="btn ghost" :disabled="sendingCode" @click="sendCode">
+              {{ sendingCode ? '发送中…' : '获取短信验证码' }}
+            </button>
           </div>
           <div class="sheet-foot">
             <button class="btn primary block" :disabled="loggingIn" @click="submitLogin">

@@ -25,9 +25,15 @@
         <el-button type="primary" @click="openCreate">新建连锁商品</el-button>
       </div>
 
-      <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="name" label="商品名称" min-width="150" />
+      <el-table :data="list" v-loading="loading">
+        <el-table-column label="商品名称" min-width="200">
+          <template #default="{ row }">
+            <div class="product-summary">
+              <b>{{ row.name?.slice(0,1) }}</b>
+              <div>{{ row.name }}<div class="muted">ID {{ row.id }}</div></div>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="规格 / 单位" width="130">
           <template #default="{ row }">
             {{ row.spec || '-' }} <span class="muted">/ {{ row.unit || '-' }}</span>
@@ -38,7 +44,7 @@
         </el-table-column>
         <el-table-column label="来源" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.source === 'CHAIN' ? 'info' : 'warning'">{{ row.source }}</el-tag>
+            <el-tag size="small" :type="row.source === 'CHAIN' ? 'info' : 'warning'">{{ row.source === 'CHAIN' ? '连锁商品' : '门店自建' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="建议价" width="110">
@@ -207,6 +213,12 @@
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.product-summary { display:flex; gap:12px; align-items:center; font-weight:600; }
+.product-summary b { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:12px; background:#e4f3e9; color:#11644b; font: bold 19px var(--app-font-display); }
+.product-summary .muted { font-weight:400; }
+</style>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'

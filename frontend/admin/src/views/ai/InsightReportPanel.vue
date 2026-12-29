@@ -426,10 +426,10 @@ void props
   line-height: 1.5;
 }
 .delta-up {
-  color: #ff9a5c;
+  color: var(--app-primary);
 }
 .delta-down {
-  color: #7fb3d5;
+  color: #316a93;
 }
 .health-grid {
   display: grid;
@@ -467,10 +467,10 @@ void props
   font-variant-numeric: tabular-nums;
 }
 .mini-num.warn {
-  color: #ffb36b;
+  color: var(--app-warning);
 }
 .mini-num.good {
-  color: #6fcf97;
+  color: var(--app-success);
 }
 .mini-label {
   font-size: 10.5px;
@@ -523,8 +523,8 @@ void props
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: rgba(255, 122, 69, 0.16);
-  color: #ffb58c;
+  background: var(--el-color-primary-light-9);
+  color: var(--app-primary);
   font-size: 11px;
   font-weight: 700;
 }
@@ -554,7 +554,7 @@ void props
   border-left-color: #ff5b4d;
 }
 .anomaly.lv-medium {
-  border-left-color: #ffb36b;
+  border-left-color: var(--app-warning);
 }
 .anomaly.lv-low {
   border-left-color: #8a7d72;
@@ -676,8 +676,8 @@ void props
   padding: 2px 6px;
   border-radius: 6px;
   border: 1px solid var(--app-border);
-  background: #0e0a08;
-  color: #f0decd;
+  background: var(--app-surface-alt);
+  color: var(--app-text);
   font-family: var(--app-font-mono, Consolas, Menlo, monospace);
   font-size: 11px;
   word-break: break-all;
