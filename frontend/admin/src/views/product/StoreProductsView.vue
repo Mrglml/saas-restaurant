@@ -13,10 +13,10 @@
         </el-select>
         <el-button type="primary" @click="load">查询</el-button>
         <div class="spacer"></div>
-        <span class="muted">共 {{ list.length }} 个商品 · 生效价 = 门店改价（override）优先，否则 SKU 价 / 建议价</span>
+        <span class="muted">共 {{ list.length }} 款 · 优先使用门店规格价，其次为门店统一价、默认规格价和建议价</span>
       </div>
 
-      <el-table :data="list" v-loading="loading" border stripe>
+      <el-table :data="list" v-loading="loading">
         <el-table-column prop="productId" label="ID" width="70" />
         <el-table-column prop="productName" label="商品" min-width="150" />
         <el-table-column prop="spec" label="规格" width="100">
@@ -27,17 +27,17 @@
             <el-tag size="small" :type="row.source === 'STORE' ? 'warning' : 'info'">{{ row.source }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="建议价 / SKU 价" width="120">
+        <el-table-column label="建议 / 门店价" width="120">
           <template #default="{ row }">
             <span class="muted">¥{{ row.suggestPrice }}</span>
-            <div v-if="row.salePrice" class="muted">SKU ¥{{ row.salePrice }}</div>
+            <div v-if="row.salePrice" class="muted">门店 ¥{{ row.salePrice }}</div>
           </template>
         </el-table-column>
         <el-table-column label="生效价" width="140">
           <template #default="{ row }">
             <span class="money">¥{{ row.effectivePrice }}</span>
             <el-tag size="small" :type="priceSourceType(row.priceSource)" style="margin-left: 6px">
-              {{ row.priceSource }}
+              {{ sourceName(row.priceSource) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -48,7 +48,12 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="stock" label="库存" width="80" />
+        <el-table-column label="共享库存" width="104">
+          <template #default="{row}">
+            <span :class="{ low: row.stock <= 5 }">{{ row.stock }}</span>
+            <div class="muted" v-if="row.variants?.length">{{ row.variants.length }} 个规格</div>
+          </template>
+        </el-table-column>
         <el-table-column label="门店状态" width="100">
           <template #default="{ row }">
             <el-tag size="small" :type="row.storeStatus === 1 ? 'success' : 'info'">
@@ -58,6 +63,7 @@
         </el-table-column>
         <el-table-column v-if="auth.can('product:store:write')" label="操作" width="240" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="row.variants?.length" link type="primary" @click="openVariants(row)">规格价库存</el-button>
             <el-button link type="primary" @click="openPrice(row)">改价</el-button>
             <el-button link :type="row.storeStatus === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
               {{ row.storeStatus === 1 ? '下架' : '上架' }}
@@ -67,6 +73,18 @@
         </el-table-column>
       </el-table>
     </div>
+
+    <el-dialog :model-value="!!variantTarget" title="门店规格价与库存" width="600px" @close="variantTarget=undefined">
+      <h3>{{ variantTarget?.productName }}</h3>
+      <p>留空时跟随门店定价或共享库存。独立库存单独盘点，不会从共享库存自动划拨。库存为 0 时该规格售罄。</p>
+      <div v-for="v in variantTarget?.variants" :key="v.skuId" class="variant">
+        <b>{{ v.name }}</b>
+        <span class="muted">默认 ¥{{ v.basePrice }}</span>
+        <label>独立价格<el-input-number v-model="v.price" :min="0" :max="999999" :precision="2" :controls="false" placeholder="跟随默认" /></label>
+        <label>独立库存<el-input-number v-model="v.stock" :min="0" :max="999999" :precision="0" :controls="false" placeholder="共享" /></label>
+        <el-button type="primary" :loading="saving" @click="saveVariant(v)">保存</el-button>
+      </div>
+    </el-dialog>
 
     <el-dialog v-model="priceVisible" title="门店改价" width="460px">
       <el-form label-width="100px">
@@ -78,7 +96,7 @@
           <el-input-number v-model="priceForm.salePrice" :min="0.01" :max="99999" :precision="2" :step="1" />
         </el-form-item>
         <el-form-item label="覆盖生效">
-          <el-switch v-model="priceForm.override" active-text="是（override=true）" inactive-text="否（保留售价不参与）" />
+          <el-switch v-model="priceForm.override" active-text="统一改价" inactive-text="跟随默认" />
           <div class="form-tip">开启后生效价取门店售价；关闭保存后生效价回到 SKU 价 / 建议价。</div>
         </el-form-item>
       </el-form>
@@ -113,11 +131,12 @@ import {
   listStoreProducts,
   setStoreStock,
   updateStorePrice,
+  updateStoreVariant,
   updateStoreProductStatus
 } from '@/api/product'
 import { errMsg } from '@/api/request'
 import { useAuthStore } from '@/stores/auth'
-import type { StoreProductVO, StoreVO } from '@/types'
+import type { StoreVariant, StoreProductVO, StoreVO } from '@/types'
 
 const auth = useAuthStore()
 const stores = ref<StoreVO[]>([])
@@ -147,6 +166,29 @@ async function load() {
   }
 }
 
+const variantTarget = ref<StoreProductVO>()
+function sourceName(s:string) {
+  return ({STORE_SKU:'规格改价',OVERRIDE:'统一改价',SKU:'规格价',SUGGEST:'建议价'} as Record<string,string>)[s] || s
+}
+function openVariants(row:StoreProductVO) {
+  variantTarget.value = JSON.parse(JSON.stringify(row))
+}
+async function saveVariant(v:StoreVariant) {
+  if (!storeId.value || !variantTarget.value) return
+  const id = variantTarget.value.productId
+  const prev = list.value.find(p=>p.productId===id)?.variants?.find(s=>s.skuId===v.skuId)
+  saving.value = true
+  try {
+    await updateStoreVariant(storeId.value,id,{ skuId:v.skuId,price:v.price ?? null,stock:v.stock ?? null,previousStock:prev?.stock ?? null })
+    ElMessage.success('规格已更新')
+    await load()
+  } catch(e) {
+    ElMessage.error(errMsg(e))
+    variantTarget.value=undefined
+    await load()
+  } finally { saving.value=false }
+}
+
 const priceVisible = ref(false)
 const priceTarget = ref<StoreProductVO | null>(null)
 const priceForm = reactive({ salePrice: 0, override: true })
@@ -154,7 +196,8 @@ const priceForm = reactive({ salePrice: 0, override: true })
 function openPrice(row: StoreProductVO) {
   priceTarget.value = row
   priceForm.salePrice = Number(row.effectivePrice)
-  priceForm.override = row.priceSource === 'OVERRIDE'
+  priceForm.override = !!row.priceOverride
+  if (row.priceOverride && row.salePrice) priceForm.salePrice = Number(row.salePrice)
   priceVisible.value = true
 }
 
@@ -236,6 +279,14 @@ onMounted(async () => {
 })
 
 </script>
+
+<style scoped>
+.variant { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 0; border-top:1px solid var(--app-border); }
+.variant label { display:grid; gap:6px; font-size:12px; }
+.variant b { flex:1; min-width:70px; }
+.variant .el-input-number { width:112px; }
+.low { color:var(--app-danger); font-weight:600; }
+</style>
 
 <style scoped>
 .label {

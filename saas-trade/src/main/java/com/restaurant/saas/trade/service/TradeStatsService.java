@@ -6,6 +6,9 @@ import com.restaurant.saas.trade.dto.TradeDtos;
 import com.restaurant.saas.trade.entity.TradeOrder;
 import com.restaurant.saas.trade.mapper.TradeOrderMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -30,7 +33,10 @@ public class TradeStatsService {
 
     private final TradeOrderMapper orderMapper;
 
-    public TradeStatsService(TradeOrderMapper orderMapper) {
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public TradeStatsService(TradeOrderMapper orderMapper, NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
         this.orderMapper = orderMapper;
     }
 
@@ -196,5 +202,35 @@ public class TradeStatsService {
 
     private BigDecimal scale(BigDecimal v) {
         return nz(v).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** 将整单净收按原价金额占比分摊。历史无成本快照时不估算毛利。 */
+    public List<java.util.Map<String,Object>> productSales(UserContext ctx, int days) {
+        if (days < 1 || days > 90) throw new BizException(ErrorCode.BAD_REQUEST, "统计周期为1至90天");
+        java.util.Map<String,Object> args = new java.util.HashMap<>();
+        args.put("tenant", ctx.getTenantId());
+        args.put("from", LocalDate.now().minusDays(days-1L).atStartOfDay());
+        args.put("to", LocalDate.now().plusDays(1).atStartOfDay());
+        String scope = ctx.getDataScope();
+        String filter = "";
+        if ("BRAND".equals(scope) && ctx.getBrandId() != null) {
+            filter = " AND o.brand_id=:brand";
+            args.put("brand", ctx.getBrandId());
+        } else if (("STORE".equals(scope) || "CUSTOM".equals(scope)) && !ctx.getStoreIds().isEmpty()) {
+            filter = " AND o.store_id IN (:stores)";
+            args.put("stores", ctx.getStoreIds());
+        } else if (!"ALL".equals(scope)) {
+            return new ArrayList<>();
+        }
+        String cost = "CASE WHEN COUNT(i.cost_price)=COUNT(*) THEN SUM(i.qty*i.cost_price) END";
+        String sql = "SELECT i.product_id AS productId, MAX(i.product_name) AS name, SUM(i.qty) AS qty,"
+                + " COUNT(DISTINCT o.id) AS orders, SUM(i.amount) AS gross,"
+                + " ROUND(SUM(IF(o.total_amount>0,i.amount*GREATEST(o.paid_amount-o.refunded_amount,0)/o.total_amount,0)),2) AS net,"
+                + ("ALL".equals(scope) ? cost : "NULL") + " AS cost"
+                + " FROM trade_order o JOIN trade_order_item i ON i.tenant_id=o.tenant_id AND i.order_id=o.id"
+                + " WHERE o.tenant_id=:tenant AND o.paid_time>=:from AND o.paid_time<:to"
+                + " AND i.is_gift=0 AND o.status<>'REFUNDED'" + filter
+                + " GROUP BY i.product_id ORDER BY qty DESC, i.product_id LIMIT 100";
+        return jdbc.queryForList(sql, args);
     }
 }

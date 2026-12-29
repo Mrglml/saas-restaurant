@@ -93,7 +93,23 @@ export interface SessionVO {
   member?: MemberInfo | null
 }
 
+export interface MenuChoice {
+  name: string
+  qty: number
+  extra: number | string
+  unavailable: boolean
+}
+
+export interface MenuGroup {
+  name: string
+  required: boolean
+  multiple: boolean
+  choices: MenuChoice[]
+}
+
 export interface MenuSku {
+  stock?: number
+  independent?: boolean
   skuId: number
   name: string
   price: number | string
@@ -101,6 +117,7 @@ export interface MenuSku {
 }
 
 export interface MenuProduct {
+  menuRules?: { tags: string[]; description?: string; start?: string; end?: string; groups: MenuGroup[] }
   productId: number
   name: string
   spec?: string
@@ -127,6 +144,7 @@ export interface MenuVO {
 }
 
 export interface OrderItemReq {
+  choices?: string[]
   productId: number
   skuId?: number
   qty: number

@@ -73,11 +73,17 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '会员分群', permission: 'member:segment:list' }
       },
       {
+        path: 'product/analysis',
+        name: 'product-analysis',
+        component: () => import('@/views/product/ProductAnalysisView.vue'),
+        meta: { title: '商品分析', permission: 'trade:stats:read' }
+      },
+      {
         path: 'product/products',
         name: 'products',
         component: () => import('@/views/product/ProductsView.vue'),
         // 连锁商品属于连锁总部配置：仅具备配置权限（product:product:write，仅连锁管理员/单店老板）的角色可见可进，门店只使用下发的门店商品
-        meta: { title: '连锁商品', permission: 'product:product:write' }
+        meta: { title: '商品库', permission: 'product:product:write' }
       },
       {
         path: 'product/categories',

@@ -20,6 +20,7 @@ public class TradeOrderItem {
     private String productName;
     private String spec;
     private BigDecimal unitPrice;
+    private BigDecimal costPrice;
     private BigDecimal promoUnitPrice;
     private BigDecimal finalUnitPrice;
     private Integer qty;

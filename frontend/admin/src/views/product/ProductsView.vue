@@ -1,10 +1,18 @@
 <template>
   <div class="page">
+    <header class="catalog-heading">
+      <div><h2>商品库</h2><span class="muted">符合当前筛选的商品共 {{ total }} 款</span></div>
+      <div class="toolbar">
+        <el-button :disabled="!list.length" @click="exportPage">导出本页</el-button>
+        <el-button v-if="canManage" @click="importVisible=true">批量导入</el-button>
+        <el-button v-if="canManage" type="primary" @click="openCreate">＋ 新建连锁商品</el-button>
+      </div>
+    </header>
     <div class="page-card">
       <div class="toolbar">
         <el-input
           v-model="query.keyword"
-          placeholder="商品名称"
+          placeholder="名称或编码"
           clearable
           style="width: 180px"
           @keyup.enter="reload"
@@ -16,25 +24,55 @@
           <el-option label="在售" :value="1" />
           <el-option label="停售" :value="0" />
         </el-select>
-        <el-select v-model="query.source" clearable placeholder="全部来源" style="width: 130px" @change="reload">
+        <el-select v-model="query.source" placeholder="连锁商品" style="width: 130px" @change="reload">
           <el-option label="连锁商品" value="CHAIN" />
           <el-option label="门店自建" value="STORE" />
         </el-select>
         <el-button type="primary" @click="reload">查询</el-button>
         <div class="spacer"></div>
-        <el-button type="primary" @click="openCreate">新建连锁商品</el-button>
+        <el-radio-group v-model="mode" size="small">
+          <el-radio-button value="table">列表</el-radio-button>
+          <el-radio-button value="cards">图册</el-radio-button>
+        </el-radio-group>
       </div>
 
-      <el-table :data="list" v-loading="loading">
+      <div v-if="selected.length && mode==='table'" class="batch">
+        已选择 {{ selected.length }} 款
+        <el-button size="small" @click="batch(1)" :loading="saving">批量上架</el-button>
+        <el-button size="small" @click="batch(0)" :loading="saving">批量停售</el-button>
+      </div>
+      <section v-if="mode === 'cards'" class="gallery" v-loading="loading">
+        <article v-for="p in list" :key="p.id">
+          <img v-if="p.image" :src="p.image" alt="" /><b v-else>{{ p.name.slice(0,1) }}</b>
+          <div class="info">
+            <div class="muted">{{ categoryName(p.categoryId) }} · {{ p.status ? '在售' : '停售' }}</div>
+            <h3>{{ p.name }}</h3>
+            <span class="money">¥{{ p.suggestPrice }}</span> / {{ p.unit }}
+            <p>{{ p.menuRules?.description || p.spec || '暂无介绍' }}</p>
+            <el-tag v-for="t in p.menuRules?.tags" :key="t" size="small">{{ t }}</el-tag>
+            <div v-if="canManage && p.source==='CHAIN'" class="actions">
+              <el-button link type="primary" @click="openEdit(p)">编辑</el-button>
+              <el-button link type="primary" @click="openEdit(p,true)">复制</el-button>
+              <el-button link type="primary" @click="openDistribute(p)" :disabled="!p.status">铺货</el-button>
+            </div>
+          </div>
+        </article>
+        <el-empty v-if="!list.length && !loading" description="暂无商品" />
+      </section>
+      <el-table v-else :data="list" v-loading="loading" @selection-change="onSelection">
+        <el-table-column v-if="canManage && query.source!=='STORE'" type="selection" width="44" />
         <el-table-column label="商品名称" min-width="200">
           <template #default="{ row }">
             <div class="product-summary">
-              <b>{{ row.name?.slice(0,1) }}</b>
-              <div>{{ row.name }}<div class="muted">ID {{ row.id }}</div></div>
+              <img v-if="row.image" :src="row.image" alt="" /><b v-else>{{ row.name?.slice(0,1) }}</b>
+              <div>{{ row.name }}<div class="muted">{{ row.itemCode || "ID " + row.id }}</div></div>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="规格 / 单位" width="130">
+        <el-table-column label="售卖时段" width="120">
+          <template #default="{row}">{{ row.menuRules?.start ? row.menuRules.start + '–' + row.menuRules.end : '全天' }}</template>
+        </el-table-column>
+        <el-table-column label="规格 / 单位" width="110">
           <template #default="{ row }">
             {{ row.spec || '-' }} <span class="muted">/ {{ row.unit || '-' }}</span>
           </template>
@@ -66,10 +104,13 @@
         </el-table-column>
         <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <template v-if="canManage && row.source==='CHAIN'">
+              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="primary" @click="openEdit(row,true)">复制</el-button>
+            </template>
             <el-button link type="primary" @click="openSkus(row)">SKU</el-button>
             <el-button
-              v-if="row.source === 'CHAIN'"
+              v-if="canManage && row.source === 'CHAIN'"
               link
               type="primary"
               :disabled="row.status !== 1"
@@ -78,7 +119,7 @@
               铺货
             </el-button>
             <el-button
-              v-if="row.source === 'CHAIN'"
+              v-if="canManage && row.source === 'CHAIN'"
               link
               :type="row.status === 1 ? 'warning' : 'success'"
               @click="toggleStatus(row)"
@@ -102,52 +143,19 @@
       </div>
     </div>
 
-    <!-- 新建 / 编辑商品 -->
-    <el-dialog v-model="formVisible" :title="editingId ? '编辑连锁商品' : '新建连锁商品'" width="560px">
-      <el-form label-width="100px">
-        <el-form-item label="商品名称" required>
-          <el-input v-model="form.name" maxlength="64" placeholder="如：招牌牛肉面" />
-        </el-form-item>
-        <el-form-item label="分类">
-          <el-select v-model="form.categoryId" clearable placeholder="选择分类" style="width: 100%">
-            <el-option v-for="c in categoryOptions" :key="c.id" :label="c.label" :value="c.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="规格">
-          <el-input v-model="form.spec" placeholder="如：大份 / 500ml" />
-        </el-form-item>
-        <el-form-item label="单位">
-          <el-input v-model="form.unit" placeholder="如：份 / 杯" style="width: 140px" />
-        </el-form-item>
-        <el-form-item label="建议价" required>
-          <el-input-number v-model="form.suggestPrice" :min="0" :max="99999" :precision="2" :step="1" />
-          <span class="muted" style="margin-left: 8px">元（两位小数）</span>
-        </el-form-item>
-        <el-form-item label="会员折扣">
-          <el-switch
-            v-model="form.joinMemberDiscount"
-            :active-value="1"
-            :inactive-value="0"
-            active-text="参与"
-            inactive-text="不参与"
-          />
-        </el-form-item>
-        <template v-if="!editingId">
-          <el-divider content-position="left">SKU（可选）</el-divider>
-          <div v-for="(s, i) in form.skus" :key="i" class="sku-row">
-            <el-input v-model="s.name" placeholder="SKU 名称，如：大份" style="width: 200px" />
-            <el-input-number v-model="s.price" :min="0" :max="99999" :precision="2" :step="1" />
-            <el-button link type="danger" @click="form.skus.splice(i, 1)">移除</el-button>
-          </div>
-          <el-button link type="primary" @click="form.skus.push({ name: '', price: 0 })">+ 添加 SKU</el-button>
-          <div class="form-tip">不添加 SKU 时，门店生效价取商品建议价。</div>
-        </template>
-      </el-form>
+    <el-dialog v-model="importVisible" title="批量新建连锁商品" width="660px" :close-on-click-modal="false">
+      <p>从 Excel 复制以下五列，粘贴到这里。每行一款，最多 50 款。请勿包含表头。导入后需要另行铺货。</p>
+      <p><b>编码　商品名称　单位　建议价　参考成本（可选）</b></p>
+      <el-input type="textarea" v-model="paste" :rows="7" :disabled="saving" placeholder="请粘贴用制表符分隔的单元格" />
+      <div class="muted">{{ lines.length }} 行待导入。已成功的行会移除，仅保留失败行。</div>
       <template #footer>
-        <el-button @click="formVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
+        <el-button @click="importVisible=false">关闭</el-button>
+        <el-button type="primary" :disabled="!lines.length" :loading="saving" @click="importRows">确认新建</el-button>
       </template>
     </el-dialog>
+
+    <CatalogEditor v-if="formVisible" :product="current" :copy="copying" :initial-skus="initialSkus"
+      :categories="categoryOptions" @close="formVisible=false" @saved="formVisible=false;reload()" />
 
     <!-- SKU 管理 -->
     <el-dialog v-model="skuVisible" :title="`SKU 管理 · ${skuProduct?.name || ''}`" width="560px">
@@ -164,13 +172,14 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100">
+        <el-table-column v-if="canManage && skuProduct?.source==='CHAIN'" label="操作" width="100">
           <template #default="{ row }">
             <el-button link type="primary" @click="openSkuForm(row)">编辑</el-button>
           </template>
         </el-table-column>
       </el-table>
 
+      <template v-if="canManage && skuProduct?.source==='CHAIN'">
       <el-divider content-position="left">{{ skuEditId ? '编辑 SKU' : '新增 SKU' }}</el-divider>
       <el-form inline>
         <el-form-item label="名称">
@@ -192,6 +201,7 @@
           <el-button v-if="skuEditId" @click="resetSkuForm">取消编辑</el-button>
         </el-form-item>
       </el-form>
+      </template>
     </el-dialog>
 
     <!-- 铺货下发 -->
@@ -216,6 +226,18 @@
 
 <style scoped>
 .product-summary { display:flex; gap:12px; align-items:center; font-weight:600; }
+.catalog-heading,.batch { display:flex; align-items:center; gap:12px; margin-bottom:18px; flex-wrap:wrap; }
+.catalog-heading { justify-content:space-between; }
+.catalog-heading h2 { margin:0 0 5px; font-size:22px; }
+.batch { padding:10px 14px; background:var(--app-sidebar-active); color:var(--app-primary); font-size:13px; border-radius:12px; }
+.gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,208px),1fr)); gap:16px; }
+.gallery article { overflow:hidden; border-radius:14px; border:1px solid var(--app-border); }
+.gallery img,.gallery b { display:grid; place-items:center; width:100%; height:155px; object-fit:cover; background:linear-gradient(120deg,#fff2cc,#d8efdb); color:var(--app-primary); font: bold 46px var(--app-font-display); }
+.info { padding:16px; font-size:13px; }
+.info p,.info h3 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:10px 0; }
+.info p { color:var(--app-text-secondary); }
+.actions { padding-top:10px; }
+.product-summary img { width:46px; height:46px; object-fit:cover; border-radius:10px; }
 .product-summary b { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:12px; background:#e4f3e9; color:#11644b; font: bold 19px var(--app-font-display); }
 .product-summary .muted { font-weight:400; }
 </style>
@@ -227,11 +249,12 @@ import {
   addSku,
   categoryTree,
   createProduct,
+
   distributeProduct,
   getProduct,
   listSkus,
   pageProducts,
-  updateProduct,
+
   updateProductStatus,
   updateSku
 } from '@/api/product'
@@ -239,13 +262,19 @@ import { listStores } from '@/api/org'
 import { errMsg } from '@/api/request'
 import type { CategoryNode, ProdProduct, ProdSku, StoreVO } from '@/types'
 
+import { exportCsv } from './csv'
+import CatalogEditor from './CatalogEditor.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const canManage = computed(() => auth.can('product:product:write') && auth.profile?.dataScope === 'ALL')
 const query = reactive({
   pageNum: 1,
   pageSize: 10,
   keyword: '',
   categoryId: undefined as number | undefined,
   status: undefined as number | undefined,
-  source: undefined as string | undefined
+  source: 'CHAIN'
 })
 const list = ref<ProdProduct[]>([])
 const total = ref(0)
@@ -294,79 +323,73 @@ function reload() {
   load()
 }
 
-// ===== 新建 / 编辑 =====
-const formVisible = ref(false)
-const editingId = ref<number | null>(null)
-const form = reactive({
-  name: '',
-  categoryId: undefined as number | undefined,
-  spec: '',
-  unit: '',
-  suggestPrice: 0,
-  joinMemberDiscount: 1,
-  skus: [] as Array<{ name: string; price: number }>
-})
-
-function openCreate() {
-  editingId.value = null
-  Object.assign(form, {
-    name: '',
-    categoryId: undefined,
-    spec: '',
-    unit: '',
-    suggestPrice: 0,
-    joinMemberDiscount: 1,
-    skus: []
-  })
-  formVisible.value = true
-}
-
-function openEdit(row: ProdProduct) {
-  editingId.value = row.id
-  Object.assign(form, {
-    name: row.name,
-    categoryId: row.categoryId && row.categoryId > 0 ? row.categoryId : undefined,
-    spec: row.spec || '',
-    unit: row.unit || '',
-    suggestPrice: Number(row.suggestPrice),
-    joinMemberDiscount: row.joinMemberDiscount ?? 1,
-    skus: []
-  })
-  formVisible.value = true
-}
-
-async function submitForm() {
-  if (!form.name.trim()) {
-    ElMessage.warning('请输入商品名称')
-    return
-  }
-  saving.value = true
+const importVisible=ref(false)
+const paste=ref('')
+const lines=computed(()=>paste.value.split(/\r?\n/).filter(s=>s.trim()))
+async function importRows(){
+  if (lines.value.length>50) return ElMessage.warning('每次最多 50 款')
+  const parsed=lines.value.map(s=>s.split('\t').map(value=>value.trim()))
+  const price=/^\d{1,5}(\.\d{1,2})?$/
+  const bad=parsed.findIndex(a=>a.length<4 || a.length>5 || !a[1] || a[0].length>48 || a[1].length>64 ||
+    !a[2] || a[2].length>12 || !price.test(a[3]) || (!!a[4] && !price.test(a[4])))
+  if (bad>=0) return ElMessage.warning('请检查第 '+(bad+1)+' 行的名称、单位和价格')
+  const failures:string[]=[]
+  saving.value=true
   try {
-    const payload: Record<string, unknown> = {
-      name: form.name.trim(),
-      categoryId: form.categoryId || 0,
-      spec: form.spec,
-      unit: form.unit,
-      suggestPrice: form.suggestPrice,
-      joinMemberDiscount: form.joinMemberDiscount
+    for (const values of parsed) {
+      const [itemCode,name,unit,suggestPrice,costPrice]=values
+      try { await createProduct({itemCode,name,unit,suggestPrice,costPrice:costPrice || undefined}) }
+      catch { failures.push(values.join('\t')) }
     }
-    if (!editingId.value) {
-      payload.skus = form.skus
-        .filter((s) => s.name.trim())
-        .map((s, i) => ({ name: s.name.trim(), price: s.price, status: 1, sort: i + 1 }))
-      await createProduct(payload)
-      ElMessage.success('商品已创建')
-    } else {
-      await updateProduct(editingId.value, payload)
-      ElMessage.success('商品已更新')
+    paste.value=failures.join('\n')
+    if (failures.length) ElMessage.warning('有 '+failures.length+' 行未确认成功，请核对商品库后再试')
+    else { ElMessage.success('已导入 '+parsed.length+' 款商品'); importVisible.value=false }
+    query.source='CHAIN'
+    reload()
+  } finally { saving.value=false }
+}
+function exportPage(){
+  exportCsv('商品库-第'+query.pageNum+'页',[
+    ['编码','商品名称','单位','建议价','参考成本','分类','状态','商品ID'],
+    ...list.value.map(p=>[p.itemCode||'',p.name,p.unit||'',p.suggestPrice,p.costPrice??'',categoryName(p.categoryId),p.status?'在售':'停售',p.id])
+  ])
+}
+const formVisible = ref(false)
+const current = ref<ProdProduct>()
+const initialSkus = ref<ProdSku[]>([])
+const copying = ref(false)
+const mode = ref('table')
+const selected = ref<ProdProduct[]>([])
+function onSelection(rows:ProdProduct[]) { selected.value = rows }
+function openCreate() {
+  current.value = undefined
+  copying.value = false
+  initialSkus.value = []
+  formVisible.value = true
+}
+async function openEdit(row:ProdProduct, copy=false) {
+  const detail = await getProduct(row.id)
+  current.value = detail.product
+  initialSkus.value = detail.skus || []
+  copying.value = copy
+  formVisible.value = true
+}
+async function batch(status:number) {
+  const rows = selected.value.filter(p => p.status !== status && p.source === 'CHAIN')
+  if (!rows.length) return ElMessage.info('所选商品已经是目标状态')
+  try {
+    await ElMessageBox.confirm('确认' + (status ? '上架' : '停售') + ' ' + rows.length + ' 款商品？', '批量修改')
+  } catch { return }
+  saving.value = true
+  const failures:string[] = []
+  try {
+    for (const row of rows) {
+      try { await updateProductStatus(row.id,status) } catch { failures.push(row.name) }
     }
-    formVisible.value = false
-    load()
-  } catch (e) {
-    ElMessage.error(errMsg(e))
-  } finally {
-    saving.value = false
-  }
+    if (failures.length) ElMessage.warning('以下商品修改失败：' + failures.join('、'))
+    else ElMessage.success('已更新 ' + rows.length + ' 款商品')
+    await load()
+  } finally { saving.value = false }
 }
 
 async function toggleStatus(row: ProdProduct) {

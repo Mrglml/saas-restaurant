@@ -163,9 +163,10 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     title: '商品中心',
     items: [
-      { path: '/product/products', label: '连锁商品', icon: markRaw(Goods) },
+      { path: '/product/products', label: '商品库', icon: markRaw(Goods) },
       { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
-      { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) }
+      { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) },
+      { path: '/product/analysis', label: '商品分析', icon: markRaw(TrendCharts) }
     ]
   },
   {

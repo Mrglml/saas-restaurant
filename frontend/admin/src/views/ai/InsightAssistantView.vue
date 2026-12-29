@@ -292,6 +292,7 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import InsightReportPanel from './InsightReportPanel.vue'
 import InsightReviewBox from './InsightReviewBox.vue'
@@ -714,8 +715,14 @@ async function toggleExecReview(ex: InsightExecutionVO) {
   }
 }
 
+const insightRoute = useRoute()
 onMounted(() => {
   resetChat()
+  if (insightRoute.query.focus === 'products') {
+    const days = insightRoute.query.days === '30' ? 30 : 7
+    askPeriod.value = 'last_' + days + '_days'
+    input.value = '请根据最近' + days + '天的商品销售、库存和门店表现，分析热销菜品，给出备货、套餐搭配和菜单优化建议。标明数据不足的部分。'
+  }
   loadPatrol()
 })
 </script>

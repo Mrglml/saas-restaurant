@@ -29,6 +29,12 @@ export function updateStorePrice(
   return put<StoreProductVO>(`/product/stores/${storeId}/products/${productId}/price`, data)
 }
 
+export function updateStoreVariant(storeId: number, productId: number, data: {
+  skuId: number; stock: number | null; price: number | null; previousStock: number | null
+}) {
+  return put<boolean>(`/product/stores/${storeId}/products/${productId}/variant`, data)
+}
+
 export function updateStoreProductStatus(storeId: number, productId: number, status: number) {
   return put<StoreProductVO>(`/product/stores/${storeId}/products/${productId}/status`, { status })
 }

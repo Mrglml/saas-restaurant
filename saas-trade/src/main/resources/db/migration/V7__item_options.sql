@@ -1,0 +1,2 @@
+ALTER TABLE trade_order_item MODIFY COLUMN spec VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN cost_price DECIMAL(12,2) NULL;

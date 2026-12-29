@@ -273,7 +273,9 @@ public class OrderService {
             // 5) 预扣库存（商品 + 赠品）
             List<ProductApiDtos.Item> sitems = new ArrayList<>();
             for (TradeDtos.OrderItemReq it : req.getItems()) {
-                sitems.add(stockItem(it.getProductId(), it.getSkuId(), it.getQty()));
+                ProductApiDtos.Item selected = stockItem(it.getProductId(), it.getSkuId(), it.getQty());
+                selected.setChoices(it.getChoices());
+                sitems.add(selected);
             }
             if (resp.getGiftItems() != null) {
                 for (MarketingApiDtos.GiftItem g : resp.getGiftItems()) {
@@ -428,7 +430,15 @@ public class OrderService {
         }
         List<String> its = new ArrayList<>();
         for (TradeDtos.OrderItemReq it : req.getItems()) {
-            its.add(it.getProductId() + ":" + (it.getSkuId() == null ? 0 : it.getSkuId()) + ":" + it.getQty());
+            List<String> options = it.getChoices();
+            String suffix = "";
+            if (options != null && !options.isEmpty()) {
+                List<String> sorted = new ArrayList<>(options);
+                if (sorted.contains(null)) throw new BizException(ErrorCode.BAD_REQUEST, "选项不能为空");
+                Collections.sort(sorted);
+                for (String option : sorted) suffix += ":" + option.length() + ":" + option;
+            }
+            its.add(it.getProductId() + ":" + (it.getSkuId() == null ? 0 : it.getSkuId()) + ":" + it.getQty() + suffix);
         }
         Collections.sort(its);
         sb.append(";items=").append(String.join(",", its));
@@ -453,10 +463,11 @@ public class OrderService {
             it.setProductId(p.getProductId());
             it.setSkuId(p.getSkuId() == null ? 0L : p.getSkuId());
             it.setProductName(TradeSupport.truncate(p.getProductName() == null ? ("商品#" + p.getProductId()) : p.getProductName(), 128));
-            it.setSpec(TradeSupport.truncate(p.getSpec() == null ? "" : p.getSpec(), 64));
+            it.setSpec(TradeSupport.truncate(p.getSpec() == null ? "" : p.getSpec(), 255));
             BigDecimal unit = TradeSupport.scale2(p.getEffectivePrice());
             // 以门店生效价作为原价快照；活动/会员减免明细落 trade_order_promo 与 calc_steps_json
             it.setUnitPrice(unit);
+            it.setCostPrice(p.getCostPrice());
             it.setPromoUnitPrice(unit);
             it.setFinalUnitPrice(unit);
             it.setQty(p.getQty());

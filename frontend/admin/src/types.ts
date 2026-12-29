@@ -68,7 +68,18 @@ export interface MemberVO {
   tags?: Array<{ id: number; name: string }>
 }
 
+export interface StoreVariant {
+  skuId: number
+  name: string
+  basePrice: number
+  price?: number | null
+  stock?: number | null
+}
+
 export interface StoreProductVO {
+  variants?: StoreVariant[]
+  image?: string
+  menuRules?: MenuRules
   productId: number
   productName: string
   spec?: string
@@ -340,7 +351,26 @@ export interface ActivityJoinVO {
 }
 
 // ===== 连锁商品 / 分类 =====
+export interface ChoiceGroup {
+  name: string
+  kind: 'TASTE' | 'ADDON' | 'SET'
+  required: boolean
+  multiple: boolean
+  choices: Array<{ name: string; extra: number; qty: number; productId?: number }>
+}
+
+export interface MenuRules {
+  tags: string[]
+  description: string
+  start: string
+  end: string
+  groups: ChoiceGroup[]
+}
+
 export interface ProdProduct {
+  itemCode?: string
+  costPrice?: number
+  menuRules?: MenuRules
   id: number
   tenantId?: number
   source: string

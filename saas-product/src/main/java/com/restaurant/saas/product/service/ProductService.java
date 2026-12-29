@@ -27,6 +27,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.time.LocalTime;
 import java.util.Set;
 
 /** 连锁商品中心：分类校验、CRUD、SKU、下发铺货，以及 trade/marketing 用的批量价格查询。 */
@@ -39,10 +41,12 @@ public class ProductService {
     private final ProdCategoryMapper categoryMapper;
     private final OrgStoreLookupService orgLookup;
     private final ProductCache productCache;
+    private final VariantStock variants;
 
     public ProductService(ProdProductMapper productMapper, ProdSkuMapper skuMapper,
                           ProdProductStoreMapper storeMapper, ProdCategoryMapper categoryMapper,
-                          OrgStoreLookupService orgLookup, ProductCache productCache) {
+                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants) {
+        this.variants = variants;
         this.productMapper = productMapper;
         this.skuMapper = skuMapper;
         this.storeMapper = storeMapper;
@@ -64,7 +68,7 @@ public class ProductService {
                 .eq(ProdProduct::getTenantId, ctx.getTenantId())
                 .eq(ProdProduct::getSource, src)
                 .orderByDesc(ProdProduct::getId);
-        if (StringUtils.hasText(keyword)) qw.like(ProdProduct::getName, keyword);
+        if (StringUtils.hasText(keyword)) qw.and(q -> q.like(ProdProduct::getName, keyword).or().like(ProdProduct::getItemCode, keyword));
         if (categoryId != null) qw.eq(ProdProduct::getCategoryId, categoryId);
         if (status != null) qw.eq(ProdProduct::getStatus, status);
         if ("STORE".equals(src)) {
@@ -132,6 +136,7 @@ public class ProductService {
         }
         if (req.getSpec() != null) product.setSpec(req.getSpec());
         if (req.getUnit() != null) product.setUnit(req.getUnit());
+        applyRules(product, req);
         if (req.getImage() != null) product.setImage(req.getImage());
         if (req.getSuggestPrice() != null) {
             checkPrice(req.getSuggestPrice(), "suggestPrice");
@@ -293,7 +298,7 @@ public class ProductService {
         return out;
     }
 
-    private InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item) {
+    InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item) {
         if (item == null || item.getProductId() == null || item.getQty() == null
                 || item.getQty() <= 0 || item.getQty() > 999) {
             throw new BizException(ErrorCode.BAD_REQUEST, "items 中 productId/qty 非法");
@@ -311,6 +316,7 @@ public class ProductService {
         }
         vo.setJoinMemberDiscount(product.getJoinMemberDiscount() != null && product.getJoinMemberDiscount() == 1);
         vo.setProductName(product.getName());
+        vo.setCostPrice(product.getCostPrice());
         vo.setSpec(product.getSpec());
         vo.setUnit(product.getUnit());
         vo.setCategoryId(product.getCategoryId());
@@ -330,21 +336,66 @@ public class ProductService {
         List<ProdSku> skus = listSkusInternal(tenantId, product.getId(), true);
         if (item.getSkuId() != null && item.getSkuId() > 0) {
             boolean found = false;
-            for (ProdSku sku : skus) if (item.getSkuId().equals(sku.getId())) found = true;
+            for (ProdSku sku : skus) if (item.getSkuId().equals(sku.getId())) {
+                found = true;
+                vo.setSpec(sku.getName());
+            }
             if (!found) {
                 vo.setReason("规格不存在或已停售");
                 return vo;
             }
         }
-        // 门店库存按商品维度校验（prod_product_store.stock），不区分 SKU
-        if (store.getStock() == null || store.getStock() < item.getQty()) {
+        if (!MenuPolicy.open(product.getMenuRules(), LocalTime.now())) {
+            vo.setReason("不在售卖时段");
+            return vo;
+        }
+        Map<Long,ProductDtos.Variant> settings = variants.list(tenantId, storeId, product.getId());
+        if (!settings.isEmpty() && vo.getSkuId() <= 0 && !skus.isEmpty()) {
+            vo.setReason("请指定门店规格");
+            return vo;
+        }
+        ProductDtos.Variant variant = settings.get(vo.getSkuId());
+        int stock = store.getStock() == null ? 0 : store.getStock();
+        if (variant != null && variant.getStock() != null) {
+            stock = variant.getStock();
+            vo.setStockSku(vo.getSkuId());
+        }
+        if (stock < item.getQty()) {
             vo.setReason("库存不足");
             return vo;
         }
+        MenuPolicy.Selection selected;
+        try {
+            selected = MenuPolicy.select(product.getMenuRules(), item.getChoices());
+        } catch (BizException invalid) {
+            vo.setReason(invalid.getMessage());
+            return vo;
+        }
+        for (Map.Entry<Long,Integer> child : selected.children.entrySet()) {
+            ProdProduct part = productMapper.selectById(child.getKey());
+            ProdProductStore row = findStoreRow(tenantId, storeId, child.getKey());
+            if (!plainChild(tenantId, part) || !Integer.valueOf(1).equals(part.getStatus()) ||
+                    !MenuPolicy.open(part.getMenuRules(), LocalTime.now()) || row == null ||
+                    !Integer.valueOf(1).equals(row.getStatus()) || row.getStock() < item.getQty() * child.getValue() ||
+                    !variants.list(tenantId, storeId, child.getKey()).isEmpty()) {
+                vo.setReason("套餐或加料库存不足、已停售或需要单独选择规格");
+                return vo;
+            }
+        }
+        vo.setComponents(selected.children);
+        if (!selected.labels.isEmpty()) {
+            String spec = (StringUtils.hasText(vo.getSpec()) ? vo.getSpec() + " / " : "") + String.join(" / ", selected.labels);
+            if (spec.length() > 255) {
+                vo.setReason("选择的选项描述过长");
+                return vo;
+            }
+            vo.setSpec(spec);
+        }
         PriceResolver.Price price = PriceResolver.resolve(product, store, item.getSkuId(), skus);
+        boolean local = variant != null && variant.getPrice() != null;
         vo.setSaleable(true);
-        vo.setEffectivePrice(price.getPrice());
-        vo.setPriceSource(price.getSource());
+        vo.setEffectivePrice((local ? variant.getPrice() : price.getPrice()).add(selected.extra));
+        vo.setPriceSource(local ? "STORE_SKU" : price.getSource());
         return vo;
     }
 
@@ -395,6 +446,8 @@ public class ProductService {
         p.setName(req.getName().trim());
         p.setSpec(req.getSpec() == null ? "" : req.getSpec());
         p.setUnit(StringUtils.hasText(req.getUnit()) ? req.getUnit() : "份");
+        applyRules(p, req);
+        MenuPolicy.check(req.getSkus() == null || req.getSkus().size() <= 60, "一次最多创建60个规格");
         p.setImage(req.getImage() == null ? "" : req.getImage());
         p.setSuggestPrice(scale(req.getSuggestPrice()));
         p.setJoinMemberDiscount(join);
@@ -463,5 +516,14 @@ public class ProductService {
 
     private BigDecimal scale(BigDecimal v) {
         return v.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private boolean plainChild(Long tenant, ProdProduct child) {
+        return child != null && tenant.equals(child.getTenantId()) && "CHAIN".equals(child.getSource())
+                && (child.getMenuRules() == null || child.getMenuRules().getGroups().isEmpty());
+    }
+
+    private void applyRules(ProdProduct p, ProductDtos.ProductReq req) {
+        MenuPolicy.apply(p, req, id -> plainChild(p.getTenantId(), productMapper.selectById(id)));
     }
 }

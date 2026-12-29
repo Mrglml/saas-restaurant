@@ -10,6 +10,7 @@ public class InternalDtos {
 
     @Data
     public static class ItemReq {
+        private List<String> choices;
         private Long productId;
         private Long skuId;
         private Integer qty;
@@ -28,7 +29,12 @@ public class InternalDtos {
         private Long skuId;
         private Integer qty;
         private Boolean saleable;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private Long stockSku = 0L;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private java.util.Map<Long, Integer> components = new java.util.TreeMap<>();
         private BigDecimal effectivePrice;
+        private BigDecimal costPrice;
         private String priceSource;
         private Boolean joinMemberDiscount;
         private String reason;

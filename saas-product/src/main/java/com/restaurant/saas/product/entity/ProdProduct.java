@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("prod_product")
+@TableName(value = "prod_product", autoResultMap = true)
 public class ProdProduct {
     @TableId(type = IdType.AUTO)
     private Long id;
@@ -20,6 +20,10 @@ public class ProdProduct {
     private String spec;
     private String unit;
     private String image;
+    private String itemCode;
+    private BigDecimal costPrice;
+    @com.baomidou.mybatisplus.annotation.TableField(typeHandler = com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler.class)
+    private com.restaurant.saas.api.product.ProductApiDtos.MenuRules menuRules;
     private BigDecimal suggestPrice;
     private Integer joinMemberDiscount;
     private Integer status;

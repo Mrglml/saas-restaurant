@@ -242,4 +242,17 @@ class TradeStatsServiceTest {
                 .extracting(TradeDtos.TypeStatVO::getCount).containsExactly(1L);
         assertThat(statsService.stats(ctx(TENANT, "CUSTOM", null, 9001L)).getTotalOrders()).isZero();
     }
+
+    @Test
+    void productNetAndScope() {
+        jdbc.update("DELETE FROM trade_order_item");
+        jdbc.update("UPDATE trade_order SET total_amount=100,refunded_amount=20 WHERE order_no='O-S1'");
+        jdbc.update("INSERT INTO trade_order_item(tenant_id,order_id,product_id,product_name,unit_price,promo_unit_price,"
+                + "final_unit_price,qty,amount,cost_price) SELECT tenant_id,id,42,'奶茶',25,25,25,2,50,10 FROM trade_order");
+        java.util.Map<String,Object> row = statsService.productSales(ctx(1L,"ALL",0L,1L),1).get(0);
+        assertThat(row.get("net").toString()).isEqualTo("40.00");
+        assertThat(row.get("cost").toString()).isEqualTo("20.00");
+        assertThat(statsService.productSales(ctx(1L,"STORE",0L,1L,102L),1)).isEmpty();
+        assertThat(statsService.productSales(ctx(1L,"CUSTOM",0L,1L,101L),1).get(0).get("cost")).isNull();
+    }
 }

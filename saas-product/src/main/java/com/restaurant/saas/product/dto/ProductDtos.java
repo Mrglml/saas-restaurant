@@ -2,6 +2,7 @@ package com.restaurant.saas.product.dto;
 
 import com.restaurant.saas.product.entity.ProdProduct;
 import com.restaurant.saas.product.entity.ProdSku;
+import com.restaurant.saas.api.product.ProductApiDtos;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -20,6 +21,9 @@ public class ProductDtos {
 
     @Data
     public static class ProductReq {
+        private String itemCode;
+        private BigDecimal costPrice;
+        private ProductApiDtos.MenuRules menuRules;
         private Long categoryId;
         private String name;
         private String spec;
@@ -73,6 +77,8 @@ public class ProductDtos {
 
     @Data
     public static class StoreProductVO {
+        private ProductApiDtos.MenuRules menuRules;
+        private List<Variant> variants = new ArrayList<>();
         private Long productId;
         private String productName;
         private String spec;
@@ -88,6 +94,17 @@ public class ProductDtos {
         private String priceSource;
         private Integer storeStatus;
         private Integer productStatus;
+        private Integer stock;
+    }
+
+    @Data
+    public static class Variant {
+        private Integer previousStock;
+        private Long productId;
+        private Long skuId;
+        private String name;
+        private BigDecimal price;
+        private BigDecimal basePrice;
         private Integer stock;
     }
 

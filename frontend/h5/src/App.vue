@@ -40,6 +40,9 @@ const menuError = ref('')
 const activeCat = ref(0)
 
 interface CartItem {
+  choices: string[]
+  pool: string
+  limit: number
   key: string
   productId: number
   skuId?: number
@@ -103,11 +106,24 @@ const pointsAvailable = computed(() => {
   if (fromCalc > 0) return fromCalc
   return Number(member.value?.points ?? 0)
 })
+const picks = ref<string[]>([])
+const groups = computed(() => skuSheet.product?.menuRules?.groups || [])
+const extras = computed(() => groups.value.flatMap(g => g.choices
+  .filter(c => picks.value.includes(g.name + ':' + c.name))
+  .map(c => ({ label:g.name + ':' + c.name, extra:Number(c.extra), qty:c.qty }))))
+const supplement = computed(() => extras.value.reduce((sum, c) => sum + c.extra, 0))
+function choose(group: string, choice: string, multiple: boolean) {
+  const key = group + ':' + choice
+  const selected = picks.value.includes(key)
+  picks.value = picks.value.filter(k => multiple ? k !== key : !k.startsWith(group + ':'))
+  if (!selected) picks.value.push(key)
+}
+
 const skuSheetTotal = computed(() => {
   const p = skuSheet.product
   if (!p) return 0
   const sku = (p.skus || []).find((s) => s.skuId === skuSheet.skuId)
-  return Number(sku ? sku.price : p.price) * skuSheet.qty
+  return (Number(sku ? sku.price : p.price) + supplement.value) * skuSheet.qty
 })
 
 function money(v: unknown): string {
@@ -121,16 +137,27 @@ function formatTime(v?: string): string {
 }
 
 function priceLabel(p: MenuProduct): string {
-  const skus = p.skus || []
-  const prices = skus.map((s) => Number(s.price))
-  if (prices.length > 1 && Math.min(...prices) !== Math.max(...prices)) {
-    return `¥${money(Math.min(...prices))} 起`
+  const prices = (p.skus || []).filter(s => s.stock !== 0).map(s => Number(s.price))
+  const options = p.menuRules?.groups || []
+  let min = prices.length ? Math.min(...prices) : Number(p.price)
+  for (const g of options) {
+    const available = g.choices.filter(c => !c.unavailable)
+    if (g.required && available.length) min += Math.min(...available.map(c => Number(c.extra)))
   }
-  return `¥${money(p.price)}`
+  return '¥' + money(min) + (new Set(prices).size > 1 || options.some(g => g.choices.some(c => Number(c.extra))) ? ' 起' : '')
 }
 
-function maxQty(p: MenuProduct): number {
-  return p.stock && p.stock > 0 ? p.stock : 99
+function poolFor(p: MenuProduct, skuId?: number) {
+  const sku = p.skus?.find(s => s.skuId === skuId)
+  return { pool: p.productId + ':' + (sku?.independent ? skuId : 0), limit: sku?.stock ?? p.stock ?? 99 }
+}
+
+function remaining({pool, limit}: {pool:string; limit:number}) {
+  return Math.max(0, limit - cart.value.reduce((sum, i) => sum + (pool === i.pool ? i.qty : 0), 0))
+}
+
+function configurable(p: MenuProduct) {
+  return p.skus?.length > 1 || !!p.menuRules?.groups?.length
 }
 
 function qrTokenFromHash(): string {
@@ -230,15 +257,17 @@ async function loadMenu() {
   }
 }
 
-function pickProduct(p: MenuProduct) {
+function pickProduct(p: MenuProduct, details = false) {
   if (p.soldOut) {
     toast('该商品已售罄')
     return
   }
   const skus = p.skus || []
-  if (skus.length > 1) {
+  if (configurable(p) || details) {
+    picks.value = (p.menuRules?.groups || []).flatMap(g =>
+      g.required && g.choices.length === 1 && !g.choices[0].unavailable ? [g.name + ':' + g.choices[0].name] : [])
     skuSheet.product = p
-    skuSheet.skuId = skus[0].skuId
+    skuSheet.skuId = skus.find(s => s.stock !== 0)?.skuId || 0
     skuSheet.qty = 1
     skuSheet.show = true
   } else {
@@ -247,12 +276,12 @@ function pickProduct(p: MenuProduct) {
   }
 }
 
-function addProduct(p: MenuProduct, skuId: number | undefined, price: number, qty: number, spec: string) {
-  const key = `${p.productId}:${skuId || 0}`
+function addProduct(p: MenuProduct, skuId: number | undefined, price: number, qty: number, spec: string, choices: string[] = []) {
+  const key = JSON.stringify([p.productId, skuId || 0, choices])
+  const allocation = poolFor(p, skuId)
   const exist = cart.value.find((i) => i.key === key)
-  const limit = maxQty(p)
   const target = (exist ? exist.qty : 0) + qty
-  if (target > limit) {
+  if (qty > remaining(allocation) || target > 99) {
     toast('库存不足')
     return
   }
@@ -260,7 +289,7 @@ function addProduct(p: MenuProduct, skuId: number | undefined, price: number, qt
     exist.qty = target
   } else {
     cart.value.push({
-      key,
+      key, choices, ...allocation,
       productId: p.productId,
       skuId: skuId || undefined,
       name: p.name,
@@ -271,21 +300,24 @@ function addProduct(p: MenuProduct, skuId: number | undefined, price: number, qt
     })
   }
   toast('已加入购物车')
+  return true
 }
 
 function confirmSku() {
   const p = skuSheet.product
   if (!p) return
   const sku = (p.skus || []).find((s) => s.skuId === skuSheet.skuId)
-  const price = Number(sku ? sku.price : p.price)
-  const name = sku ? sku.name : p.spec || ''
-  skuSheet.show = false
-  addProduct(p, sku?.skuId, price, skuSheet.qty, name || '')
+  const missing = groups.value.find(g => g.required && !picks.value.some(k => k.startsWith(g.name + ':')))
+  if (missing) return toast('请选择' + missing.name)
+  const price = Number(sku ? sku.price : p.price) + supplement.value
+  const name = [sku?.name || p.spec, ...extras.value.map(c => c.label + (c.qty > 1 ? '×' + c.qty : ''))].filter(Boolean).join(' / ')
+  if (addProduct(p, sku?.skuId, price, skuSheet.qty, name, extras.value.map(c => c.label))) skuSheet.show = false
 }
 
 function changeQty(key: string, delta: number) {
   const item = cart.value.find((i) => i.key === key)
   if (!item) return
+  if (delta > remaining(item)) return toast('库存不足')
   const next = item.qty + delta
   if (next <= 0) {
     cart.value = cart.value.filter((i) => i.key !== key)
@@ -302,7 +334,7 @@ function clearCart() {
 }
 
 function orderItems(): OrderItemReq[] {
-  return cart.value.map((i) => ({ productId: i.productId, skuId: i.skuId, qty: i.qty }))
+  return cart.value.map((i) => ({ productId: i.productId, skuId: i.skuId, qty: i.qty, choices: i.choices }))
 }
 
 function openCheckout() {
@@ -624,20 +656,22 @@ onMounted(() => {
                 <img v-else src="./soup.svg" alt="" class="placeholder" />
               </div>
               <div class="prod-info">
-                <div class="prod-name">{{ p.name }}</div>
+                <button class="prod-name" @click="pickProduct(p,true)">{{ p.name }}</button>
+                  <div v-if="p.menuRules?.description" class="dish-copy">{{ p.menuRules.description }}</div>
                 <div class="prod-spec">
                   <span v-if="p.spec">{{ p.spec }}</span>
                   <span v-if="p.unit">/{{ p.unit }}</span>
                   <span v-if="p.stock && p.stock > 0 && p.stock <= 5" class="low-stock">仅剩 {{ p.stock }} 份</span>
                 </div>
                 <div class="prod-tags">
-                  <span v-if="p.memberDiscount" class="tag member">会员价</span>
+                  <span v-for="tag in p.menuRules?.tags" :key="tag" class="tag member">{{ tag }}</span>
+                    <span v-if="p.memberDiscount" class="tag member">会员价</span>
                   <span v-if="p.soldOut" class="tag sold">已售罄</span>
                 </div>
                 <div class="prod-bottom">
                   <span class="price">{{ priceLabel(p) }}</span>
                   <button v-if="!p.soldOut" class="add-btn" :aria-label="'选择' + p.name" @click="pickProduct(p)">
-                    {{ (p.skus || []).length > 1 ? '选规格' : '＋' }}
+                    {{ configurable(p) ? '选规格' : '＋' }}
                   </button>
                 </div>
               </div>
@@ -773,6 +807,8 @@ onMounted(() => {
           <button class="close" @click="skuSheet.show = false">×</button>
         </div>
         <div class="sheet-body">
+          <img v-if="skuSheet.product.image" class="dish-cover" :src="skuSheet.product.image" alt="" />
+          <p v-if="skuSheet.product.menuRules?.description">{{ skuSheet.product.menuRules.description }}</p>
           <div v-if="(skuSheet.product.skus || []).length" class="opt-group">
             <div class="opt-label">规格</div>
             <div class="opt-list">
@@ -781,9 +817,19 @@ onMounted(() => {
                 :key="s.skuId"
                 class="opt-pill"
                 :class="{ active: skuSheet.skuId === s.skuId }"
-                @click="skuSheet.skuId = s.skuId"
+                :disabled="s.stock === 0" @click="skuSheet.skuId = s.skuId; skuSheet.qty = 1"
               >
-                {{ s.name }} <em>¥{{ money(s.price) }}</em>
+                {{ s.name }} {{ s.stock === 0 ? "已售罄" : "" }} <em>¥{{ money(s.price) }}</em>
+              </button>
+            </div>
+          </div>
+          <div v-for="g in groups" :key="g.name" class="opt-group">
+            <div class="opt-label">{{ g.name }} · {{ g.required ? '必选' : '可选' }}{{ g.multiple ? ' · 多选' : '' }}</div>
+            <div class="opt-list">
+              <button v-for="c in g.choices" :key="c.name" class="opt-pill" :disabled="c.unavailable"
+                :class="{active:picks.includes(g.name + ':' + c.name)}" @click="choose(g.name,c.name,g.multiple)">
+                {{ c.name }}{{ c.qty > 1 ? ' ×' + c.qty : '' }}
+                <em v-if="Number(c.extra)">+¥{{ money(c.extra) }}</em>{{ c.unavailable ? ' 已售罄' : '' }}
               </button>
             </div>
           </div>
@@ -792,7 +838,7 @@ onMounted(() => {
             <div class="stepper">
               <button @click="skuSheet.qty = Math.max(1, skuSheet.qty - 1)">−</button>
               <span>{{ skuSheet.qty }}</span>
-              <button @click="skuSheet.qty = Math.min(maxQty(skuSheet.product), skuSheet.qty + 1)">＋</button>
+              <button @click="skuSheet.qty = Math.min(Math.max(1,remaining(poolFor(skuSheet.product,skuSheet.skuId))),99, skuSheet.qty + 1)">＋</button>
             </div>
           </div>
         </div>

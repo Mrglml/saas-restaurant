@@ -11,6 +11,7 @@ public class ProductApiDtos {
 
     @Data
     public static class Item {
+        private List<String> choices;
         private Long productId;
         private Long skuId;
         private Integer qty;
@@ -30,6 +31,7 @@ public class ProductApiDtos {
         private Integer qty;
         private Boolean saleable;
         private BigDecimal effectivePrice;
+        private BigDecimal costPrice;
         private String priceSource;
         private Boolean joinMemberDiscount;
         private String reason;
@@ -62,7 +64,36 @@ public class ProductApiDtos {
     // ===================== C 端扫码点餐菜单（/internal/product/menu） =====================
 
     @Data
+    public static class MenuRules {
+        private String description;
+        private List<String> tags = new ArrayList<>();
+        private String start;
+        private String end;
+        private List<ChoiceGroup> groups = new ArrayList<>();
+    }
+
+    @Data
+    public static class ChoiceGroup {
+        private String name;
+        private String kind;
+        private boolean required;
+        private boolean multiple;
+        private List<Choice> choices = new ArrayList<>();
+    }
+
+    @Data
+    public static class Choice {
+        private String name;
+        private BigDecimal extra = BigDecimal.ZERO;
+        private Long productId;
+        private Integer qty = 1;
+        private boolean unavailable;
+    }
+
+    @Data
     public static class MenuSku {
+        private Integer stock;
+        private boolean independent;
         private Long skuId;
         private String name;
         private BigDecimal price;
@@ -71,6 +102,7 @@ public class ProductApiDtos {
 
     @Data
     public static class MenuProduct {
+        private MenuRules menuRules;
         private Long productId;
         private String name;
         private String spec;

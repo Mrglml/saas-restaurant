@@ -30,6 +30,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.time.LocalTime;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** 门店铺货视图：商品列表（生效价）、改价、上下架、自建商品、库存；以及内部库存预扣/回补/核销。 */
 @Service
@@ -42,11 +44,13 @@ public class StoreProductService {
     private final OrgStoreLookupService orgLookup;
     private final ProductCache productCache;
     private final ProductService productService;
+    private final VariantStock variants;
 
     public StoreProductService(ProdProductMapper productMapper, ProdProductStoreMapper storeMapper,
                                ProdSkuMapper skuMapper, ProdCategoryMapper categoryMapper,
                                OrgStoreLookupService orgLookup,
-                               ProductCache productCache, ProductService productService) {
+                               ProductCache productCache, ProductService productService, VariantStock variants) {
+        this.variants = variants;
         this.productMapper = productMapper;
         this.storeMapper = storeMapper;
         this.skuMapper = skuMapper;
@@ -95,13 +99,15 @@ public class StoreProductService {
             Map<Long, List<ProdSku>> skuMap = new HashMap<>();
             for (ProdSku sku : skuMapper.selectList(new LambdaQueryWrapper<ProdSku>()
                     .eq(ProdSku::getTenantId, tenantId).eq(ProdSku::getStatus, 1)
-                    .in(ProdSku::getProductId, productIds))) {
+                    .in(ProdSku::getProductId, productIds)
+                    .orderByAsc(ProdSku::getSort).orderByAsc(ProdSku::getId))) {
                 skuMap.computeIfAbsent(sku.getProductId(), k -> new ArrayList<>()).add(sku);
             }
+            Map<Long,ProductDtos.Variant> prices = variants.list(tenantId, storeId, null);
             for (ProdProductStore row : rows) {
                 ProdProduct p = productMap.get(row.getProductId());
                 if (p == null) continue;
-                out.add(toStoreProductVO(p, row, skuMap.getOrDefault(p.getId(), Collections.emptyList())));
+                out.add(toStoreProductVO(p, row, skuMap.getOrDefault(p.getId(), Collections.emptyList()), prices));
             }
         }
         productCache.put(tenantId, storeId, out);
@@ -115,7 +121,7 @@ public class StoreProductService {
         throw new BizException(ErrorCode.NOT_FOUND, "门店未铺货该商品");
     }
 
-    private ProductDtos.StoreProductVO toStoreProductVO(ProdProduct p, ProdProductStore row, List<ProdSku> activeSkus) {
+    private ProductDtos.StoreProductVO toStoreProductVO(ProdProduct p, ProdProductStore row, List<ProdSku> activeSkus, Map<Long,ProductDtos.Variant> settings) {
         PriceResolver.Price price = PriceResolver.resolve(p, row, null, activeSkus);
         ProductDtos.StoreProductVO vo = new ProductDtos.StoreProductVO();
         vo.setProductId(p.getId());
@@ -123,14 +129,28 @@ public class StoreProductService {
         vo.setSpec(p.getSpec());
         vo.setUnit(p.getUnit());
         vo.setImage(p.getImage());
+        vo.setMenuRules(p.getMenuRules());
+        BigDecimal lowest = null;
+        boolean custom = false;
+        for (ProdSku sku : activeSkus) {
+            ProductDtos.Variant v = settings.getOrDefault(sku.getId(), new ProductDtos.Variant());
+            v.setName(sku.getName());
+            v.setSkuId(sku.getId());
+            v.setProductId(p.getId());
+            v.setBasePrice(PriceResolver.resolve(p, row, sku.getId(), activeSkus).getPrice());
+            BigDecimal amount = v.getPrice() == null ? v.getBasePrice() : v.getPrice();
+            if (v.getPrice() != null) custom = true;
+            lowest = lowest == null ? amount : lowest.min(amount);
+            vo.getVariants().add(v);
+        }
         vo.setCategoryId(p.getCategoryId());
         vo.setSource(p.getSource());
         vo.setJoinMemberDiscount(p.getJoinMemberDiscount() != null && p.getJoinMemberDiscount() == 1);
         vo.setSuggestPrice(p.getSuggestPrice());
         vo.setSalePrice(row.getSalePrice());
         vo.setPriceOverride(row.getPriceOverride() != null && row.getPriceOverride() == 1);
-        vo.setEffectivePrice(price.getPrice());
-        vo.setPriceSource(price.getSource());
+        vo.setEffectivePrice(custom ? lowest : price.getPrice());
+        vo.setPriceSource(custom ? "STORE_SKU" : price.getSource());
         vo.setStoreStatus(row.getStatus());
         vo.setProductStatus(p.getStatus());
         vo.setStock(row.getStock());
@@ -152,20 +172,11 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "门店已停用，暂不接待点餐");
         }
         List<ProductDtos.StoreProductVO> all = loadStoreProducts(tenantId, storeId);
-        Map<Long, List<ProdSku>> skuMap = new HashMap<>();
-        List<Long> onSaleIds = new ArrayList<>();
-        for (ProductDtos.StoreProductVO vo : all) {
-            boolean onSale = vo.getProductStatus() != null && vo.getProductStatus() == 1
-                    && vo.getStoreStatus() != null && vo.getStoreStatus() == 1;
-            if (onSale) onSaleIds.add(vo.getProductId());
-        }
-        if (!onSaleIds.isEmpty()) {
-            for (ProdSku sku : skuMapper.selectList(new LambdaQueryWrapper<ProdSku>()
-                    .eq(ProdSku::getTenantId, tenantId).eq(ProdSku::getStatus, 1)
-                    .in(ProdSku::getProductId, onSaleIds)
-                    .orderByAsc(ProdSku::getSort).orderByAsc(ProdSku::getId))) {
-                skuMap.computeIfAbsent(sku.getProductId(), k -> new ArrayList<>()).add(sku);
-            }
+        LocalTime now = LocalTime.now();
+        Map<Long, ProductDtos.StoreProductVO> offered = new HashMap<>();
+        for (ProductDtos.StoreProductVO item : all) {
+            if (Integer.valueOf(1).equals(item.getProductStatus()) && Integer.valueOf(1).equals(item.getStoreStatus())
+                    && MenuPolicy.open(item.getMenuRules(), now)) offered.put(item.getProductId(), item);
         }
         Map<Long, ProductApiDtos.MenuCategory> catMap = new java.util.LinkedHashMap<>();
         for (ProdCategory c : categoryMapper.selectList(new LambdaQueryWrapper<ProdCategory>()
@@ -179,7 +190,7 @@ public class StoreProductService {
         }
         ProductApiDtos.MenuCategory other = null;
         for (ProductDtos.StoreProductVO vo : all) {
-            if (!onSaleIds.contains(vo.getProductId())) continue;
+            if (!offered.containsKey(vo.getProductId())) continue;
             ProductApiDtos.MenuProduct mp = new ProductApiDtos.MenuProduct();
             mp.setProductId(vo.getProductId());
             mp.setName(vo.getProductName());
@@ -193,15 +204,24 @@ public class StoreProductService {
             int stock = vo.getStock() == null ? 0 : Math.max(vo.getStock(), 0);
             mp.setStock(stock);
             mp.setSoldOut(stock <= 0);
-            boolean override = Boolean.TRUE.equals(vo.getPriceOverride());
-            for (ProdSku sku : skuMap.getOrDefault(vo.getProductId(), Collections.emptyList())) {
-                if (sku.getPrice() == null) continue;
+            for (ProductDtos.Variant v : vo.getVariants()) {
                 ProductApiDtos.MenuSku ms = new ProductApiDtos.MenuSku();
-                ms.setSkuId(sku.getId());
-                ms.setName(sku.getName() == null ? "" : sku.getName());
-                ms.setPrice(override && vo.getSalePrice() != null ? vo.getSalePrice() : sku.getPrice());
-                ms.setSort(sku.getSort());
+                ms.setSkuId(v.getSkuId());
+                ms.setName(v.getName());
+                ms.setPrice(v.getPrice() == null ? v.getBasePrice() : v.getPrice());
+                ms.setStock(v.getStock() == null ? stock : v.getStock());
+                ms.setIndependent(v.getStock() != null);
+                ms.setSort(mp.getSkus().size() + 1);
                 mp.getSkus().add(ms);
+            }
+            if (!mp.getSkus().isEmpty()) {
+                mp.setSoldOut(mp.getSkus().stream().noneMatch(s -> s.getStock() > 0));
+            }
+            if (vo.getMenuRules() != null) {
+                // 按当前门店计算可选项，不能修改缓存中的商品。
+                mp.setMenuRules(MenuPolicy.forStore(vo.getMenuRules(), offered));
+                if (mp.getMenuRules().getGroups().stream().anyMatch(g -> g.isRequired()
+                        && g.getChoices().stream().allMatch(ProductApiDtos.Choice::isUnavailable))) mp.setSoldOut(true);
             }
             ProductApiDtos.MenuCategory target = catMap.get(categoryId);
             if (target == null) {
@@ -238,7 +258,7 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "salePrice 最多两位小数");
         }
         Long tenantId = ctx.getTenantId();
-        ProdProductStore row = requireStoreRow(tenantId, storeId, productId);
+        ProdProductStore row = lockStoreRow(tenantId, storeId, productId);
         // override=false 时保留 salePrice 但不参与计算
         row.setSalePrice(req.getSalePrice().setScale(2, RoundingMode.HALF_UP));
         row.setPriceOverride(Boolean.TRUE.equals(req.getOverride()) ? 1 : 0);
@@ -256,7 +276,7 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "status 仅支持 0/1");
         }
         Long tenantId = ctx.getTenantId();
-        ProdProductStore row = requireStoreRow(tenantId, storeId, productId);
+        ProdProductStore row = lockStoreRow(tenantId, storeId, productId);
         row.setStatus(req.getStatus());
         row.setUpdatedAt(LocalDateTime.now());
         storeMapper.updateById(row);
@@ -302,7 +322,8 @@ public class StoreProductService {
     public ProductDtos.StockVO getStock(UserContext ctx, Long storeId, Long productId, Long skuId) {
         orgLookup.checkStoreAccess(ctx, storeId);
         ProdProductStore row = requireStoreRow(ctx.getTenantId(), storeId, productId);
-        return toStockVO(storeId, productId, skuId, row.getStock());
+        ProductDtos.Variant local = skuId == null ? null : variants.list(ctx.getTenantId(), storeId, productId).get(skuId);
+        return toStockVO(storeId, productId, skuId, local != null && local.getStock() != null ? local.getStock() : row.getStock());
     }
 
     @Transactional
@@ -313,7 +334,16 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "stock 不能为空且不能为负");
         }
         Long tenantId = ctx.getTenantId();
-        ProdProductStore row = requireStoreRow(tenantId, storeId, productId);
+        ProdProductStore row = lockStoreRow(tenantId, storeId, productId);
+        if (skuId != null && skuId > 0) {
+            ProductDtos.Variant variant = new ProductDtos.Variant();
+            variant.setSkuId(skuId);
+            variant.setStock(req.getStock());
+            validateVariant(tenantId, productId, variant);
+            variants.save(tenantId, storeId, productId, variant, true);
+            productCache.evictStore(tenantId, storeId);
+            return toStockVO(storeId, productId, skuId, req.getStock());
+        }
         row.setStock(req.getStock());
         row.setUpdatedAt(LocalDateTime.now());
         storeMapper.updateById(row);
@@ -328,21 +358,23 @@ public class StoreProductService {
     @Transactional
     public InternalDtos.StockOpVO reserve(InternalDtos.StockOpReq req) {
         validateStockOp(req);
-        List<InternalDtos.ItemReq> reserved = new ArrayList<>();
+        Long tenant = req.getTenantId(), store = req.getStoreId();
+        MenuPolicy.check(StringUtils.hasText(req.getBizNo()) && req.getBizNo().length() <= 64, "预扣需要订单号");
+        if (!variants.begin(req)) return new InternalDtos.StockOpVO(true, new ArrayList<>());
+        TreeMap<String,Integer> allocations = new TreeMap<>();
         for (InternalDtos.ItemReq item : req.getItems()) {
-            int rows = storeMapper.deductStock(req.getTenantId(), req.getStoreId(), item.getProductId(), item.getQty());
-            if (rows == 0) {
-                for (InternalDtos.ItemReq r : reserved) {
-                    storeMapper.addStock(req.getTenantId(), req.getStoreId(), r.getProductId(), r.getQty());
-                }
-                if (!reserved.isEmpty()) productCache.evictStore(req.getTenantId(), req.getStoreId());
-                List<ProductDtos.FailedItem> failed = new ArrayList<>();
-                failed.add(new ProductDtos.FailedItem(item.getProductId(), "库存不足或未铺货"));
-                return new InternalDtos.StockOpVO(false, failed);
-            }
-            reserved.add(item);
+            InternalDtos.PriceBatchItemVO quote = productService.resolveBatchItem(tenant, store, item);
+            if (!Boolean.TRUE.equals(quote.getSaleable())) return unavailable(item.getProductId());
+            allocations.merge(item.getProductId() + ":" + quote.getStockSku(), item.getQty(), Math::addExact);
+            quote.getComponents().forEach((id, n) -> allocations.merge(id + ":0", n * item.getQty(), Math::addExact));
         }
-        productCache.evictStore(req.getTenantId(), req.getStoreId());
+        for (Map.Entry<String,Integer> e : allocations.entrySet()) {
+            if (!variants.adjust(tenant, store, e.getKey(), e.getValue(), false)) {
+                return unavailable(Long.valueOf(e.getKey().split(":")[0]));
+            }
+        }
+        variants.finish(req, allocations);
+        productCache.evictStore(tenant, store);
         return new InternalDtos.StockOpVO(true, new ArrayList<>());
     }
 
@@ -353,6 +385,10 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "库存回补必须提供业务号");
         }
         Long tenant = req.getTenantId(), store = req.getStoreId();
+        if (variants.restore(req)) {
+            productCache.evictStore(tenant, store);
+            return new InternalDtos.StockOpVO(true, new ArrayList<>());
+        }
         String biz = req.getBizNo();
         TreeMap<Long, Integer> quantities = new TreeMap<>();
         for (InternalDtos.ItemReq item : req.getItems()) {
@@ -399,6 +435,14 @@ public class StoreProductService {
         }
     }
 
+    private ProdProductStore lockStoreRow(Long tenantId, Long storeId, Long productId) {
+        ProdProductStore row = storeMapper.selectOne(new LambdaQueryWrapper<ProdProductStore>()
+                .eq(ProdProductStore::getTenantId, tenantId).eq(ProdProductStore::getStoreId, storeId)
+                .eq(ProdProductStore::getProductId, productId).last("FOR UPDATE"));
+        if (row == null) throw new BizException(ErrorCode.NOT_FOUND, "门店未铺货该商品");
+        return row;
+    }
+
     private ProdProductStore requireStoreRow(Long tenantId, Long storeId, Long productId) {
         ProdProductStore row = productService.findStoreRow(tenantId, storeId, productId);
         if (row == null) throw new BizException(ErrorCode.NOT_FOUND, "门店未铺货该商品");
@@ -412,5 +456,28 @@ public class StoreProductService {
         vo.setSkuId(skuId == null ? 0L : skuId);
         vo.setStock(stock);
         return vo;
+    }
+
+    private InternalDtos.StockOpVO unavailable(Long id) {
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return new InternalDtos.StockOpVO(false, Collections.singletonList(new ProductDtos.FailedItem(id, "库存不足或未铺货")));
+    }
+
+    private void validateVariant(Long tenant, Long product, ProductDtos.Variant v) {
+        MenuPolicy.check(v != null && v.getSkuId() != null, "请选择规格");
+        ProdSku sku = skuMapper.selectById(v.getSkuId());
+        MenuPolicy.check(sku != null && tenant.equals(sku.getTenantId()) && product.equals(sku.getProductId()), "规格不存在");
+        MenuPolicy.check(v.getPrice() == null || MenuPolicy.amount(v.getPrice()), "规格价格无效");
+        MenuPolicy.check(v.getStock() == null || v.getStock() >= 0, "库存不能为负");
+    }
+
+    @Transactional
+    public void updateVariant(UserContext ctx, Long store, Long product, ProductDtos.Variant v) {
+        orgLookup.checkStoreAccess(ctx, store);
+        Long tenant = ctx.getTenantId();
+        lockStoreRow(tenant, store, product);
+        validateVariant(tenant, product, v);
+        variants.save(tenant, store, product, v, false);
+        productCache.evictStore(tenant, store);
     }
 }

@@ -149,6 +149,7 @@ public class TradeCalcService {
             pi.setProductId(it.getProductId());
             pi.setSkuId(it.getSkuId() == null ? 0L : it.getSkuId());
             pi.setQty(it.getQty());
+            pi.setChoices(it.getChoices());
             pitems.add(pi);
         }
         preq.setItems(pitems);

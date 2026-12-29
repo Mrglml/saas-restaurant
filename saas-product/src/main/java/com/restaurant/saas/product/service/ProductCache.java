@@ -19,13 +19,13 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 门店商品列表缓存：L1 本地 Caffeine + L2 Redis（saas.redis.enabled=true）。
- * Redis key：saas:cache:prod:plist:{tenantId}:{storeId}，写后按门店/租户失效。
+ * Redis key：saas:cache:prod:v2:plist:{tenantId}:{storeId}，写后按门店/租户失效。
  */
 @Component
 public class ProductCache {
 
     private static final Logger log = LoggerFactory.getLogger(ProductCache.class);
-    private static final String PREFIX = "saas:cache:prod:plist:";
+    private static final String PREFIX = "saas:cache:prod:v2:plist:";
     private static final Duration TTL = Duration.ofMinutes(5);
     private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
 

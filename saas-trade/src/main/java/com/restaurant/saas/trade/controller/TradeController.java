@@ -47,6 +47,12 @@ public class TradeController {
         return R.ok(statsService.stats(UserContextHolder.require()));
     }
 
+    @GetMapping("/stats/products")
+    @RequiresPermission("trade:stats:read")
+    public R<java.util.List<java.util.Map<String,Object>>> productSales(@RequestParam(defaultValue = "7") int days) {
+        return R.ok(statsService.productSales(UserContextHolder.require(), days));
+    }
+
     @PostMapping("/calculate")
 @RequiresPermission("trade:calculate:use")
     public R<TradeDtos.CalculateVO> calculate(@RequestBody TradeDtos.CalculateReq req) {

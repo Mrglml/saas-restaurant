@@ -65,6 +65,8 @@ class StoreProductServiceTest {
 
     @BeforeEach
     void resetFixtures() {
+        jdbc.update("DELETE FROM prod_store_variant");
+        jdbc.update("DELETE FROM prod_stock_booking");
         jdbc.update("DELETE FROM prod_sku");
         jdbc.update("DELETE FROM prod_product_store");
         jdbc.update("DELETE FROM prod_product");
@@ -576,5 +578,81 @@ class StoreProductServiceTest {
         assertThat(storeProductService.release(op).getSuccess()).isFalse();
         assertThat(storeProductService.release(op).getSuccess()).isFalse();
         assertThat(stockOf(101, 501)).isEqualTo(before + 5);
+    }
+
+    @Test
+    void recipeAndVariantUseOriginalInventoryAfterMenuEdit() {
+        jdbc.update("INSERT INTO prod_sku (id,tenant_id,product_id,name,price,status,sort) VALUES "
+                + "(2001,1,501,'大份',30,1,1),(2002,1,501,'小份',20,1,2)");
+        ProductDtos.Variant variant = new ProductDtos.Variant();
+        variant.setSkuId(2001L);
+        variant.setStock(5);
+        variant.setPrice(new BigDecimal("35.50"));
+        storeProductService.updateVariant(all(), 101L, 501L, variant);
+        ProductDtos.ProductReq req = new ProductDtos.ProductReq();
+        req.setItemCode("N100");
+        ProductApiDtos.MenuRules rules = new ProductApiDtos.MenuRules();
+        ProductApiDtos.ChoiceGroup group = new ProductApiDtos.ChoiceGroup();
+        group.setName("饮品");
+        group.setKind("SET");
+        group.setRequired(true);
+        ProductApiDtos.Choice drink = new ProductApiDtos.Choice();
+        drink.setProductId(502L);
+        drink.setQty(2);
+        drink.setName("酸梅汤");
+        drink.setExtra(new BigDecimal("3.00"));
+        group.getChoices().add(drink);
+        rules.getGroups().add(group);
+        req.setMenuRules(rules);
+        productService.update(all(), 501L, req);
+        ProductApiDtos.MenuProduct noodle = storeProductService.menu(1L,101L).getCategories().get(0).getProducts().get(0);
+        assertThat(noodle.getMenuRules().getGroups()).hasSize(1);
+        assertThat(noodle.getSkus().get(0).getPrice()).isEqualByComparingTo("35.50");
+        assertThat(noodle.getSkus().get(1).getPrice()).isEqualByComparingTo("28");
+        InternalDtos.ItemReq line = item(501L,2);
+        line.setSkuId(2001L);
+        assertThat(productService.resolveBatchItem(1L,101L,line).getSaleable()).isFalse();
+        line.setChoices(Arrays.asList("饮品:酸梅汤", "饮品:酸梅汤"));
+        assertThat(productService.resolveBatchItem(1L,101L,line).getSaleable()).isFalse();
+        line.setChoices(Collections.singletonList("饮品:酸梅汤"));
+        InternalDtos.PriceBatchItemVO quote = productService.resolveBatchItem(1L,101L,line);
+        assertThat(quote.getEffectivePrice()).isEqualByComparingTo("38.50");
+        assertThat(quote.getSpec()).contains("大份", "酸梅汤×2");
+        InternalDtos.StockOpReq op = stockOp(1L,101L,line);
+        assertThat(storeProductService.reserve(op).getSuccess()).isTrue();
+        assertThat(storeProductService.reserve(op).getSuccess()).isTrue();
+        assertThat(stockOf(101,501)).isEqualTo(100);
+        assertThat(stockOf(101,502)).isEqualTo(196);
+        assertThat(storeProductService.getStock(all(),101L,501L,2001L).getStock()).isEqualTo(3);
+        assertThat(storeProductService.reserve(stockOp(1L,101L,line,line)).getSuccess()).isFalse();
+        assertThat(stockOf(101,502)).isEqualTo(196);
+        req.setMenuRules(new ProductApiDtos.MenuRules());
+        productService.update(all(),501L,req);
+        line.setChoices(null);
+        assertThat(storeProductService.release(op).getSuccess()).isTrue();
+        assertThat(storeProductService.release(op).getSuccess()).isTrue();
+        assertThat(stockOf(101,502)).isEqualTo(200);
+        assertThat(storeProductService.getStock(all(),101L,501L,2001L).getStock()).isEqualTo(5);
+    }
+
+    @Test
+    void overnightAndInvalidComponents() {
+        ProductApiDtos.MenuRules r = new ProductApiDtos.MenuRules();
+        r.setStart("22:00");
+        r.setEnd("02:00");
+        assertThat(MenuPolicy.open(r, java.time.LocalTime.of(22,0))).isTrue();
+        assertThat(MenuPolicy.open(r, java.time.LocalTime.of(1,59))).isTrue();
+        assertThat(MenuPolicy.open(r, java.time.LocalTime.of(2,0))).isFalse();
+        ProductDtos.ProductReq req = new ProductDtos.ProductReq();
+        req.setMenuRules(r);
+        ProductApiDtos.ChoiceGroup group = new ProductApiDtos.ChoiceGroup();
+        group.setName("主食");
+        group.setKind("SET");
+        ProductApiDtos.Choice part = new ProductApiDtos.Choice();
+        part.setName("主食");
+        part.setProductId(501L);
+        group.getChoices().add(part);
+        r.getGroups().add(group);
+        assertThat(catchThrowableOfType(() -> productService.update(all(),501L,req), BizException.class)).isNotNull();
     }
 }

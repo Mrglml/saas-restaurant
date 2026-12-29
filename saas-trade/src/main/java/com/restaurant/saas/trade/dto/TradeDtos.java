@@ -13,6 +13,7 @@ public class TradeDtos {
 
     @Data
     public static class OrderItemReq {
+        private List<String> choices;
         private Long productId;
         private Long skuId;
         private Integer qty;

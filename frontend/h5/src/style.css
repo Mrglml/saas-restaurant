@@ -1148,3 +1148,9 @@ input {
 .fade-leave-to {
   opacity: 0;
 }
+
+.dish-copy { font-size:12px; color:var(--text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dish-cover { display:block; width:100%; max-height:200px; object-fit:cover; border-radius:15px; }
+.prod-name { text-align:left; }
+.opt-pill:disabled { opacity:.45; cursor:not-allowed; }
+.prod-tags { flex-wrap:wrap; }

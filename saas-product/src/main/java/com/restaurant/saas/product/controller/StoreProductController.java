@@ -75,4 +75,12 @@ public class StoreProductController {
                                            @RequestBody ProductDtos.StockReq req) {
         return R.ok(storeProductService.setStock(UserContextHolder.require(), storeId, productId, skuId, req));
     }
+
+    @PutMapping("/products/{productId}/variant")
+    @RequiresPermission("product:store:write")
+    public R<Boolean> updateVariant(@PathVariable("storeId") Long storeId, @PathVariable("productId") Long productId,
+                                    @RequestBody ProductDtos.Variant variant) {
+        storeProductService.updateVariant(UserContextHolder.require(), storeId, productId, variant);
+        return R.ok(true);
+    }
 }
