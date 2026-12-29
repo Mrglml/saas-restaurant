@@ -132,7 +132,15 @@ interface MenuGroup {
 /** 侧栏菜单可见性统一取路由 meta.permission（由路由守卫与菜单共用同一份权限配置） */
 const MENU_GROUPS: MenuGroup[] = [
   {
-    title: '',
+    title: 'AI 助手',
+    items: [
+      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
+      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
+      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
+    ]
+  },
+  {
+    title: '经营概览',
     items: [
       { path: '/dashboard', label: '概览看板', icon: markRaw(DataBoard) },
       { path: '/report', label: '数据报表', icon: markRaw(TrendCharts) }
@@ -187,14 +195,6 @@ const MENU_GROUPS: MenuGroup[] = [
         label: '奖励与充值',
         icon: markRaw(Coin)
       }
-    ]
-  },
-  {
-    title: 'AI 助手',
-    items: [
-      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
-      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
-      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
     ]
   },
   {
