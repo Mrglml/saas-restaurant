@@ -2,19 +2,23 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [develop, master, main]
   pull_request:
-    branches: [main]
+    branches: [develop, master, main]
 
 jobs:
   backend:
     name: 后端测试（JDK 8 + MySQL 8）
     runs-on: ubuntu-latest
+    # 与测试 JDBC URL 中的 serverTimezone 保持一致。
+    env:
+      TZ: Asia/Shanghai
     services:
       mysql:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
+          TZ: Asia/Shanghai
         ports:
           - 3306:3306
         options: >-
@@ -44,7 +48,7 @@ jobs:
           if-no-files-found: ignore
 
   frontend:
-    name: 商家后台构建（Vue 3 + Vite）
+    name: 管理后台和扫码点餐构建
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -56,8 +60,17 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: frontend/admin/package-lock.json
+          cache-dependency-path: |
+            frontend/admin/package-lock.json
+            frontend/h5/package-lock.json
       - name: npm ci
         run: npm ci
       - name: 类型检查 + 构建
         run: npm run build
+      - name: H5 类型检查及构建
+        working-directory: frontend/h5
+        run: |
+          npm ci
+          npm test
+          npm run build
+          test -s ../admin/dist/h5/index.html
