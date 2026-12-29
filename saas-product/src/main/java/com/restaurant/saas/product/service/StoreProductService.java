@@ -1,5 +1,7 @@
 package com.restaurant.saas.product.service;
 
+import org.springframework.dao.DuplicateKeyException;
+import java.util.TreeMap;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.product.ProductApiDtos;
@@ -347,10 +349,30 @@ public class StoreProductService {
     @Transactional
     public InternalDtos.StockOpVO release(InternalDtos.StockOpReq req) {
         validateStockOp(req);
-        List<ProductDtos.FailedItem> failed = new ArrayList<>();
+        if (!StringUtils.hasText(req.getBizNo()) || req.getBizNo().length() > 64) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "库存回补必须提供业务号");
+        }
+        Long tenant = req.getTenantId(), store = req.getStoreId();
+        String biz = req.getBizNo();
+        TreeMap<Long, Integer> quantities = new TreeMap<>();
         for (InternalDtos.ItemReq item : req.getItems()) {
-            int rows = storeMapper.addStock(req.getTenantId(), req.getStoreId(), item.getProductId(), item.getQty());
-            if (rows == 0) failed.add(new ProductDtos.FailedItem(item.getProductId(), "门店未铺货"));
+            quantities.merge(item.getProductId(), item.getQty(), Math::addExact);
+        }
+        List<ProductDtos.FailedItem> failed = new ArrayList<>();
+        for (Long product : quantities.keySet()) {
+            int qty = quantities.get(product);
+            try {
+                storeMapper.recordRelease(tenant, store, biz, product, qty);
+            } catch (DuplicateKeyException duplicate) {
+                if (!Integer.valueOf(qty).equals(storeMapper.releasedQty(tenant, store, biz, product))) {
+                    throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT, "同一业务号的库存回补数量不一致");
+                }
+                continue;
+            }
+            if (storeMapper.addStock(tenant, store, product, qty) == 0) {
+                storeMapper.discardRelease(tenant, store, biz, product);
+                failed.add(new ProductDtos.FailedItem(product, "门店未铺货"));
+            }
         }
         productCache.evictStore(req.getTenantId(), req.getStoreId());
         return new InternalDtos.StockOpVO(failed.isEmpty(), failed);

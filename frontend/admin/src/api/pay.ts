@@ -21,6 +21,7 @@ export function mockNotify(data: { payNo: string; amount: number | string; succe
 }
 
 export function refundPayment(data: {
+  requestId: string
   payNo: string
   amount: number | string
   bizNo?: string

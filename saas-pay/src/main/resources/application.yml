@@ -34,6 +34,8 @@ mybatis-plus:
     banner: false
 
 saas:
+  member:
+    url: ${SAAS_MEMBER_URL:http://localhost:8105}
   org:
     url: ${SAAS_ORG_URL:http://localhost:8104}
   trade:

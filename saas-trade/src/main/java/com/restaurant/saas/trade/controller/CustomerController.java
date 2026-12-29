@@ -39,7 +39,12 @@ public class CustomerController {
         return R.ok(customerService.me(auth));
     }
 
-    /** 手机号 + 验证码入会/登录（演示环境验证码由 saas.c.member-code 配置，默认 123456）。 */
+    @PostMapping("/member/code")
+    public R<Boolean> sendCode(@RequestHeader(value = "Authorization", required = false) String auth,
+                               @RequestBody CustomerDtos.MemberLoginReq req) {
+        customerService.sendCode(auth, req);
+        return R.ok(true);
+    }
     @PostMapping("/member/login")
     public R<CustomerDtos.SessionVO> memberLogin(@RequestHeader(value = "Authorization", required = false) String auth,
                                                  @RequestBody CustomerDtos.MemberLoginReq req) {

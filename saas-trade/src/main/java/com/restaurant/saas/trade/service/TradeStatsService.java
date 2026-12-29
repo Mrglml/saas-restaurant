@@ -25,7 +25,7 @@ import java.util.Map;
 public class TradeStatsService {
 
     private static final String[] STATUS_ORDER = {"CREATED", "PAID", "COMPLETED", "REFUNDING", "REFUNDED", "CLOSED"};
-    private static final String[] TYPE_ORDER = {"NORMAL", "SECKILL", "GROUP_BUY"};
+    private static final String[] TYPE_ORDER = {"NORMAL", "SECKILL", "GROUP_BUY", "DINE_IN"};
     private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("MM-dd");
 
     private final TradeOrderMapper orderMapper;
@@ -40,7 +40,7 @@ public class TradeStatsService {
                 .eq(TradeOrder::getTenantId, ctx.getTenantId())
                 .select(TradeOrder::getId, TradeOrder::getStoreId, TradeOrder::getOrderType, TradeOrder::getStatus,
                         TradeOrder::getPromoAmount, TradeOrder::getCouponAmount, TradeOrder::getPointsAmount,
-                        TradeOrder::getPayableAmount, TradeOrder::getPaidAmount, TradeOrder::getPaidTime,
+                        TradeOrder::getPayableAmount, TradeOrder::getPaidAmount, TradeOrder::getRefundedAmount, TradeOrder::getPaidTime,
                         TradeOrder::getCreatedAt);
         String scope = ctx.getDataScope();
         if ("ALL".equals(scope)) {
@@ -48,7 +48,7 @@ public class TradeStatsService {
         } else if ("BRAND".equals(scope)) {
             if (ctx.getBrandId() == null) return empty(vo);
             qw.eq(TradeOrder::getBrandId, ctx.getBrandId());
-        } else if ("STORE".equals(scope)) {
+        } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
             if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) return empty(vo);
             qw.in(TradeOrder::getStoreId, ctx.getStoreIds());
         } else {
@@ -86,19 +86,21 @@ public class TradeStatsService {
         Map<Long, TradeDtos.StoreStatVO> byStore = new LinkedHashMap<>();
 
         long total = 0, todayOrders = 0, paidOrders = 0, refundOrders = 0;
+        BigDecimal refundAmount = BigDecimal.ZERO;
         BigDecimal paidAmount = BigDecimal.ZERO, todayPaidAmount = BigDecimal.ZERO, promoAmount = BigDecimal.ZERO;
 
         for (TradeOrder o : orders) {
             total++;
             String status = o.getStatus() == null ? "CREATED" : o.getStatus();
             BigDecimal paid = nz(o.getPaidAmount());
-            BigDecimal payable = nz(o.getPayableAmount());
+            BigDecimal returned = "REFUNDED".equals(status) ? paid : nz(o.getRefundedAmount());
             boolean isPaid = o.getPaidTime() != null;
 
             TradeDtos.StatusStatVO st = byStatus.computeIfAbsent(status, k -> {
                 TradeDtos.StatusStatVO x = new TradeDtos.StatusStatVO();
                 x.setStatus(k);
                 x.setAmount(BigDecimal.ZERO);
+                x.setCount(0L);
                 return x;
             });
             st.setCount(st.getCount() + 1);
@@ -109,6 +111,7 @@ public class TradeStatsService {
                 TradeDtos.TypeStatVO x = new TradeDtos.TypeStatVO();
                 x.setOrderType(k);
                 x.setAmount(BigDecimal.ZERO);
+                x.setCount(0L);
                 return x;
             });
             tt.setCount(tt.getCount() + 1);
@@ -139,7 +142,8 @@ public class TradeStatsService {
                     sv.setPaidAmount(sv.getPaidAmount().add(paid));
                 }
             }
-            if ("REFUNDED".equals(status)) {
+            if (returned.signum() > 0) {
+                refundAmount = refundAmount.add(returned);
                 refundOrders++;
             }
             if (o.getCreatedAt() != null) {
@@ -160,21 +164,13 @@ public class TradeStatsService {
         vo.setPaidAmount(scale(paidAmount));
         vo.setTodayPaidAmount(scale(todayPaidAmount));
         vo.setPromoAmount(scale(promoAmount));
-        vo.setRefundAmount(scale(sumRefunded(orders)));
+        vo.setRefundAmount(scale(refundAmount));
         vo.setAvgTicket(paidOrders > 0 ? paidAmount.divide(BigDecimal.valueOf(paidOrders), 2, RoundingMode.HALF_UP) : scale(BigDecimal.ZERO));
         vo.setByStatus(new ArrayList<>(byStatus.values()));
         vo.setByType(new ArrayList<>(byType.values()));
         vo.setDaily(new ArrayList<>(daily.values()));
         vo.setTopStores(topStores);
         return vo;
-    }
-
-    private BigDecimal sumRefunded(List<TradeOrder> orders) {
-        BigDecimal sum = BigDecimal.ZERO;
-        for (TradeOrder o : orders) {
-            if ("REFUNDED".equals(o.getStatus())) sum = sum.add(nz(o.getPaidAmount()));
-        }
-        return sum;
     }
 
     private TradeDtos.OrderStatsVO empty(TradeDtos.OrderStatsVO vo) {

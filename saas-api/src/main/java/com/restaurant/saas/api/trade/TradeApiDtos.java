@@ -12,6 +12,7 @@ public class TradeApiDtos {
 
     @Data
     public static class PaidReq {
+        private Long tenantId;
         private String payNo;
         private BigDecimal amount;
     }

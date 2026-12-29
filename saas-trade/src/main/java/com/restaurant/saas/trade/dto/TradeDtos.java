@@ -242,6 +242,7 @@ public class TradeDtos {
 
     @Data
     public static class RefundReq {
+        private String requestId;
         private BigDecimal amount;
         private String reason;
     }

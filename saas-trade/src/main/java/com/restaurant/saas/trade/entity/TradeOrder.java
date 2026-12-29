@@ -50,6 +50,7 @@ public class TradeOrder {
     private Integer stockSettled;
     private Integer mqPublished;
     private Integer releaseDone;
+    private Integer releaseSteps;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

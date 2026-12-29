@@ -58,7 +58,8 @@ saas:
   c:
     # C 端扫码会话有效期（小时）
     session-hours: ${C_SESSION_HOURS:12}
-    # 演示环境手机号入会验证码（未接入短信通道，生产需替换为短信验证码校验）
+    # 默认禁用固定码。正式环境通过 C_SMS_URL、C_SMS_TOKEN、C_SMS_SECRET 配置短信服务。
+    demo-login-enabled: ${C_DEMO_LOGIN_ENABLED:false}
     member-code: ${C_MEMBER_CODE:123456}
   trade:
     order-expire-minutes: 15

@@ -1,7 +1,7 @@
 package com.restaurant.saas.pay.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import org.springframework.beans.factory.annotation.Value;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.member.MemberApiDtos;
@@ -23,7 +23,6 @@ import com.restaurant.saas.pay.entity.PayPayment;
 import com.restaurant.saas.pay.entity.PayRefund;
 import com.restaurant.saas.pay.mapper.PayNotifyLogMapper;
 import com.restaurant.saas.pay.mapper.PayPaymentMapper;
-import com.restaurant.saas.pay.mapper.PayRefundMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -50,18 +49,20 @@ public class PayService {
     private static final AtomicInteger REFUND_SEQ = new AtomicInteger(new Random().nextInt(9000) + 1000);
 
     private final PayPaymentMapper paymentMapper;
-    private final PayRefundMapper refundMapper;
+    private final RefundLedger ledger;
+    @Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:false}}")
+    private boolean mockEnabled;
     private final PayNotifyLogMapper notifyLogMapper;
     private final TradeFeignClient tradeFeignClient;
     private final MarketingFeignClient marketingFeignClient;
     private final MemberFeignClient memberFeignClient;
     private final OrgFeignClient orgFeignClient;
 
-    public PayService(PayPaymentMapper paymentMapper, PayRefundMapper refundMapper, PayNotifyLogMapper notifyLogMapper,
+    public PayService(PayPaymentMapper paymentMapper, RefundLedger ledger, PayNotifyLogMapper notifyLogMapper,
                       TradeFeignClient tradeFeignClient, MarketingFeignClient marketingFeignClient,
                       MemberFeignClient memberFeignClient, OrgFeignClient orgFeignClient) {
         this.paymentMapper = paymentMapper;
-        this.refundMapper = refundMapper;
+        this.ledger = ledger;
         this.notifyLogMapper = notifyLogMapper;
         this.tradeFeignClient = tradeFeignClient;
         this.marketingFeignClient = marketingFeignClient;
@@ -74,7 +75,7 @@ public class PayService {
         return "PT" + LocalDateTime.now().format(NO_FMT) + String.format("%04d", seq);
     }
 
-    private static String nextRefundNo() {
+    static String nextRefundNo() {
         int seq = REFUND_SEQ.updateAndGet(v -> v >= 9999 ? 1 : v + 1);
         return "R" + LocalDateTime.now().format(NO_FMT) + String.format("%04d", seq);
     }
@@ -173,6 +174,10 @@ public class PayService {
 
     /** 建支付单（幂等：同 tenant + payNo 直接返回已有单）。trade 下单 / 充值共用。 */
     public PayApiDtos.PaymentVO createPayment(PayApiDtos.PaymentCreateReq req) {
+        return createPayment(req, "INIT");
+    }
+
+    private PayApiDtos.PaymentVO createPayment(PayApiDtos.PaymentCreateReq req, String initialStatus) {
         if (req == null || req.getTenantId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 必填");
         }
@@ -188,7 +193,7 @@ public class PayService {
         String payNo = req.getPayNo().trim();
         if (payNo.length() > 32) throw new BizException(ErrorCode.BAD_REQUEST, "payNo 长度不能超过 32");
         PayPayment existed = find(req.getTenantId(), payNo);
-        if (existed != null) return toVO(existed);
+        if (existed != null) return replayPayment(existed, req);
         LocalDateTime now = LocalDateTime.now();
         PayPayment p = new PayPayment();
         p.setTenantId(req.getTenantId());
@@ -199,15 +204,25 @@ public class PayService {
         p.setMemberId(req.getMemberId() == null ? 0L : req.getMemberId());
         p.setAmount(scale2(req.getAmount()));
         p.setChannel("MOCK");
-        p.setStatus("INIT");
+        p.setStatus(initialStatus);
         p.setCreatedAt(now);
         p.setUpdatedAt(now);
         try {
             paymentMapper.insert(p);
         } catch (DuplicateKeyException e) {
             PayPayment other = find(req.getTenantId(), payNo);
-            if (other != null) return toVO(other);
+            if (other != null) return replayPayment(other, req);
             throw e;
+        }
+        return toVO(p);
+    }
+
+    private PayApiDtos.PaymentVO replayPayment(PayPayment p, PayApiDtos.PaymentCreateReq req) {
+        if (!p.getBizType().equals(req.getBizType()) || !p.getBizNo().equals(truncate(req.getBizNo(), 64))
+                || p.getAmount().compareTo(scale2(req.getAmount())) != 0
+                || !p.getStoreId().equals(req.getStoreId() == null ? 0L : req.getStoreId())
+                || !p.getMemberId().equals(req.getMemberId() == null ? 0L : req.getMemberId())) {
+            throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT, "支付单号与原业务不一致");
         }
         return toVO(p);
     }
@@ -223,16 +238,17 @@ public class PayService {
     private void checkAccess(UserContext ctx, PayPayment p) {
         String scope = ctx.getDataScope();
         if ("ALL".equals(scope)) return;
-        if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
-            if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(p.getStoreId())) return;
-            throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
-        }
-        if ("BRAND".equals(scope)) {
-            // 支付单不存 brand_id：BRAND 范围按租户放行（门店归属由 org 维护）
+        if ("STORE".equals(scope) || "CUSTOM".equals(scope) || "BRAND".equals(scope)) {
+            if (p.getStoreId() != null && p.getStoreId() > 0) {
+                assertStoreScope(ctx, p.getStoreId());
+            } else if ("TOPUP".equals(p.getBizType()) && p.getMemberId() != null && p.getMemberId() > 0) {
+                assertTopupMember(ctx, p.getMemberId());
+            } else {
+                throw new BizException(ErrorCode.FORBIDDEN, "无法确认支付单归属");
+            }
             return;
         }
-        if (ctx.getUserId() != null && (p.getMemberId() == null || p.getMemberId() == 0
-                || ctx.getUserId().equals(p.getMemberId()))) {
+        if ("MEMBER".equals(scope) && ctx.getUserId() != null && ctx.getUserId().equals(p.getMemberId())) {
             return;
         }
         throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
@@ -279,6 +295,7 @@ public class PayService {
 
     /** 回调核心（渠道无关）：验金额 → 条件更新状态 → 业务通知 → 写回调日志。 */
     private PayDtos.NotifyVO doNotify(Long tenantId, PayDtos.NotifyReq req) {
+        if (!mockEnabled) throw new BizException(ErrorCode.FORBIDDEN, "模拟支付已关闭");
         if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "payNo/amount 必填");
         }
@@ -329,6 +346,7 @@ public class PayService {
             vo.setChanged(changed);
             if ("ORDER".equals(p.getBizType())) {
                 TradeApiDtos.PaidReq preq = new TradeApiDtos.PaidReq();
+                preq.setTenantId(p.getTenantId());
                 preq.setPayNo(p.getPayNo());
                 preq.setAmount(scale2(req.getAmount()));
                 TradeApiDtos.PaidResp pr;
@@ -337,8 +355,16 @@ public class PayService {
                 } catch (Exception e) {
                     throw FeignErrorUtil.toBiz(e);
                 }
-                vo.setOrderPaidChanged(pr == null ? null : pr.getChanged());
-                vo.setBizResult("ORDER:" + (pr == null ? "NULL" : pr.getStatus()));
+                if (pr != null && "CLOSED".equals(pr.getStatus())) {
+                    ledger.reverseClosed(p);
+                    throw new BizException(ErrorCode.STATE_CHANGED, "订单已关闭，模拟收款已退回");
+                }
+                if (pr == null || !("PAID".equals(pr.getStatus()) || "COMPLETED".equals(pr.getStatus())
+                        || "REFUNDING".equals(pr.getStatus()) || "REFUNDED".equals(pr.getStatus()))) {
+                    throw new BizException(ErrorCode.SERVICE_BUSY, "订单付款状态尚未确认");
+                }
+                vo.setOrderPaidChanged(pr.getChanged());
+                vo.setBizResult("ORDER:" + pr.getStatus());
             } else if ("TOPUP".equals(p.getBizType())) {
                 MarketingApiDtos.TopupSettleReq sreq = new MarketingApiDtos.TopupSettleReq();
                 sreq.setTenantId(p.getTenantId());
@@ -384,16 +410,30 @@ public class PayService {
 
     // ===================== 关闭 / 退款 =====================
 
-    /** 内部接口：关支付单（仅 INIT→CLOSED；已在 CLOSED 幂等返回；SUCCESS/FAILED 原样返回不抛错）。 */
+    /** 普通关单仅关闭 INIT。订单已关闭时还需阻止迟到的建单请求，并冲正竞态中的成功支付。 */
     public PayApiDtos.PaymentVO closePayment(String payNo, PayApiDtos.PaymentCreateReq req) {
         if (!StringUtils.hasText(payNo)) throw new BizException(ErrorCode.BAD_REQUEST, "payNo 必填");
         Long tenantId = req == null ? null : req.getTenantId();
         if (tenantId == null) throw new BizException(ErrorCode.BAD_REQUEST, "tenantId 必填");
         PayPayment p = find(tenantId, payNo.trim());
+        if (p == null && Boolean.TRUE.equals(req.getOrderClosed()) && "ORDER".equals(req.getBizType())) {
+            // 直接插入 CLOSED，与并发建单共用唯一键。若建单先写入，继续按实际状态关单。
+            req.setPayNo(payNo.trim());
+            createPayment(req, "CLOSED");
+            p = find(tenantId, payNo.trim());
+        }
         if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + payNo);
+        if (Boolean.TRUE.equals(req.getOrderClosed()) && (!"ORDER".equals(p.getBizType())
+                || !p.getBizNo().equals(req.getBizNo()))) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "关单业务号不匹配");
+        }
         if ("INIT".equals(p.getStatus())) {
             paymentMapper.markClosed(tenantId, p.getPayNo());
             p = find(tenantId, p.getPayNo());
+        }
+        if (Boolean.TRUE.equals(req.getOrderClosed()) && "SUCCESS".equals(p.getStatus())) {
+            ledger.reverseClosed(p);
+            p = find(tenantId, payNo.trim());
         }
         return toVO(p);
     }
@@ -431,11 +471,8 @@ public class PayService {
         BigDecimal payAmount = scale2(p.getAmount());
         BigDecimal amount = req.getAmount() == null ? payAmount : scale2(req.getAmount());
         if (amount.signum() <= 0) throw new BizException(ErrorCode.BAD_REQUEST, "退款金额必须大于 0");
-        BigDecimal refunded = sumSuccessRefund(p.getTenantId(), p.getPayNo());
-        if (refunded.add(amount).compareTo(payAmount) > 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST,
-                    "退款金额超过可退金额（可退 " + payAmount.subtract(refunded).toPlainString() + "）");
-        }
+        String key = StringUtils.hasText(req.getRequestId()) ? req.getRequestId().trim() : java.util.UUID.randomUUID().toString();
+        if (!key.matches("[a-zA-Z0-9._:-]{1,64}")) throw new BizException(ErrorCode.BAD_REQUEST, "退款请求号格式错误");
         LocalDateTime now = LocalDateTime.now();
         PayRefund r = new PayRefund();
         r.setTenantId(p.getTenantId());
@@ -446,9 +483,9 @@ public class PayService {
         r.setStatus("INIT");
         r.setReason(truncate(req.getReason() == null ? "" : req.getReason().trim(), 128));
         r.setCreatedAt(now);
-        refundMapper.insert(r);
-        // 充值退款：先冲回会员余额/赠金/赠积分/未使用赠券，成功后置退款单 SUCCESS；冲正失败退款单保持 INIT 且不计入已退金额
-        if ("TOPUP".equalsIgnoreCase(p.getBizType())) {
+        r.setRequestId(key);
+        BigDecimal total = ledger.reserve(r);
+        if (!"SUCCESS".equals(r.getStatus())) {
             MarketingApiDtos.TopupRevokeReq vr = new MarketingApiDtos.TopupRevokeReq();
             vr.setTenantId(p.getTenantId());
             vr.setMemberId(p.getMemberId());
@@ -456,37 +493,23 @@ public class PayService {
             vr.setRefundNo(r.getRefundNo());
             vr.setRefundAmount(amount);
             vr.setPayAmount(payAmount);
-            vr.setFullRefund(refunded.add(amount).compareTo(payAmount) >= 0);
+            vr.setFullRefund(total.compareTo(payAmount) == 0);
             try {
                 MarketingApiDtos.TopupRevokeResp resp = marketingFeignClient.revokeTopup(vr);
                 if (resp == null) throw new BizException(ErrorCode.SERVICE_BUSY, "充值冲正未返回结果");
-            } catch (BizException e) {
-                throw e;
             } catch (Exception e) {
-                throw FeignErrorUtil.toBiz(e);
+                BizException failure = FeignErrorUtil.toBiz(e);
+                // 明确拒绝才释放额度。未知结果保留原退款号，营销侧按退款号去重。
+                ledger.finish(r, failure.getCode() == ErrorCode.BAD_REQUEST.getCode() ? "FAILED" : "INIT");
+                throw failure;
             }
+            ledger.finish(r, "SUCCESS");
         }
-        // 模拟渠道：退款受理即成功
-        LocalDateTime refundedTime = LocalDateTime.now();
-        refundMapper.update(null, new LambdaUpdateWrapper<PayRefund>()
-                .eq(PayRefund::getId, r.getId())
-                .set(PayRefund::getStatus, "SUCCESS")
-                .set(PayRefund::getRefundedTime, refundedTime));
         PayApiDtos.RefundVO vo = new PayApiDtos.RefundVO();
         vo.setRefundNo(r.getRefundNo());
         vo.setStatus("SUCCESS");
         vo.setAmount(amount);
         return vo;
-    }
-
-    private BigDecimal sumSuccessRefund(Long tenantId, String payNo) {
-        BigDecimal sum = scale2(null);
-        List<PayRefund> list = refundMapper.selectList(new LambdaQueryWrapper<PayRefund>()
-                .eq(PayRefund::getTenantId, tenantId).eq(PayRefund::getPayNo, payNo).eq(PayRefund::getStatus, "SUCCESS"));
-        for (PayRefund r : list) {
-            sum = sum.add(scale2(r.getAmount()));
-        }
-        return sum;
     }
 
     // ===================== 内部工具 =====================

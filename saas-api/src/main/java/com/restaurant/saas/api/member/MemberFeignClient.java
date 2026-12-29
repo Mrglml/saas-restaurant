@@ -1,5 +1,6 @@
 package com.restaurant.saas.api.member;
 
+import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.insight.InsightApiDtos;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +42,9 @@ public interface MemberFeignClient {
                                 @RequestParam(value = "brandId", required = false) Long brandId,
                                 @RequestParam(value = "storeIds", required = false) List<Long> storeIds,
                                 @RequestParam(value = "limit", defaultValue = "5000") Integer limit);
+
+    @PostMapping("/rewards/base/revoke")
+    void revokeBaseRewards(@RequestBody MarketingApiDtos.RevokeReq req);
 
     @PostMapping("/points/check")
     MemberApiDtos.PointsCheckResult pointsCheck(@RequestBody MemberApiDtos.PointsReq req);

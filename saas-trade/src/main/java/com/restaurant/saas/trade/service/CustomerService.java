@@ -46,7 +46,8 @@ public class CustomerService {
     private final TradeSupport support;
     private final String jwtSecret;
     private final long sessionTtlSeconds;
-    private final String memberCode;
+    private final CustomerLoginCodes loginCodes;
+    private final boolean mockEnabled;
 
     public CustomerService(DiningTableService tableService, OrgLookupService orgLookup,
                            ProductFeignClient productFeignClient, MemberFeignClient memberFeignClient,
@@ -54,7 +55,8 @@ public class CustomerService {
                            TradeCalcService calcService, TradeSupport support,
                            @Value("${saas.jwt.secret}") String jwtSecret,
                            @Value("${saas.c.session-hours:12}") long sessionHours,
-                           @Value("${saas.c.member-code:123456}") String memberCode) {
+                           CustomerLoginCodes loginCodes,
+                           @Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:false}}") boolean mockEnabled) {
         this.tableService = tableService;
         this.orgLookup = orgLookup;
         this.productFeignClient = productFeignClient;
@@ -65,7 +67,8 @@ public class CustomerService {
         this.support = support;
         this.jwtSecret = jwtSecret;
         this.sessionTtlSeconds = Math.max(sessionHours, 1L) * 3600L;
-        this.memberCode = memberCode;
+        this.loginCodes = loginCodes;
+        this.mockEnabled = mockEnabled;
     }
 
     // ===================== 扫码 / 会话 =====================
@@ -82,7 +85,7 @@ public class CustomerService {
         }
         long memberId = 0L;
         CustomerSession old = tryParseSession(authHeader);
-        if (old != null && table.getTenantId().equals(old.getTenantId())
+        if (loginCodes.enabled() && old != null && table.getTenantId().equals(old.getTenantId())
                 && table.getStoreId().equals(old.getStoreId())
                 && table.getId().equals(old.getTableId())
                 && table.getQrToken().equals(old.getQrToken())
@@ -110,15 +113,21 @@ public class CustomerService {
         return buildSessionVO(session, null, null);
     }
 
+    public void sendCode(String authHeader, CustomerDtos.MemberLoginReq req) {
+        CustomerSession session = requireSession(authHeader);
+        if (req == null || !StringUtils.hasText(req.getPhone()) || !PHONE.matcher(req.getPhone().trim()).matches()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
+        }
+        loginCodes.send(session, req.getPhone().trim());
+    }
+
     /** 手机号 + 验证码入会/登录（同一手机号幂等，已有会员只补全归属不覆盖已有品牌/门店），签发携带会员身份的会话令牌。 */
     public CustomerDtos.SessionVO memberLogin(String authHeader, CustomerDtos.MemberLoginReq req) {
         CustomerSession session = requireSession(authHeader);
         if (req == null || !StringUtils.hasText(req.getPhone()) || !PHONE.matcher(req.getPhone().trim()).matches()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "手机号格式不正确");
         }
-        if (!StringUtils.hasText(req.getCode()) || !memberCode.equals(req.getCode().trim())) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "验证码错误");
-        }
+        loginCodes.verify(session, req.getPhone().trim(), req.getCode());
         MemberApiDtos.CustomerJoinReq jreq = new MemberApiDtos.CustomerJoinReq();
         jreq.setTenantId(session.getTenantId());
         jreq.setStoreId(session.getStoreId());
@@ -217,6 +226,7 @@ public class CustomerService {
             }
             throw new BizException(ErrorCode.STATE_CHANGED, "订单已超时关闭，请重新下单");
         }
+        if (!mockEnabled) throw new BizException(ErrorCode.FORBIDDEN, "模拟支付已关闭");
         PayApiDtos.MockPayReq preq = new PayApiDtos.MockPayReq();
         preq.setTenantId(session.getTenantId());
         preq.setAmount(TradeSupport.scale2(o.getPayableAmount()));
@@ -227,7 +237,11 @@ public class CustomerService {
         } catch (Exception e) {
             throw FeignErrorUtil.toBiz(e);
         }
-        return orderService.detail(session.getTenantId(), o.getOrderNo());
+        TradeDtos.OrderVO result = orderService.detail(session.getTenantId(), o.getOrderNo());
+        if (!"PAID".equals(result.getStatus()) && !"COMPLETED".equals(result.getStatus())) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "未确认订单支付成功，请刷新订单");
+        }
+        return result;
     }
 
     public TradeDtos.OrderVO getOrder(String authHeader, String orderNo) {
@@ -249,6 +263,9 @@ public class CustomerService {
                 ? orgLookup.requireStore(s.getTenantId(), s.getStoreId()) : knownStore;
         CustomerDtos.SessionVO vo = new CustomerDtos.SessionVO();
         vo.setTenantId(s.getTenantId());
+        vo.setMockPayEnabled(mockEnabled);
+        vo.setMemberLoginEnabled(loginCodes.enabled());
+        vo.setDemoLogin(loginCodes.demo());
         vo.setStoreId(s.getStoreId());
         vo.setStoreName(store.getName());
         vo.setStoreAddress(store.getAddress());
@@ -332,6 +349,9 @@ public class CustomerService {
             throw new BizException(ErrorCode.UNAUTHORIZED, "二维码已失效，请重新扫码");
         }
         assertTableEnabled(table);
+        if (!loginCodes.enabled() && s.getMemberId() != null && s.getMemberId() > 0) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "会员登录已关闭，请重新扫码");
+        }
         s.setTableNo(table.getTableNo());
         return s;
     }

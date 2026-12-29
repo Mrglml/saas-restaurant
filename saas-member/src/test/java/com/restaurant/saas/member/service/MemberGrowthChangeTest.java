@@ -1,5 +1,7 @@
 package com.restaurant.saas.member.service;
 
+import com.restaurant.saas.api.marketing.MarketingApiDtos;
+import java.math.BigDecimal;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.org.OrgFeignClient;
 import com.restaurant.saas.common.exception.BizException;
@@ -115,5 +117,38 @@ class MemberGrowthChangeTest {
         BizException noBiz = catchThrowableOfType(
                 () -> memberService.growthChange(req(MEMBER, -10, " ")), BizException.class);
         assertThat(noBiz.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
+    }
+
+    @Test
+    void baseRewardsFollowCumulativeRefundEvenWithReplay() {
+        jdbc.update("UPDATE mem_member SET points=100 WHERE id=?", MEMBER);
+        InternalDtos.InternalPointsReq points = new InternalDtos.InternalPointsReq();
+        points.setTenantId(TENANT);
+        points.setMemberId(MEMBER);
+        points.setBizNo("test-gc-earn-EARN");
+        points.setPoints(11);
+        memberService.pointsAdd(points);
+        InternalDtos.GrowthReq growth = new InternalDtos.GrowthReq();
+        growth.setTenantId(TENANT);
+        growth.setMemberId(MEMBER);
+        growth.setBizNo("test-gc-earn-GROWTH");
+        growth.setGrowth(7);
+        memberService.growthAdd(growth);
+        MarketingApiDtos.RevokeReq r = new MarketingApiDtos.RevokeReq();
+        r.setTenantId(TENANT);
+        r.setMemberId(MEMBER);
+        r.setPaidAmount(new BigDecimal("20.00"));
+        r.setOrderNo("test-gc-earn");
+        r.setRefundNo("r1");
+        r.setRefundedTotal(BigDecimal.TEN);
+        memberService.revokeBaseRewards(r);
+        memberService.revokeBaseRewards(r);
+        assertThat(growthOf(MEMBER)).isEqualTo(104);
+        assertThat(jdbc.queryForObject("SELECT points FROM mem_member WHERE id=?", Integer.class, MEMBER)).isEqualTo(106);
+        r.setRefundNo("r2");
+        r.setRefundedTotal(r.getPaidAmount());
+        memberService.revokeBaseRewards(r);
+        assertThat(growthOf(MEMBER)).isEqualTo(100);
+        assertThat(jdbc.queryForObject("SELECT points FROM mem_member WHERE id=?", Integer.class, MEMBER)).isEqualTo(100);
     }
 }

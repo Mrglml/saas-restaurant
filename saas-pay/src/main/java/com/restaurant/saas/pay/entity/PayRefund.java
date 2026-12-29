@@ -15,6 +15,8 @@ public class PayRefund {
     private Long id;
     private Long tenantId;
     private String refundNo;
+    private String requestId;
+    private LocalDateTime claimUntil;
     private String payNo;
     private String bizNo;
     private BigDecimal amount;

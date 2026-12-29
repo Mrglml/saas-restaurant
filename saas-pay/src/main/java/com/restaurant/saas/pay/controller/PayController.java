@@ -26,7 +26,7 @@ public class PayController {
     private final boolean mockNotifyEnabled;
 
     public PayController(PayService payService,
-                         @Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:true}}") boolean mockNotifyEnabled) {
+                         @Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:false}}") boolean mockNotifyEnabled) {
         this.payService = payService;
         this.mockNotifyEnabled = mockNotifyEnabled;
     }
@@ -84,6 +84,9 @@ public class PayController {
     public R<PayApiDtos.RefundVO> refund(@RequestBody PayApiDtos.RefundReq req) {
         UserContext ctx = UserContextHolder.require();
         if (req == null) throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
+        if (req.getRequestId() == null || req.getRequestId().trim().isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请提供唯一退款请求号 requestId");
+        }
         return R.ok(payService.refund(ctx, req));
     }
 }

@@ -76,6 +76,9 @@ export interface MemberInfo {
 }
 
 export interface SessionVO {
+  mockPayEnabled: boolean
+  memberLoginEnabled: boolean
+  demoLogin: boolean
   tenantId: number
   storeId: number
   storeName: string
@@ -228,6 +231,10 @@ export function scan(qrToken: string, oldToken?: string): Promise<SessionVO> {
 
 export function fetchMe(): Promise<SessionVO> {
   return request<SessionVO>('/c/me')
+}
+
+export function requestLoginCode(phone: string): Promise<boolean> {
+  return request<boolean>('/c/member/code', { body: { phone } })
 }
 
 export function memberLogin(phone: string, code: string, name?: string): Promise<SessionVO> {

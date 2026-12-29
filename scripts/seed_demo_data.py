@@ -149,7 +149,7 @@ def main():
                     order_fail += 1
                     print('[WARN] 订单 %d 支付回调失败 payNo=%s: %s %s' % (i, pay_no, n.get('code'), n.get('msg')))
                 if i % 10 == 1:
-                    rf = c.call('/api/trade/orders/%s/refund' % order_no, 'POST', {'reason': '演示数据-全额退款'})
+                    rf = c.call('/api/trade/orders/%s/refund' % order_no, 'POST', {'requestId': 'seed-' + order_no, 'reason': '演示数据-全额退款'})
                     if ok(rf) or rf.get('code') == 40904:
                         refunded += 1
                     else:

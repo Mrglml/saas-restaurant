@@ -1,5 +1,6 @@
 package com.restaurant.saas.member.internal;
 
+import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
@@ -69,6 +70,11 @@ public class MemberInternalController {
     public List<MemberDtos.MemberBriefVO> briefBatch(@RequestParam Long tenantId,
                                                      @RequestParam List<Long> ids) {
         return memberService.briefBatch(tenantId, ids);
+    }
+
+    @PostMapping("/rewards/base/revoke")
+    public void revokeBaseRewards(@RequestBody MarketingApiDtos.RevokeReq req) {
+        memberService.revokeBaseRewards(req);
     }
 
     @PostMapping("/points/check")

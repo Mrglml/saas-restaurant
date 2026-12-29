@@ -28,6 +28,9 @@ public class CustomerDtos {
     /** 扫码结果 + 当前会话信息（storeName/tableNo 等用于 H5 头部展示）。 */
     @Data
     public static class SessionVO {
+        private Boolean memberLoginEnabled;
+        private Boolean demoLogin;
+        private Boolean mockPayEnabled;
         private Long tenantId;
         private Long storeId;
         private String storeName;

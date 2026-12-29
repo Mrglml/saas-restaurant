@@ -57,6 +57,7 @@
 
 | 路径 | 说明 |
 |---|---|
+| `frontend/h5` | 扫码点餐，`npm test` 检查下单重试和支付提示，构建输出到 `frontend/admin/dist/h5` |
 | `frontend/admin` | 商家运营后台（Vue 3 + Vite），26 个页面（登录 + 25 个业务路由）；`npm run build` 含 `vue-tsc --noEmit` 类型检查 |
 | `deploy/` | 通用 `Dockerfile`、`docker-compose.yml`、`docker-compose.mysql.yml`、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）与 `k8s/` 清单 |
 | `scripts/seed_demo_data.py` | 经网关真实接口生成演示数据（100 会员 / 100 订单 / 10 充值），固定幂等键，重复运行不重复创建 |
@@ -94,7 +95,7 @@
 | 健康检查 | 各服务提供 `GET /actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness`；网关不暴露 `/actuator/**` |
 | 数据迁移与种子 | Flyway 管理 9 个服务 schema 的表结构（`db/migration`）与 MySQL 演示种子（`db/seed/mysql`）；生产可设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过种子 |
 | 演示数据 | `scripts/seed_demo_data.py` 生成会员、订单、支付、退款与充值数据 |
-| 测试与 CI | 63 个测试类、475 个用例（MySQL 8 测试库 + Flyway）；GitHub Actions 运行后端测试与前端构建 |
+| 测试与 CI | 64 个测试类、487 个用例（MySQL 8 测试库 + Flyway）；GitHub Actions 运行后端测试与前端构建 |
 | 部署清单 | Docker Compose（默认与 MySQL overlay）、K8s 清单、通用 Dockerfile |
 
 ### 会员中心
@@ -134,7 +135,7 @@
 | 拼团 | 开团、参团、满员成团与过期；`trade_group_buy_group.joined+1` 条件更新配合唯一键防重复参团（40001），满员后参团返回 40910 |
 | 积分商城 | 兑换品维护、会员兑换扣积分并发放核销码或券、库存计数；先校验会员与数据范围再扣分发码；兑换品按活动范围校验 |
 | 储值充值 | 充值规则（多档赠送）；`TOPUP` 支付回调结算赠送金额、积分与券 |
-| 退款追回奖励 | 按累计退款比例增量追回已发积分与成长值（`mkt_reward_revoke` 幂等），券类不追回；追回失败只告警，不阻断退款 |
+| 退款追回奖励 | 按累计退款比例增量追回已发积分与成长值（`mkt_reward_revoke` 幂等），券类不追回；基础积分与成长值按累计退款比例向下取整追回，不降低会员等级。奖励追回失败后后台重试 |
 | 券与积分报表 | 券状态分布、核销率、发放渠道、近 7 日发放与核销趋势、发奖成功失败、积分与成长发放、兑换次数 |
 
 ### 交易与支付
@@ -148,7 +149,7 @@
 | 部分 / 多次退款 | `POST /api/trade/orders/{orderNo}/refund` 的 `amount` 可选，累计退款不超过实付；全额退完置 `REFUNDED` 并回补库存、返还抵扣积分，部分退保持原状态；退款同时触发奖励追回 |
 | 秒杀单 / 拼团单 | 按活动价固定，不经 8 步试算；预扣秒杀库存或门店库存，失败补偿 |
 | 核销码 | 生成（`RC` + Base32）与核销（校验门店范围）；重复核销返回 40904，过期置 `EXPIRED` |
-| 支付与回调 | 支付单创建、查询、关单；`POST /api/pay/mock-notify` 为模拟回调，需登录并校验数据范围，可用 `PAY_MOCK_ENABLED=false` 关闭；回调幂等，金额不符返回 40903，记录回调日志，失败可重放 |
+| 支付与回调 | 支付单创建、查询、关单；`POST /api/pay/mock-notify` 为模拟回调，需登录并校验数据范围，默认关闭，演示时需在交易和支付服务同时设置 `PAY_MOCK_ENABLED=true`；回调幂等，金额不符返回 40903，记录回调日志，失败可重放 |
 | 退款入口边界 | 订单退款走 `/api/trade/orders/{orderNo}/refund` 的订单状态机与支付编排；`/api/pay/refunds` 仅处理非 ORDER 支付单（如 TOPUP）并校验范围，ORDER 直退返回 40001 并提示走订单退款 |
 | 订单报表 | `GET /api/trade/stats/orders`：单量、已支付、退款、营销让利、客单价、状态与类型分布、近 7 日趋势、门店 Top5，按数据范围收敛 |
 
@@ -252,6 +253,8 @@ FLUSH PRIVILEGES;
 mvn -DskipTests package
 
 # 2. 启动后端（建议顺序：system → org → infra → member → product → marketing → trade → pay → auth → gateway）
+# 仅在隔离演示环境开启模拟支付，启动 trade 和 pay 的终端都需设置
+export PAY_MOCK_ENABLED=true
 java -jar saas-system/target/saas-system-2.0.0-SNAPSHOT.jar       # 8102
 java -jar saas-org/target/saas-org-2.0.0-SNAPSHOT.jar             # 8104
 java -jar saas-infra/target/saas-infra-2.0.0-SNAPSHOT.jar         # 8103
@@ -265,44 +268,58 @@ java -jar saas-gateway/target/saas-gateway-2.0.0-SNAPSHOT.jar     # 8100
 
 # 3. 启动商家后台（另开终端；Vite 将 /api 代理到 8100）
 cd frontend/admin
-npm install
-npm run dev                                                       # http://127.0.0.1:5173
+npm ci
+VITE_H5_BASE_URL=http://127.0.0.1:5174/h5 npm run dev                                                       # http://127.0.0.1:5173
 
-# 4. 可选：生成演示数据（100 会员 / 100 订单 / 10 充值）
+# 4. 从项目根目录另开终端启动扫码点餐
+cd frontend/h5
+npm ci
+npm test
+npm run dev  # http://127.0.0.1:5174/h5/
+
+# 5. 从项目根目录可选生成演示数据（100 会员 / 100 订单 / 10 充值）
 python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 ```
 
 - 登录：租户 `weiduoduo`，账号 `chain_admin` / `brand_admin` / `store_mgr_101` / `store_mgr_102`，口令 `123456`
-- 接口：经网关访问 `http://localhost:8100/api/...`，除 `/api/auth/login` 外需带 `Authorization: Bearer <token>`
+- 接口：经网关访问 `http://localhost:8100/api/...`，商家后台除 `/api/auth/login` 外需带 `Authorization: Bearer <token>`
 - 可选中间件与 AI：`NACOS_ENABLED=true`（+ `NACOS_ADDR`）、`SAAS_REDIS_ENABLED=true`、`SAAS_MQ_ENABLED=true`；`AI_ENABLED=true` + `AI_API_KEY`（仅环境变量）。完整环境变量见 [`deploy/.env.example`](deploy/.env.example)
 - 云上与容器部署：`deploy/docker-compose.yml`（内置 MySQL 8 容器）、`deploy/k8s/`、`deploy/nginx/admin.conf`；服务默认连本地 MySQL 8，部署时通过 `DB_DRIVER=com.mysql.cj.jdbc.Driver`、`DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 指向实际数据库（K8s 模板需注入对应环境变量）
 
 ## 测试与验证
 
-### 自动化测试（475 例 / 63 个测试类）
+### 扫码登录和升级说明
+
+- H5 默认支持游客下单。会员登录需在 `saas-trade` 配置 `C_SMS_URL`（HTTPS）、`C_SMS_TOKEN` 和 `C_SMS_SECRET`（至少 32 字节的随机密钥）。短信服务接收 Bearer 认证的 JSON POST，字段为 `phone`、`code`、`tenantId`、`purpose`（`MEMBER_LOGIN`）、`expiresIn`（300 秒），成功返回 2xx。60 秒内限制重发，最多尝试 5 次。仅隔离演示可开 `C_DEMO_LOGIN_ENABLED=true` 使用 `C_MEMBER_CODE`（默认 `123456`）。
+- Compose 默认启用模拟支付，正式部署须关闭 `PAY_MOCK_ENABLED` 和 `C_DEMO_LOGIN_ENABLED`。从根目录执行 `docker build -f frontend/admin/Dockerfile frontend` 可打包两个前端。手动构建时先在 admin 再在 h5 执行 `npm ci && npm run build`，发布整个 `frontend/admin/dist`。
+- 升级前备份数据库，协调更新前后端和内部调用方。支付成功通知须携带 `tenantId` 和 `payNo`。服务启动时 Flyway 执行 system V8、product V5、trade V4–V6、pay V2。system V8 仅清理没有对应角色的演示授权，保留已有角色的有效授权。
+- 订单退款指定 `amount` 时，以及调用 `/api/pay/refunds` 退充值款时，JSON 请求体必须带 `requestId`，格式为 `[a-zA-Z0-9._:-]{1,64}`。每笔新退款使用新编号，超时重试沿用原编号和金额。订单退款省略金额时退剩余可退金额，也建议传编号。
+- 订单退款结果不明时保留处理中状态，后台按分钟重试。充值退款结果不明时使用原编号重试。升级前处于 `INIT` 且无请求号的历史退款会阻止该支付单继续退款，需人工对账后处理。
+
+### 自动化测试（487 例 / 64 个测试类）
 
 | 模块 | 用例数 | 覆盖内容 |
 |---|---|---|
 | `saas-marketing` | 153 | 8 步试算、活动 schema 校验、券与券包、精准营销、发奖与退款追回、活动与券积分报表、AI 助手与营销 Agent、缓存与 MQ、RBAC 与数据范围 |
-| `saas-member` | 71 | 会员规则继承、强制下发、审计、AUTO 标签、分群 DSL、开卡入会与签到事件、成长值变更、MQ 发布、数据范围与 RBAC、配置写守卫 |
-| `saas-trade` | 63 | 订单幂等、补偿、退款追回、购物车、秒杀、拼团、核销码、订单统计、交易写范围、数据范围 API |
-| `saas-product` | 43 | 分类、连锁商品与 SKU、铺货、门店商品、改价、库存、AI 点餐助手、AI 客服 Agent、缓存 |
-| `saas-pay` | 27 | 支付单、回调、退款、充值、幂等与金额校验、范围校验、RBAC |
+| `saas-member` | 72 | 会员规则继承、强制下发、审计、AUTO 标签、分群 DSL、开卡入会与签到事件、成长值变更、MQ 发布、数据范围与 RBAC、配置写守卫 |
+| `saas-trade` | 68 | 订单幂等、补偿、退款追回、购物车、秒杀、拼团、核销码、订单统计、交易写范围、数据范围 API |
+| `saas-product` | 44 | 分类、连锁商品与 SKU、铺货、门店商品、改价、库存、AI 点餐助手、AI 客服 Agent、缓存 |
+| `saas-pay` | 31 | 支付单、回调、退款、充值、幂等与金额校验、范围校验、RBAC |
 | `saas-gateway` | 24 | 路由鉴权、身份与权限头注入和剥离、操作日志脱敏审计 |
 | `saas-framework` | 31 | 分布式锁（本地与 Redis 降级）、RBAC 拦截器、内部令牌 |
-| `saas-system` | 15 | 鉴权聚合（角色、权限点、数据范围）、登录回写、租户解析、接口权限 |
+| `saas-system` | 16 | 鉴权聚合（角色、权限点、数据范围）、登录回写、租户解析、接口权限 |
 | `saas-org` | 10 | 数据范围、门店与品牌查询、内部接口、RBAC |
 | `saas-auth` | 8 | 登录成功与失败、登录日志、JWT 权限 claim |
 | `saas-infra` | 8 | 登录与操作日志写入截断、租户隔离筛选、接口权限 |
 | `saas-insight` | 22 | 经营参谋 Agent、闭环复盘、诊断规则与统计周期 |
-| **合计** | **475** | **63 个测试类**（0 失败 / 0 错误 / 0 跳过） |
+| **合计** | **487** | **64 个测试类**（0 失败 / 0 错误 / 0 跳过） |
 
 ### 运行验证
 
 | 项目 | 结果 |
 |---|---|
-| 后端 `mvn test` | 475/475 通过（63 个测试类；MySQL 8 测试库 + Flyway + MockMvc，每个测试类 clean+migrate 隔离） |
-| 前端 `npm run build` | `vue-tsc --noEmit` 与 `vite build` 通过 |
+| 后端 `mvn test` | 487/487 通过（64 个测试类；MySQL 8 测试库 + Flyway + MockMvc，每个测试类 clean+migrate 隔离） |
+| 前端 | admin 和 h5 均通过 `npm ci`、类型检查和构建，H5 的 2 个测试通过 |
 | 端到端冒烟 | `scripts/e2e_smoke_test.py` 经网关覆盖登录、会员、商品、营销、交易、支付与越权检查 |
 | 公网环境 | 26 个页面在 360 / 390px 宽度下无横向溢出；RBAC、AI 推荐加购、支付退款与积分商城流程可用 |
 | 云上部署 | 阿里云轻量 4核8G：11 个服务健康；MySQL 8.0.46 管理 9 个 schema 共 69 张表；Redis、RocketMQ、Nacos 联通；重启后数据保留 |

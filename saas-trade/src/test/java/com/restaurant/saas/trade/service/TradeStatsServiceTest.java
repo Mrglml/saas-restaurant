@@ -228,4 +228,18 @@ class TradeStatsServiceTest {
         assertThat(vo.getTotalOrders()).isEqualTo(1L);
         assertThat(vo.getPaidAmount()).isEqualByComparingTo("999.00");
     }
+
+    @Test
+    void dineInPartialRefundAndCustomScope() {
+        jdbc.update("UPDATE trade_order SET order_type='DINE_IN', refunded_amount=30 WHERE order_no='O-S1'");
+        jdbc.update("UPDATE trade_order SET order_type='FUTURE' WHERE order_no='O-S2'");
+        UserContext custom = ctx(TENANT, "CUSTOM", null, 9001L, 101L);
+        TradeDtos.OrderStatsVO stats = statsService.stats(custom);
+        assertThat(stats.getTotalOrders()).isEqualTo(3L);
+        assertThat(stats.getRefundOrders()).isEqualTo(2L);
+        assertThat(stats.getRefundAmount()).isEqualByComparingTo("60.00");
+        assertThat(stats.getByType()).filteredOn(t -> "DINE_IN".equals(t.getOrderType()))
+                .extracting(TradeDtos.TypeStatVO::getCount).containsExactly(1L);
+        assertThat(statsService.stats(ctx(TENANT, "CUSTOM", null, 9001L)).getTotalOrders()).isZero();
+    }
 }

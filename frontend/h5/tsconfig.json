@@ -12,7 +12,9 @@
     "noEmit": true,
     "jsx": "preserve",
     "strict": true,
+    "allowJs": true,
+    "checkJs": true,
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.mjs", "src/**/*.d.ts", "src/**/*.vue"]
 }

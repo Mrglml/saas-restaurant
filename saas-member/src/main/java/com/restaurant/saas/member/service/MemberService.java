@@ -1,5 +1,7 @@
 package com.restaurant.saas.member.service;
 
+import com.restaurant.saas.api.marketing.MarketingApiDtos;
+import java.math.RoundingMode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.restaurant.saas.api.mq.MemberEventMessage;
@@ -292,6 +294,53 @@ public class MemberService {
         int points = requirePositivePoints(req);
         return changePoints(req.getTenantId(), req.getMemberId(), points, "ORDER_REFUND",
                 req.getBizNo(), req.getRemark());
+    }
+
+    /** 按原始流水计算累计应追回值，兼容多次部分退款、重复和乱序通知。 */
+    @Transactional
+    public void revokeBaseRewards(MarketingApiDtos.RevokeReq req) {
+        if (req == null || req.getTenantId() == null || req.getMemberId() == null
+                || !StringUtils.hasText(req.getOrderNo()) || !StringUtils.hasText(req.getRefundNo())
+                || req.getPaidAmount() == null || req.getPaidAmount().signum() <= 0
+                || req.getRefundedTotal() == null || req.getRefundedTotal().signum() <= 0
+                || req.getRefundedTotal().compareTo(req.getPaidAmount()) > 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "退款追回参数不正确");
+        }
+        Long tenant = req.getTenantId(), member = req.getMemberId();
+        MemMember account = memberMapper.selectOne(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId, tenant).eq(MemMember::getId, member).last("FOR UPDATE"));
+        if (account == null) throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");
+        String order = req.getOrderNo();
+        String prefix = order + "-BR-";
+        String key = prefix + req.getRefundNo();
+        MemPointLog earned = findPointLog(tenant, order + "-EARN", "ACTIVITY_REWARD");
+        MemPointLog growth = findPointLog(tenant, order + "-GROWTH", "GROWTH_ADD");
+        int pointsDue = earned != null && member.equals(earned.getMemberId()) ? target(earned.getPointsDelta(), req) : 0;
+        int growthDue = growth != null && member.equals(growth.getMemberId()) ? target(growth.getGrowthDelta(), req) : 0;
+        if (pointsDue == 0 && growthDue == 0) return;
+        for (MemPointLog row : pointLogMapper.selectList(new LambdaQueryWrapper<MemPointLog>()
+                .eq(MemPointLog::getTenantId, tenant).eq(MemPointLog::getMemberId, member)
+                .in(MemPointLog::getBizType, "BASE_REVOKE", "GROWTH_CHANGE")
+                .likeRight(MemPointLog::getBizNo, prefix))) {
+            if (key.equals(row.getBizNo())) return;
+            pointsDue += row.getPointsDelta();
+            growthDue += row.getGrowthDelta();
+        }
+        if (pointsDue > 0) changePoints(tenant, member, -pointsDue, "BASE_REVOKE", key, "退款追回基础积分");
+        if (growthDue > 0) {
+            InternalDtos.GrowthChangeReq change = new InternalDtos.GrowthChangeReq();
+            change.setTenantId(tenant);
+            change.setMemberId(member);
+            change.setDelta(-growthDue);
+            change.setBizNo(key);
+            change.setRemark("退款追回基础成长值");
+            growthChange(change);
+        }
+    }
+
+    private static int target(int earned, MarketingApiDtos.RevokeReq req) {
+        return req.getRefundedTotal().multiply(BigDecimal.valueOf(earned))
+                .divide(req.getPaidAmount(), 0, RoundingMode.DOWN).intValueExact();
     }
 
     /** 通用积分变动：bizType/delta 由调用方指定（如积分商城 EXCHANGE），bizNo 幂等。 */

@@ -1,5 +1,7 @@
 package com.restaurant.saas.trade.service;
 
+import com.restaurant.saas.trade.entity.TradeRefundRequest;
+import com.restaurant.saas.trade.mapper.TradeRefundMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
@@ -49,6 +51,8 @@ public class OrderService {
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     private final TradeOrderMapper orderMapper;
+    private final OrderRefundLedger refundLedger;
+    private final TradeRefundMapper refundMapper;
     private final TradeOrderReviewMapper reviewMapper;
     private final TradeCalcService calcService;
     private final TradeSupport support;
@@ -67,7 +71,10 @@ public class OrderService {
     public OrderService(TradeOrderMapper orderMapper, TradeOrderReviewMapper reviewMapper, TradeCalcService calcService,
                         TradeSupport support, OrderTxService txService, OrgLookupService orgLookup,
                         ProductFeignClient productFeignClient, MarketingFeignClient marketingFeignClient,
-                        MemberFeignClient memberFeignClient, PayFeignClient payFeignClient) {
+                        MemberFeignClient memberFeignClient, PayFeignClient payFeignClient,
+                        OrderRefundLedger refundLedger, TradeRefundMapper refundMapper) {
+        this.refundLedger = refundLedger;
+        this.refundMapper = refundMapper;
         this.orderMapper = orderMapper;
         this.reviewMapper = reviewMapper;
         this.calcService = calcService;
@@ -350,11 +357,7 @@ public class OrderService {
         if (!"NORMAL".equals(order.getOrderType()) && !"DINE_IN".equals(order.getOrderType())) {
             throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT, "幂等键已被其他请求使用");
         }
-        try {
-            support.ensurePayment(order);
-        } catch (Exception e) {
-            log.warn("重放补建支付单失败 orderNo={} err={}", order.getOrderNo(), e.getMessage());
-        }
+        if ("CREATED".equals(order.getStatus())) support.ensurePayment(order);
         return buildCreateVO(order);
     }
 
@@ -628,14 +631,14 @@ public class OrderService {
         } else if ("BRAND".equals(scope)) {
             if (ctx.getBrandId() == null) return PageResult.of(0, new ArrayList<>());
             qw.eq(TradeOrder::getBrandId, ctx.getBrandId());
-        } else if ("STORE".equals(scope)) {
+        } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
             if (ctx.getStoreIds() == null || ctx.getStoreIds().isEmpty()) return PageResult.of(0, new ArrayList<>());
             qw.in(TradeOrder::getStoreId, ctx.getStoreIds());
         } else {
             if (ctx.getUserId() == null) return PageResult.of(0, new ArrayList<>());
             qw.eq(TradeOrder::getMemberId, ctx.getUserId());
         }
-        if (memberId != null && ("ALL".equals(scope) || "BRAND".equals(scope) || "STORE".equals(scope))) {
+        if (memberId != null && ("ALL".equals(scope) || "BRAND".equals(scope) || "STORE".equals(scope) || "CUSTOM".equals(scope))) {
             qw.eq(TradeOrder::getMemberId, memberId);
         }
         if (storeId != null) qw.eq(TradeOrder::getStoreId, storeId);
@@ -755,7 +758,8 @@ public class OrderService {
 
     private TradeDtos.OrderVO doCancel(TradeOrder o, String reason) {
         if ("CLOSED".equals(o.getStatus())) {
-            return toVO(o);
+            releaseOrder(o);
+            return toVO(support.requireOrderByNo(o.getTenantId(), o.getOrderNo()));
         }
         if (!"CREATED".equals(o.getStatus())) {
             throw new BizException(ErrorCode.STATE_CHANGED, "仅待支付订单可取消，当前状态: " + o.getStatus());
@@ -788,26 +792,32 @@ public class OrderService {
         return toVO(latest);
     }
 
-    /** 关单后释放：库存 / 积分 / 券 / 关支付单；release_done 幂等。 */
+    private static final int STOCK = 1, POINTS = 2, COUPON = 4, PAYMENT = 8;
+    private static final int ALL_RELEASED = STOCK | POINTS | COUPON | PAYMENT;
+
+    /** 仅重试未完成的步骤。远端按订单号幂等，本地按位合并并发进度。 */
     public void releaseOrder(TradeOrder o) {
-        if (o.getReleaseDone() != null && o.getReleaseDone() == 1) return;
-        List<TradeOrderItem> items = support.itemsOf(o.getId());
-        support.releaseStockQuietly(o, items);
-        support.releasePointsQuietly(o);
-        support.releaseCouponQuietly(o);
-        support.closePaymentQuietly(o);
-        orderMapper.markReleaseDone(o.getTenantId(), o.getOrderNo());
-        o.setReleaseDone(1);
+        if (Integer.valueOf(1).equals(o.getReleaseDone())) return;
+        boolean refunded = "REFUNDED".equals(o.getStatus());
+        if (!refunded && !"CLOSED".equals(o.getStatus())) return;
+        int done = o.getReleaseSteps() == null ? 0 : o.getReleaseSteps();
+        if (refunded) done |= COUPON | PAYMENT;
+        done = attempt(o, done, STOCK, () -> support.releaseStock(o));
+        done = attempt(o, done, POINTS, () -> support.returnPoints(o, refunded));
+        done = attempt(o, done, COUPON, () -> support.unlockCoupon(o));
+        done = attempt(o, done, PAYMENT, () -> support.closeOrderPayment(o));
+        orderMapper.recordRelease(o.getTenantId(), o.getOrderNo(), done, ALL_RELEASED);
     }
 
-    /** 全额退款后的资源处理：回补库存、返还抵扣积分（券已核销不退回；活动奖励追回见 revokeOrderRewards）。 */
-    private void releaseRefunded(TradeOrder o) {
-        if (o.getReleaseDone() != null && o.getReleaseDone() == 1) return;
-        List<TradeOrderItem> items = support.itemsOf(o.getId());
-        support.releaseStockQuietly(o, items);
-        support.refundPointsQuietly(o);
-        orderMapper.markReleaseDone(o.getTenantId(), o.getOrderNo());
-        o.setReleaseDone(1);
+    private int attempt(TradeOrder order, int done, int step, java.util.function.BooleanSupplier operation) {
+        if ((done & step) != 0) return done;
+        try {
+            if (operation.getAsBoolean()) return done | step;
+            log.warn("资源释放未确认 orderNo={} step={}", order.getOrderNo(), step);
+        } catch (Exception ex) {
+            log.warn("资源释放待重试 orderNo={} step={} err={}", order.getOrderNo(), step, ex.getMessage());
+        }
+        return done;
     }
 
     @Scheduled(fixedDelayString = "${saas.trade.close-expired-interval-ms:60000}")
@@ -843,7 +853,8 @@ public class OrderService {
                 }
             }
             List<TradeOrder> pending = orderMapper.selectList(new LambdaQueryWrapper<TradeOrder>()
-                    .eq(TradeOrder::getStatus, "CLOSED").eq(TradeOrder::getReleaseDone, 0)
+                    .in(TradeOrder::getStatus, "CLOSED", "REFUNDED").eq(TradeOrder::getReleaseDone, 0)
+                    .orderByAsc(TradeOrder::getUpdatedAt)
                     .ne(TradeOrder::getCalcHash, "")
                     .orderByAsc(TradeOrder::getId).last("LIMIT 100"));
             for (TradeOrder o : pending) {
@@ -859,9 +870,11 @@ public class OrderService {
 
     public TradeApiDtos.PaidResp orderPaid(String orderNo, TradeApiDtos.PaidReq req) {
         if (!StringUtils.hasText(orderNo)) throw new BizException(ErrorCode.BAD_REQUEST, "orderNo 必填");
-        TradeOrder o = support.findOrderByNo(orderNo);
-        if (o == null) throw new BizException(ErrorCode.NOT_FOUND, "订单不存在: " + orderNo);
-        BigDecimal amount = req == null ? null : req.getAmount();
+        if (req == null || req.getTenantId() == null || !support.payNoOf(orderNo).equals(req.getPayNo())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "支付回调租户或支付单号不正确");
+        }
+        TradeOrder o = support.requireOrderByNo(req.getTenantId(), orderNo);
+        BigDecimal amount = req.getAmount();
         if (amount == null || TradeSupport.scale2(amount).compareTo(TradeSupport.scale2(o.getPayableAmount())) != 0) {
             throw new BizException(ErrorCode.PAY_AMOUNT_MISMATCH, "支付金额与订单应付金额不一致");
         }
@@ -972,92 +985,93 @@ public class OrderService {
     public TradeDtos.RefundResultVO refund(UserContext ctx, String orderNo, TradeDtos.RefundReq req) {
         TradeOrder o = support.requireOrderByNo(ctx.getTenantId(), orderNo);
         support.checkAccess(ctx, o);
-        String status = o.getStatus();
-        if (!"PAID".equals(status) && !"COMPLETED".equals(status)) {
-            throw new BizException(ErrorCode.STATE_CHANGED, "仅已支付/已完成订单可退款，当前状态: " + status);
+        return processRefund(refundLedger.begin(o, req));
+    }
+
+    private TradeDtos.RefundResultVO processRefund(TradeRefundRequest r) {
+        if ("PENDING".equals(r.getState())) {
+            PayApiDtos.RefundReq request = new PayApiDtos.RefundReq();
+            request.setTenantId(r.getTenantId());
+            request.setPayNo(support.payNoOf(r.getOrderNo()));
+            request.setBizNo(r.getOrderNo());
+            request.setRequestId(r.getRequestId());
+            request.setAmount(r.getAmount());
+            request.setReason(r.getReason());
+            PayApiDtos.RefundVO result;
+            try {
+                result = payFeignClient.refund(request);
+            } catch (Exception ex) {
+                BizException failure = FeignErrorUtil.toBiz(ex);
+                if (failure.getCode() == ErrorCode.BAD_REQUEST.getCode()
+                        || failure.getCode() == ErrorCode.STATE_CHANGED.getCode()
+                        || failure.getCode() == ErrorCode.NOT_FOUND.getCode()) {
+                    refundLedger.resolve(r, null);
+                }
+                throw failure;
+            }
+            if (result == null || !"SUCCESS".equals(result.getStatus()) || !StringUtils.hasText(result.getRefundNo())
+                    || result.getAmount() == null || r.getAmount().compareTo(result.getAmount()) != 0) {
+                throw new BizException(ErrorCode.SERVICE_BUSY, "退款结果待确认，请使用原请求号重试");
+            }
+            r.setRefundNo(result.getRefundNo());
+            if (refundLedger.resolve(r, r.getRefundNo())) {
+                TradeOrder saved = support.requireOrderByNo(r.getTenantId(), r.getOrderNo());
+                if (r.full()) releaseOrder(saved);
+                reconcileRewards(saved, r);
+            }
         }
-        BigDecimal paid = TradeSupport.scale2(o.getPaidAmount());
-        BigDecimal refunded = TradeSupport.scale2(o.getRefundedAmount());
-        BigDecimal remaining = paid.subtract(refunded);
-        if (remaining.signum() <= 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "订单已全额退款");
-        }
-        BigDecimal amount = req == null || req.getAmount() == null ? remaining : TradeSupport.scale2(req.getAmount());
-        if (amount.signum() <= 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "退款金额必须大于 0");
-        }
-        if (amount.compareTo(remaining) > 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "退款金额超过可退金额（可退 " + remaining.toPlainString() + "）");
-        }
-        boolean full = amount.compareTo(remaining) == 0;
-        String reason = req == null || req.getReason() == null ? "" : req.getReason().trim();
-        if (reason.length() > 128) reason = reason.substring(0, 128);
-        int rows = orderMapper.markRefunding(o.getTenantId(), orderNo);
-        if (rows == 0) throw new BizException(ErrorCode.STATE_CHANGED, "订单状态已变化，请重试");
-        PayApiDtos.RefundVO rv;
-        try {
-            PayApiDtos.RefundReq preq = new PayApiDtos.RefundReq();
-            preq.setTenantId(o.getTenantId());
-            preq.setPayNo(support.payNoOf(orderNo));
-            preq.setBizNo(orderNo);
-            preq.setAmount(amount);
-            preq.setReason(reason);
-            rv = payFeignClient.refund(preq);
-        } catch (Exception e) {
-            orderMapper.revertRefunding(o.getTenantId(), orderNo, status);
-            throw FeignErrorUtil.toBiz(e);
-        }
-        if (rv == null || !"SUCCESS".equals(rv.getStatus())) {
-            orderMapper.revertRefunding(o.getTenantId(), orderNo, status);
-            throw new BizException(ErrorCode.SERVICE_BUSY, "退款未成功，请稍后重试");
-        }
-        BigDecimal newRefunded = refunded.add(amount);
-        String newStatus = full ? "REFUNDED" : status;
-        int applied = orderMapper.applyRefund(o.getTenantId(), orderNo, newRefunded, newStatus, LocalDateTime.now());
-        if (applied == 0) {
-            log.warn("退款落库状态更新失败（可能出现并发状态变更）orderNo={}", orderNo);
-        }
-        TradeOrder refundedOrder = support.requireOrderByNo(o.getTenantId(), orderNo);
-        if (full) {
-            // 全额退完：回补库存 + 返还抵扣积分（release_done 幂等）；部分退款不释放资源
-            releaseRefunded(refundedOrder);
-        }
-        revokeOrderRewards(refundedOrder, rv, amount, newRefunded, paid, full);
         TradeDtos.RefundResultVO vo = new TradeDtos.RefundResultVO();
-        vo.setOrderNo(orderNo);
-        vo.setOrderStatus(newStatus);
-        vo.setRefundNo(rv.getRefundNo());
-        vo.setRefundStatus(rv.getStatus());
-        vo.setAmount(rv.getAmount());
-        vo.setReason(reason);
-        vo.setRefundedAmount(newRefunded);
-        vo.setRemainingRefundable(paid.subtract(newRefunded));
-        vo.setFullRefund(full);
+        vo.setOrderNo(r.getOrderNo());
+        vo.setOrderStatus(r.finalStatus());
+        vo.setRefundNo(r.getRefundNo());
+        vo.setRefundStatus("SUCCESS");
+        vo.setAmount(r.getAmount());
+        vo.setReason(r.getReason());
+        vo.setRefundedAmount(r.getCumulative());
+        vo.setRemainingRefundable(r.getPaid().subtract(r.getCumulative()));
+        vo.setFullRefund(r.full());
         return vo;
     }
 
-    /** 退款后追回订单支付奖励（积分/成长值，营销内部接口按累计退款比例增量追回；失败只告警不阻断退款）。 */
-    private void revokeOrderRewards(TradeOrder o, PayApiDtos.RefundVO rv, BigDecimal amount,
-                                    BigDecimal refundedTotal, BigDecimal paid, boolean full) {
-        if (o.getMemberId() == null || o.getMemberId() <= 0) return;
-        try {
+    @Scheduled(initialDelay = 60000, fixedDelay = 60000)
+    public void retryRefunds() {
+        for (TradeRefundRequest r : refundMapper.retryable()) {
+            try {
+                if (refundMapper.claim(r.getId(), r.getState()) == 0) continue;
+                if ("PENDING".equals(r.getState())) processRefund(r);
+                else reconcileRewards(support.requireOrderByNo(r.getTenantId(), r.getOrderNo()), r);
+            } catch (Exception ex) {
+                log.warn("重试退款失败 orderNo={} err={}", r.getOrderNo(), ex.getMessage());
+            }
+        }
+    }
+
+    private void reconcileRewards(TradeOrder o, TradeRefundRequest refund) {
+        boolean done = true;
+        if (o.getMemberId() != null && o.getMemberId() > 0) {
             MarketingApiDtos.RevokeReq r = new MarketingApiDtos.RevokeReq();
             r.setTenantId(o.getTenantId());
             r.setMemberId(o.getMemberId());
             r.setOrderNo(o.getOrderNo());
-            r.setRefundNo(rv.getRefundNo());
-            r.setRefundAmount(amount);
-            r.setRefundedTotal(refundedTotal);
-            r.setPaidAmount(paid);
-            r.setFullRefund(full);
-            MarketingApiDtos.RevokeResp resp = marketingFeignClient.revokeRewards(r);
-            log.info("退款追回奖励 orderNo={} refundNo={} full={} points={} growth={} msg={}",
-                    o.getOrderNo(), rv.getRefundNo(), full,
-                    resp == null ? 0 : resp.getPointsRevoked(), resp == null ? 0 : resp.getGrowthRevoked(),
-                    resp == null ? "" : resp.getMessage());
-        } catch (Exception e) {
-            log.warn("退款追回奖励失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
+            r.setRefundNo(refund.getRefundNo());
+            r.setRefundAmount(refund.getAmount());
+            r.setRefundedTotal(refund.getCumulative());
+            r.setPaidAmount(refund.getPaid());
+            r.setFullRefund(refund.full());
+            try {
+                memberFeignClient.revokeBaseRewards(r);
+            } catch (Exception e) {
+                done = false;
+                log.warn("基础奖励待追回 orderNo={} err={}", o.getOrderNo(), e.getMessage());
+            }
+            try {
+                if (marketingFeignClient.revokeRewards(r) == null) done = false;
+            } catch (Exception e) {
+                done = false;
+                log.warn("活动奖励待追回 orderNo={} err={}", o.getOrderNo(), e.getMessage());
+            }
         }
+        refundMapper.recordRewards(refund.getId(), done ? "DONE" : "REWARDS");
     }
 
     public TradeDtos.ReviewVO review(UserContext ctx, String orderNo, TradeDtos.ReviewReq req) {

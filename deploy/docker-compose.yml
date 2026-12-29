@@ -193,6 +193,11 @@ services:
     container_name: saas-trade
     environment:
       <<: *common-env
+      C_DEMO_LOGIN_ENABLED: "${C_DEMO_LOGIN_ENABLED:-false}"
+      C_MEMBER_CODE: "${C_MEMBER_CODE:-123456}"
+      C_SMS_URL: "${C_SMS_URL:-}"
+      C_SMS_TOKEN: "${C_SMS_TOKEN:-}"
+      C_SMS_SECRET: "${C_SMS_SECRET:-}"
       DB_URL: "jdbc:mysql://mysql:3306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
     depends_on:
       mysql:
@@ -285,8 +290,8 @@ services:
 
   web:
     build:
-      context: ../frontend/admin
-      dockerfile: Dockerfile
+      context: ../frontend
+      dockerfile: admin/Dockerfile
     image: saas/admin-web:2.0.0-SNAPSHOT
     container_name: saas-admin-web
     ports:

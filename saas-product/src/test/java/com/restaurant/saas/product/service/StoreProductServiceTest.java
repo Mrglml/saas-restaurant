@@ -131,6 +131,7 @@ class StoreProductServiceTest {
 
     private InternalDtos.StockOpReq stockOp(Long tenantId, Long storeId, InternalDtos.ItemReq... items) {
         InternalDtos.StockOpReq r = new InternalDtos.StockOpReq();
+        r.setBizNo(java.util.UUID.randomUUID().toString());
         r.setTenantId(tenantId);
         r.setStoreId(storeId);
         r.setItems(new ArrayList<>(Arrays.asList(items)));
@@ -566,5 +567,14 @@ class StoreProductServiceTest {
         BizException eListDown = catchThrowableOfType(() -> orgLookup.listStoresByIds(1L, Collections.singletonList(101L)), BizException.class);
         assertThat(eListDown.getCode()).isEqualTo(ErrorCode.SERVICE_BUSY.getCode());
         assertThat(eListDown.getMessage()).isEqualTo("组织服务不可用");
+    }
+
+    @Test
+    void releaseRetryDoesNotDoubleCreditEvenOnPartialFailure() {
+        InternalDtos.StockOpReq op = stockOp(1L, 101L, item(501L, 2), item(501L, 3), item(999L, 1));
+        int before = stockOf(101, 501);
+        assertThat(storeProductService.release(op).getSuccess()).isFalse();
+        assertThat(storeProductService.release(op).getSuccess()).isFalse();
+        assertThat(stockOf(101, 501)).isEqualTo(before + 5);
     }
 }

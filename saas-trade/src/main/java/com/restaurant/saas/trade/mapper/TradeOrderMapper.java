@@ -30,9 +30,11 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
     int markCompleted(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
                       @Param("time") LocalDateTime time);
 
-    @Update("UPDATE trade_order SET release_done = 1, updated_at = CURRENT_TIMESTAMP "
-            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}")
-    int markReleaseDone(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo);
+    @Update("UPDATE trade_order SET release_steps = release_steps | #{steps}, "
+            + "release_done = IF((release_steps | #{steps}) = #{all}, 1, 0), updated_at = CURRENT_TIMESTAMP "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status IN ('CLOSED','REFUNDED')")
+    int recordRelease(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
+                      @Param("steps") int steps, @Param("all") int all);
 
     @Update("UPDATE trade_order SET stock_settled = 1, updated_at = CURRENT_TIMESTAMP "
             + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}")

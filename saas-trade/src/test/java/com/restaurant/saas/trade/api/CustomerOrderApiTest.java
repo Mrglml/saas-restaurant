@@ -67,6 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
+        "saas.c.demo-login-enabled=true", "PAY_MOCK_ENABLED=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc
@@ -177,12 +178,15 @@ class CustomerOrderApiTest {
                 .thenReturn(new ArrayList<>(Collections.singletonList(2001L)));
 
         when(payFeignClient.createPayment(any())).thenReturn(new PayApiDtos.PaymentVO());
-        when(payFeignClient.closePayment(any(), any())).thenReturn(new PayApiDtos.PaymentVO());
+        PayApiDtos.PaymentVO closed = new PayApiDtos.PaymentVO();
+        closed.setStatus("CLOSED");
+        when(payFeignClient.closePayment(any(), any())).thenReturn(closed);
         when(payFeignClient.mockPay(anyString(), any())).thenAnswer(inv -> {
             String payNo = inv.getArgument(0);
             PayApiDtos.MockPayReq preq = inv.getArgument(1);
             String orderNo = "O" + payNo.substring(1);
             TradeApiDtos.PaidReq paidReq = new TradeApiDtos.PaidReq();
+            paidReq.setTenantId(TENANT);
             paidReq.setPayNo(payNo);
             paidReq.setAmount(preq.getAmount());
             orderService.orderPaid(orderNo, paidReq);

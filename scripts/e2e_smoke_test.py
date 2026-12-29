@@ -172,7 +172,7 @@ def main():
 
         # 部分退款
         st, r7 = call("POST", "/api/trade/orders/%s/refund" % order_no,
-                      {"amount": 1.00, "reason": "e2e部分退款"}, token=token)
+                      {"requestId": "smoke-" + order_no, "amount": 1.00, "reason": "e2e部分退款"}, token=token)
         check("部分退款成功", st == 200 and code_of(r7) == 0, "code=%s" % code_of(r7))
 
     # 7. 报表

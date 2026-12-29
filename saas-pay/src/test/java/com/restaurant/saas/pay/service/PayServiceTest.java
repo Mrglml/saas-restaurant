@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_pay_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
-        "logging.level.root=WARN"
+        "logging.level.root=WARN", "PAY_MOCK_ENABLED=true"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)
 class PayServiceTest {
@@ -489,6 +489,12 @@ class PayServiceTest {
     @Test
     @DisplayName("关支付单：INIT→CLOSED；重复关单幂等；已 SUCCESS 原样返回不抛错；缺 tenantId → 40001")
     void closePaymentStates() {
+        PayApiDtos.PaymentCreateReq earlyClose = createReq("PT-LATE", "ORDER", "O-LATE", "15.00");
+        earlyClose.setOrderClosed(true);
+        assertThat(payService.closePayment("PT-LATE", earlyClose).getStatus()).isEqualTo("CLOSED");
+        assertThat(payService.createPayment(createReq("PT-LATE", "ORDER", "O-LATE", "15.00")).getStatus())
+                .isEqualTo("CLOSED");
+
         String payNo = newPayment("ORDER", "O202612170009", "15.00");
         PayApiDtos.PaymentCreateReq closeReq = createReq(payNo, "ORDER", "O202612170009", "15.00");
 
@@ -613,7 +619,12 @@ class PayServiceTest {
         payService.createPayment(r);
 
         assertThat(payService.getPayment(ctx("ALL", 1L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
-        assertThat(payService.getPayment(ctx("BRAND", 1L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+        UserContext brand = ctx("BRAND", 1L);
+        brand.setBrandId(1L);
+        assertThat(payService.getPayment(brand, "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
+        brand.setBrandId(2L);
+        assertThat(catchThrowableOfType(() -> payService.getPayment(brand, "PT-ACCESS-1"), BizException.class)
+                .getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
         assertThat(payService.getPayment(ctx("STORE", 1L, 101L), "PT-ACCESS-1").getPayNo()).isEqualTo("PT-ACCESS-1");
 
         BizException storeDenied = catchThrowableOfType(
@@ -729,8 +740,8 @@ class PayServiceTest {
     }
 
     @Test
-    @DisplayName("充值退款部分退：fullRefund=false；冲正失败退款单保持 INIT、不计入已退金额，重试成功")
-    void topupRefundFailureKeepsInitAndRetrySucceeds() {
+    @DisplayName("充值退款部分退：fullRefund=false；明确拒绝后退款单置 FAILED、不计入已退金额，重试成功")
+    void topupRefundRejectedReleasesLimit() {
         String payNo = newPayment("TOPUP", "TOPUP-REV-2", "50.00");
         payService.mockNotify(notifyReq(payNo, "50.00", true));
 
@@ -738,7 +749,7 @@ class PayServiceTest {
         BizException ex = catchThrowableOfType(() -> payService.refund(refundReq(payNo, "20.00")), BizException.class);
         assertThat(ex.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(ex.getMessage()).contains("余额不足");
-        assertThat(jdbc.queryForObject("SELECT status FROM pay_refund WHERE pay_no = ?", String.class, payNo)).isEqualTo("INIT");
+        assertThat(jdbc.queryForObject("SELECT status FROM pay_refund WHERE pay_no = ?", String.class, payNo)).isEqualTo("FAILED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'", Integer.class, payNo))
                 .isZero();
 
@@ -752,7 +763,7 @@ class PayServiceTest {
         assertThat(retry.getStatus()).isEqualTo("SUCCESS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'SUCCESS'", Integer.class, payNo))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'INIT'", Integer.class, payNo))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pay_refund WHERE pay_no = ? AND status = 'FAILED'", Integer.class, payNo))
                 .isEqualTo(1);
 
         // 再退 20：已成功退 20，剩余 30，累计退 40 仍未全额，成功且不回收赠券
@@ -904,5 +915,78 @@ class PayServiceTest {
         assertThat(again.getBizResult()).isEqualTo("TOPUP:gift=20.00,points=200");
         verify(marketingFeignClient, times(3)).settleTopup(any());
         assertThat(logCount(payNo)).isEqualTo(3);
+    }
+
+    @Test
+    void concurrentTopupRefundsRespectLimit() throws Exception {
+        String payNo = newPayment("TOPUP", "TP-CONCURRENT", "100.00");
+        payService.mockNotify(notifyReq(payNo, "100.00", true));
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch finish = new java.util.concurrent.CountDownLatch(1);
+        when(marketingFeignClient.revokeTopup(any())).thenAnswer(call -> {
+            entered.countDown();
+            finish.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return new MarketingApiDtos.TopupRevokeResp();
+        });
+        java.util.concurrent.CompletableFuture<PayApiDtos.RefundVO> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> payService.refund(refundReq(payNo, "60")));
+        try {
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(catchThrowableOfType(() -> payService.refund(refundReq(payNo, "60")), BizException.class))
+                    .isNotNull();
+        } finally {
+            finish.countDown();
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(jdbc.queryForObject("SELECT SUM(amount) FROM pay_refund WHERE status='SUCCESS'", BigDecimal.class))
+                .isEqualByComparingTo("60.00");
+        verify(marketingFeignClient, times(1)).revokeTopup(any());
+    }
+
+    @Test
+    void closedOrderIsRefundedExactlyOnce() {
+        String payNo = newPayment("ORDER", "O-CLOSED", "28.00");
+        TradeApiDtos.PaidResp closed = new TradeApiDtos.PaidResp();
+        closed.setStatus("CLOSED");
+        closed.setChanged(false);
+        when(tradeFeignClient.orderPaid(any(), any())).thenReturn(closed);
+        for (int i = 0; i < 2; i++) {
+            assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, payNo, new BigDecimal("28")),
+                    BizException.class).getCode()).isEqualTo(ErrorCode.STATE_CHANGED.getCode());
+        }
+        assertThat(jdbc.queryForObject("SELECT SUM(amount) FROM pay_refund WHERE status='SUCCESS'", BigDecimal.class))
+                .isEqualByComparingTo("28.00");
+    }
+
+    @Test
+    void timeoutKeepsRefundNumberAndPreventsDoubleCharge() {
+        String payNo = newPayment("TOPUP", "TP-REPLAY", "50.00");
+        payService.mockNotify(notifyReq(payNo, "50.00", true));
+        PayApiDtos.RefundReq req = refundReq(payNo, "20");
+        req.setRequestId("request-1");
+        when(marketingFeignClient.revokeTopup(any())).thenThrow(new RuntimeException("timeout"))
+                .thenReturn(new MarketingApiDtos.TopupRevokeResp());
+        assertThat(catchThrowableOfType(() -> payService.refund(req), BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(() -> payService.refund(refundReq(payNo, "40")), BizException.class))
+                .isNotNull();
+        String no = payService.refund(req).getRefundNo();
+        assertThat(payService.refund(req).getRefundNo()).isEqualTo(no);
+        ArgumentCaptor<MarketingApiDtos.TopupRevokeReq> cap = ArgumentCaptor.forClass(MarketingApiDtos.TopupRevokeReq.class);
+        verify(marketingFeignClient, times(2)).revokeTopup(cap.capture());
+        assertThat(cap.getAllValues()).extracting(MarketingApiDtos.TopupRevokeReq::getRefundNo).containsExactly(no, no);
+    }
+
+    @Test
+    void disabledMockAlsoBlocksCustomerPayment() {
+        String no = newPayment("ORDER", "O-TEST", "50.00");
+        org.springframework.test.util.ReflectionTestUtils.setField(payService, "mockEnabled", false);
+        try {
+            assertThat(catchThrowableOfType(() -> payService.mockPay(TENANT, no, new BigDecimal("50")), BizException.class)
+                    .getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+            assertThat(payStatus(no)).isEqualTo("INIT");
+            verify(tradeFeignClient, never()).orderPaid(any(), any());
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(payService, "mockEnabled", true);
+        }
     }
 }

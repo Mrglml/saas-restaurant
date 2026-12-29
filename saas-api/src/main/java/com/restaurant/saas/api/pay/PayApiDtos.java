@@ -9,6 +9,8 @@ public class PayApiDtos {
 
     @Data
     public static class PaymentCreateReq {
+        /** 仅交易服务在订单已确认关闭后设置，允许冲正晚到的模拟收款。 */
+        private Boolean orderClosed;
         private Long tenantId;
         private String payNo;
         private String bizType;
@@ -43,6 +45,7 @@ public class PayApiDtos {
 
     @Data
     public static class RefundReq {
+        private String requestId;
         private Long tenantId;
         private String payNo;
         private String bizNo;

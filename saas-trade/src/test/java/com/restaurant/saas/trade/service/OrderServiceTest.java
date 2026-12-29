@@ -1,5 +1,10 @@
 package com.restaurant.saas.trade.service;
 
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import java.util.concurrent.atomic.AtomicReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.member.MemberApiDtos;
@@ -78,6 +83,7 @@ class OrderServiceTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM trade_refund_request");
         jdbc.update("DELETE FROM trade_order_promo");
         jdbc.update("DELETE FROM trade_order_item");
         jdbc.update("DELETE FROM trade_order");
@@ -414,6 +420,8 @@ class OrderServiceTest {
         when(marketingFeignClient.dispatchRewards(any())).thenReturn(new MarketingApiDtos.DispatchResp());
         TradeDtos.OrderCreateVO created = orderService.create(ctx(), idemKey, req(memberId, null, null, item(1001L, 2)));
         TradeApiDtos.PaidReq paid = new TradeApiDtos.PaidReq();
+        paid.setTenantId(TENANT);
+        paid.setPayNo(created.getPayNo());
         paid.setAmount(created.getPayableAmount());
         TradeApiDtos.PaidResp pr = orderService.orderPaid(created.getOrderNo(), paid);
         assertThat(pr.getStatus()).isEqualTo("PAID");
@@ -489,19 +497,23 @@ class OrderServiceTest {
         assertThat(over.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(over.getMessage()).contains("可退 180.00");
 
-        // 支付退款失败：状态由 REFUNDING 回滚为 PAID，可重试
+        // 网络中断时不能推断渠道失败，保留原请求等待重放
+        TradeDtos.RefundReq retry = refundReq("50.00", "补偿");
+        retry.setRequestId("request-retry");
         doThrow(new RuntimeException("pay down")).when(payFeignClient).refund(any());
         BizException payFail = catchThrowableOfType(
-                () -> orderService.refund(ctx(), orderNo, refundReq("50.00", "x")), BizException.class);
+                () -> orderService.refund(ctx(), orderNo, retry), BizException.class);
         assertThat(payFail).isNotNull();
         TradeDtos.OrderVO afterFail = orderService.get(ctx(), orderNo);
-        assertThat(afterFail.getStatus()).isEqualTo("PAID");
+        assertThat(afterFail.getStatus()).isEqualTo("REFUNDING");
         assertThat(afterFail.getRefundedAmount()).isEqualByComparingTo("0");
 
         // 奖励追回失败不影响退款成功
         doReturn(refundOk("RF-3", "50.00")).when(payFeignClient).refund(any());
         doThrow(new RuntimeException("marketing down")).when(marketingFeignClient).revokeRewards(any());
-        TradeDtos.RefundResultVO ok = orderService.refund(ctx(), orderNo, refundReq("50.00", "补偿"));
+        TradeDtos.RefundResultVO ok = orderService.refund(ctx(), orderNo, retry);
+        assertThat(orderService.refund(ctx(), orderNo, retry).getRefundNo()).isEqualTo("RF-3");
+        verify(payFeignClient, times(2)).refund(any());
         assertThat(ok.getOrderStatus()).isEqualTo("PAID");
         assertThat(ok.getRefundedAmount()).isEqualByComparingTo("50.00");
     }
@@ -512,12 +524,99 @@ class OrderServiceTest {
         when(productFeignClient.settle(any())).thenReturn(stockOk());
         TradeDtos.OrderCreateVO created = orderService.create(ctx(), "idem-refund-nomember", req(null, null, null, item(1001L, 1)));
         TradeApiDtos.PaidReq paid = new TradeApiDtos.PaidReq();
+        paid.setTenantId(TENANT);
+        paid.setPayNo(created.getPayNo());
         paid.setAmount(created.getPayableAmount());
         orderService.orderPaid(created.getOrderNo(), paid);
-        when(payFeignClient.refund(any())).thenReturn(refundOk("RF-4", "90.00"));
+        when(payFeignClient.refund(any())).thenReturn(refundOk("RF-4", created.getPayableAmount().toPlainString()));
 
         TradeDtos.RefundResultVO vo = orderService.refund(ctx(), created.getOrderNo(), refundReq(null, "退"));
         assertThat(vo.getOrderStatus()).isEqualTo("REFUNDED");
         verify(marketingFeignClient, never()).revokeRewards(any());
+    }
+
+    @Test
+    void retryOnlyUnfinishedReleaseSteps() {
+        TradeDtos.OrderCreateVO order = orderService.create(ctx(), "retry-release", req(0L, null, null, item(1001L, 2)));
+        PayApiDtos.PaymentVO closed = new PayApiDtos.PaymentVO();
+        closed.setStatus("CLOSED");
+        when(payFeignClient.closePayment(any(), any())).thenReturn(closed);
+        when(productFeignClient.release(any())).thenThrow(new RuntimeException("timeout"))
+                .thenReturn(stockFail(1001L, "missing"), stockOk());
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThat(orderService.cancel(ctx(), order.getOrderNo(), "cancel").getReleaseDone())
+                    .isEqualTo(attempt == 2 ? 1 : 0);
+        }
+        verify(payFeignClient, times(1)).closePayment(any(), any());
+        verify(productFeignClient, times(3)).release(any());
+    }
+
+    @Test
+    void callbackChecksPaymentAndTenantEvenForDuplicateOrderNumbers() {
+        TradeDtos.OrderCreateVO order = orderService.create(ctx(), "tenant-callback", req(0L, null, null, item(1001L, 2)));
+        jdbc.update("INSERT INTO trade_order (tenant_id,order_no,idempotent_token,store_id,total_amount,payable_amount,expire_time) "
+                + "SELECT 2,order_no,idempotent_token,store_id,total_amount,payable_amount,expire_time FROM trade_order WHERE tenant_id=1");
+        TradeApiDtos.PaidReq callback = new TradeApiDtos.PaidReq();
+        callback.setTenantId(TENANT);
+        callback.setAmount(order.getPayableAmount());
+        callback.setPayNo("incorrect");
+        assertThat(catchThrowableOfType(() -> orderService.orderPaid(order.getOrderNo(), callback), BizException.class))
+                .isNotNull();
+        callback.setPayNo(order.getPayNo());
+        assertThat(orderService.orderPaid(order.getOrderNo(), callback).getChanged()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM trade_order WHERE tenant_id=1", String.class)).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT status FROM trade_order WHERE tenant_id=2", String.class)).isEqualTo("CREATED");
+    }
+
+    @Test
+    void mismatchedRefundAmountRemainsPendingForReconciliation() {
+        String no = createPaidOrder("mismatch", 1001L);
+        when(payFeignClient.refund(any())).thenReturn(refundOk("rf", "90"));
+        assertThat(catchThrowableOfType(() -> orderService.refund(ctx(), no, refundReq(null, "退")), BizException.class))
+                .isNotNull();
+        assertThat(orderService.get(ctx(), no).getStatus()).isEqualTo("REFUNDING");
+        jdbc.update("UPDATE trade_refund_request SET updated_at=NOW()-INTERVAL 5 MINUTE");
+        when(payFeignClient.refund(any())).thenReturn(refundOk("rf", "180"));
+        orderService.retryRefunds();
+        assertThat(orderService.get(ctx(), no).getStatus()).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void loginCodesRequireConfiguredSenderAndAreSessionBoundAndSingleUse() {
+        CustomerSession guest = new CustomerSession();
+        guest.setTenantId(TENANT);
+        guest.setGid("guest-1");
+        String phone = "13800000000";
+        CustomerLoginCodes disabled = new CustomerLoginCodes(jdbc, new RestTemplateBuilder(), false, "123456", "", "", "");
+        assertThat(catchThrowableOfType(() -> disabled.verify(guest, phone, "123456"), BizException.class)
+                .getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
+        AtomicReference<MockRestServiceServer> server = new AtomicReference<>();
+        RestTemplateBuilder builder = new RestTemplateBuilder().additionalCustomizers(
+                http -> server.set(MockRestServiceServer.bindTo(http).build()));
+        CustomerLoginCodes codes = new CustomerLoginCodes(jdbc, builder, false, "123456",
+                "https://sms.invalid/send", "test", "0123456789abcdef0123456789abcdef");
+        AtomicReference<String> sent = new AtomicReference<>();
+        server.get().expect(org.springframework.test.web.client.ExpectedCount.times(2),
+                org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://sms.invalid/send"))
+                .andRespond(request -> {
+                    sent.set(new ObjectMapper().readTree(((MockClientHttpRequest) request).getBodyAsBytes())
+                            .get("code").asText());
+                    return new org.springframework.mock.http.client.MockClientHttpResponse(new byte[0],
+                            org.springframework.http.HttpStatus.NO_CONTENT);
+                });
+        codes.send(guest, phone);
+        assertThat(sent.get()).hasSize(6);
+        assertThat(catchThrowableOfType(() -> codes.send(guest, phone), BizException.class)
+                .getCode()).isEqualTo(ErrorCode.RATE_LIMITED.getCode());
+        guest.setGid("guest-2");
+        assertThat(catchThrowableOfType(() -> codes.verify(guest, phone, sent.get()), BizException.class)).isNotNull();
+        guest.setGid("guest-1");
+        codes.verify(guest, phone, sent.get());
+        assertThat(catchThrowableOfType(() -> codes.verify(guest, phone, sent.get()), BizException.class)).isNotNull();
+        jdbc.update("UPDATE trade_login_code SET issued_at=NOW()-INTERVAL 10 MINUTE");
+        codes.send(guest, phone);
+        jdbc.update("UPDATE trade_login_code SET issued_at=NOW()-INTERVAL 10 MINUTE");
+        assertThat(catchThrowableOfType(() -> codes.verify(guest, phone, sent.get()), BizException.class)).isNotNull();
+        server.get().verify();
     }
 }

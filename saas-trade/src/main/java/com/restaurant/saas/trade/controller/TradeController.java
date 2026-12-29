@@ -95,6 +95,10 @@ public class TradeController {
 @RequiresPermission("trade:order:refund")
     public R<TradeDtos.RefundResultVO> refund(@PathVariable("orderNo") String orderNo,
                                               @RequestBody(required = false) TradeDtos.RefundReq req) {
+        if (req != null && req.getAmount() != null && !org.springframework.util.StringUtils.hasText(req.getRequestId())) {
+            throw new com.restaurant.saas.common.exception.BizException(
+                    com.restaurant.saas.common.result.ErrorCode.BAD_REQUEST, "部分退款必须提供唯一请求号 requestId");
+        }
         return R.ok(orderService.refund(UserContextHolder.require(), orderNo, req));
     }
 

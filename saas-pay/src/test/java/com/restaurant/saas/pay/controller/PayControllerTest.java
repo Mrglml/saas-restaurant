@@ -88,6 +88,7 @@ class PayControllerTest {
         PayController controller = new PayController(service, true);
         PayApiDtos.RefundReq req = new PayApiDtos.RefundReq();
         req.setPayNo("PT-1");
+        req.setRequestId("return-1");
         assertThat(catchThrowableOfType(() -> controller.refund(req), BizException.class).getCode())
                 .isEqualTo(ErrorCode.UNAUTHORIZED.getCode());
         verifyNoInteractions(service);

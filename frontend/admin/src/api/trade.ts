@@ -29,7 +29,7 @@ export function cancelOrder(orderNo: string, reason?: string) {
   return post<OrderVO>(`/trade/orders/${orderNo}/cancel`, { reason })
 }
 
-export function refundOrder(orderNo: string, data: { amount?: number | string; reason?: string }) {
+export function refundOrder(orderNo: string, data: { requestId: string; amount?: number | string; reason?: string }) {
   return post<RefundResultVO>(`/trade/orders/${orderNo}/refund`, data)
 }
 
