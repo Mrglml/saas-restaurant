@@ -31,8 +31,20 @@ public class DiningTableService {
     private final TradeDiningTableMapper tableMapper;
     private final TradeSupport support;
     private final OrgLookupService orgLookup;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
 
-    public DiningTableService(TradeDiningTableMapper tableMapper, TradeSupport support, OrgLookupService orgLookup) {
+    private void requireNoTab(TradeDiningTable row) {
+        db.queryForObject("SELECT id FROM trade_dining_table WHERE tenant_id=? AND id=? FOR UPDATE",
+                Long.class,row.getTenantId(),row.getId());
+        if (!db.queryForList("SELECT table_id FROM trade_pos_tab WHERE tenant_id=? AND store_id=? AND table_id=? FOR UPDATE",
+                Long.class,row.getTenantId(),row.getStoreId(),row.getId()).isEmpty()) {
+            throw new BizException(ErrorCode.STATE_CHANGED, "桌台有未结挂单，请先结账或撤销挂单");
+        }
+    }
+
+    public DiningTableService(TradeDiningTableMapper tableMapper, TradeSupport support, OrgLookupService orgLookup,
+                              org.springframework.jdbc.core.JdbcTemplate db) {
+        this.db = db;
         this.tableMapper = tableMapper;
         this.support = support;
         this.orgLookup = orgLookup;
@@ -96,11 +108,13 @@ public class DiningTableService {
         return row;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public TradeDiningTable update(UserContext ctx, Long id, TradeDtos.TableUpdateReq req) {
         TradeDiningTable row = requireTable(ctx.getTenantId(), id);
         support.assertStoreAccess(ctx, row.getStoreId());
         String tableNo = req == null || req.getTableNo() == null ? row.getTableNo() : requireTableNo(req.getTableNo());
         if (!tableNo.equals(row.getTableNo())) {
+            requireNoTab(row);
             assertTableNoUnique(ctx.getTenantId(), row.getStoreId(), tableNo, row.getId());
         }
         if (req != null && req.getName() != null) row.setName(normalizeName(req.getName(), tableNo));
@@ -116,6 +130,7 @@ public class DiningTableService {
         return row;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public TradeDiningTable updateStatus(UserContext ctx, Long id, TradeDtos.TableStatusReq req) {
         Integer status = req == null ? null : req.getStatus();
         if (status == null || (status != 0 && status != 1)) {
@@ -123,6 +138,7 @@ public class DiningTableService {
         }
         TradeDiningTable row = requireTable(ctx.getTenantId(), id);
         support.assertStoreAccess(ctx, row.getStoreId());
+        if (status == 0) requireNoTab(row);
         row.setStatus(status);
         row.setUpdatedAt(LocalDateTime.now());
         tableMapper.updateById(row);
@@ -140,9 +156,11 @@ public class DiningTableService {
     }
 
     /** 删除桌台：历史堂食订单保留桌号快照；桌贴二维码随记录删除而失效。 */
+    @org.springframework.transaction.annotation.Transactional
     public boolean delete(UserContext ctx, Long id) {
         TradeDiningTable row = requireTable(ctx.getTenantId(), id);
         support.assertStoreAccess(ctx, row.getStoreId());
+        requireNoTab(row);
         tableMapper.deleteById(row.getId());
         return true;
     }

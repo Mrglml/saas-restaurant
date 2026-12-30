@@ -22,13 +22,26 @@ import java.util.List;
 public class OrderTxService {
 
     private final TradeOrderMapper orderMapper;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    /** 挂单版本与落单在同一事务内校验。另一台收银机已改菜时交由下单流程补偿库存。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void finalizeTab(TradeOrder order, String revision, TradeOrder upd,
+                            List<TradeOrderItem> items, List<TradeOrderPromo> promos) {
+        int n = db.update("DELETE FROM trade_pos_tab WHERE tenant_id=? AND store_id=? AND table_id=? AND revision=?",
+                order.getTenantId(), order.getStoreId(), order.getTableId(), revision);
+        if (n != 1) throw new BizException(ErrorCode.STATE_CHANGED, "挂单已变化，请重新取单");
+        finalizeOrder(upd, items, promos);
+    }
     private final TradeOrderItemMapper itemMapper;
     private final TradeOrderPromoMapper promoMapper;
     private final TradeGroupBuyGroupMapper groupMapper;
     private final TradeGroupBuyMemberMapper groupMemberMapper;
 
     public OrderTxService(TradeOrderMapper orderMapper, TradeOrderItemMapper itemMapper, TradeOrderPromoMapper promoMapper,
-                          TradeGroupBuyGroupMapper groupMapper, TradeGroupBuyMemberMapper groupMemberMapper) {
+                          TradeGroupBuyGroupMapper groupMapper, TradeGroupBuyMemberMapper groupMemberMapper,
+                          org.springframework.jdbc.core.JdbcTemplate db) {
+        this.db = db;
         this.orderMapper = orderMapper;
         this.itemMapper = itemMapper;
         this.promoMapper = promoMapper;

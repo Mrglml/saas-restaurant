@@ -102,6 +102,8 @@ class CustomerOrderApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM trade_kitchen_event");
+        jdbc.update("DELETE FROM trade_pos_tab");
         jdbc.update("DELETE FROM trade_order_promo");
         jdbc.update("DELETE FROM trade_order_item");
         jdbc.update("DELETE FROM trade_order");
@@ -317,6 +319,58 @@ class CustomerOrderApiTest {
                 .andExpect(jsonPath("$.data.status").value("CREATED"))
                 .andReturn();
         return read(res, "/data/orderNo");
+    }
+
+    private final String counter = "/api/trade/counter/101";
+
+    private String hold(long id, String revision, int qty) throws Exception {
+        String body = "{\"tableId\":"+id+",\"guests\":3,\"revision\":"+revision+
+                ",\"items\":[{\"productId\":501,\"qty\":"+qty+"}]}";
+        return read(mockMvc.perform(admin(post(counter+"/tabs")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn(),"data/revision");
+    }
+
+    @Test
+    void counterScopeAndVersion() throws Exception {
+        long id = createTable("P1","窗口");
+        String old = hold(id,"null",1);
+        hold(id,"\""+old+"\"",2);
+        mockMvc.perform(admin(put("/api/trade/tables/"+id+"/status")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":0}")).andExpect(status().is4xxClientError());
+        mockMvc.perform(admin(post(counter+"/tabs/"+id+"/"+old+"/discard"))).andExpect(status().is4xxClientError());
+        mockMvc.perform(admin(get(counter+"/tabs"))).andExpect(jsonPath("$.data[0].items[0].qty").value(2));
+        for (String route : new String[]{"/tabs","/tickets","/menu"}) {
+            mockMvc.perform(as(get(counter+route),"STORE",null,"102")).andExpect(status().isForbidden());
+            mockMvc.perform(get(counter+route).header("X-User-Id","3").header("X-Tenant-Id","1")
+                    .header("X-Data-Scope","ALL").header("X-Permissions","trade:order:list"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void counterToKitchen() throws Exception {
+        long id = createTable("P2","窗边");
+        String url = counter+"/tabs/"+id+"/"+hold(id,"null",2);
+        String hash = read(mockMvc.perform(admin(post(url+"/quote"))).andExpect(status().isOk()).andReturn(),"data/calcHash");
+        String body = "{\"calcHash\":\""+hash+"\"}";
+        String no = read(mockMvc.perform(admin(post(url+"/submit")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.guestCount").value(3)).andReturn(),"data/orderNo");
+        mockMvc.perform(admin(post(url+"/submit")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is4xxClientError());
+        mockMvc.perform(admin(get(counter+"/tabs"))).andExpect(jsonPath("$.data").isEmpty());
+        String path = counter+"/tickets/"+no+"/";
+        mockMvc.perform(admin(post(path+"1"))).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE trade_order SET status='PAID',paid_amount=payable_amount,paid_time=NOW() WHERE order_no=?",no);
+        mockMvc.perform(admin(post(path+"2"))).andExpect(status().isBadRequest());
+        mockMvc.perform(as(post(path+"1"),"STORE",null,"102")).andExpect(status().isForbidden());
+        for(int step=1;step<=3;step++) {
+            mockMvc.perform(admin(get(counter+"/tickets"))).andExpect(jsonPath("$.data[0].stage").value(step-1))
+                    .andExpect(jsonPath("$.data[0].qty").value(2));
+            mockMvc.perform(admin(post(path+step))).andExpect(status().isOk());
+            mockMvc.perform(admin(post(path+step))).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(admin(get(counter+"/tickets"))).andExpect(jsonPath("$.data").isEmpty());
+        mockMvc.perform(admin(get("/api/trade/orders/"+no))).andExpect(jsonPath("$.data.status").value("COMPLETED"));
     }
 
     private String read(MvcResult res, String pointer) throws Exception {

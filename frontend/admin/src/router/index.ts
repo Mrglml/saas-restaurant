@@ -159,6 +159,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '奖励与充值', permission: ['marketing:reward:list', 'marketing:topup:list'] }
       },
       {
+        path: 'trade/pos',
+        name: 'pos',
+        component: () => import('@/views/trade/CounterView.vue'),
+        meta: { title: '堂食收银台', permission: 'trade:order:write' }
+      },
+      {
+        path: 'trade/kitchen',
+        name: 'kitchen',
+        component: () => import('@/views/trade/CounterView.vue'),
+        meta: { title: '后厨看板', permission: 'trade:order:write' }
+      },
+      {
         path: 'trade/cart',
         name: 'cart',
         component: () => import('@/views/trade/CartView.vue'),
@@ -227,6 +239,8 @@ router.beforeEach(async (to) => {
     await auth.refreshMe()
     if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   }
+  if ((to.name === 'pos' || to.name === 'kitchen') && !auth.can('trade:order:list')) return HOME_PATH
+  if (to.name === 'pos' && !auth.can('trade:table:list')) return HOME_PATH
   if (to.name === 'sales-menus' && auth.profile?.dataScope !== 'ALL') return HOME_PATH
   if (to.name === 'chain-releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return HOME_PATH
   if (auth.profile?.tenantMode === 'SINGLE' && to.path === '/org/stores') return HOME_PATH

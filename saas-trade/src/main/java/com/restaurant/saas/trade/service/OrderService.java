@@ -115,6 +115,7 @@ public class OrderService {
         private final String tableNo;
         private final int guestCount;
         private final String remark;
+        String posRevision;
 
         public DineInMeta(Long tableId, String tableNo, Integer guestCount, String remark) {
             this.tableId = tableId == null ? 0L : tableId;
@@ -328,7 +329,11 @@ public class OrderService {
             order.setPayableAmount(TradeSupport.scale2(resp.getPayableAmount()));
             List<TradeOrderItem> itemRows = buildItems(order, calc, finNow);
             List<TradeOrderPromo> promoRows = buildPromos(order, resp, finNow);
-            txService.finalizeOrder(upd, itemRows, promoRows);
+            if (meta != null && meta.posRevision != null) {
+                txService.finalizeTab(order, meta.posRevision, upd, itemRows, promoRows);
+            } else {
+                txService.finalizeOrder(upd, itemRows, promoRows);
+            }
             finalized = true;
 
             // 7) 建支付单（幂等；失败时订单已成立，客户端用同 token 重试会在 replay 中补建）

@@ -149,6 +149,8 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     title: '交易中心',
     items: [
+      { path: '/trade/pos', label: '堂食收银台', icon: markRaw(Wallet) },
+      { path: '/trade/kitchen', label: '后厨看板', icon: markRaw(Grid) },
       { path: '/trade/cart', label: '购物车', icon: markRaw(ShoppingCart) },
       { path: '/trade/orders', label: '订单管理', icon: markRaw(List) },
       { path: '/trade/tables', label: '桌台点餐码', icon: markRaw(Grid) },
@@ -225,6 +227,8 @@ const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
     items: g.items.filter((item) => {
+      if (['/trade/pos','/trade/kitchen'].includes(item.path) && !auth.can('trade:order:list')) return false
+      if (item.path === '/trade/pos' && !auth.can('trade:table:list')) return false
       if (item.path === '/product/menus' && auth.profile?.dataScope !== 'ALL') return false
       if (item.path === '/product/releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return false
       if (item.path === '/org/stores' && auth.profile?.tenantMode === 'SINGLE') return false
