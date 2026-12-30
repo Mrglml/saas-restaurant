@@ -48,6 +48,29 @@ class MemberDataScopeApiTest {
     @MockBean
     private MarketingFeignClient marketingFeignClient;
 
+    @Autowired
+    private com.restaurant.saas.member.service.MemberService members;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void walletLedgerIsIdempotentAndScoped() throws Exception {
+        com.restaurant.saas.member.dto.InternalDtos.BalanceReq r = new com.restaurant.saas.member.dto.InternalDtos.BalanceReq();
+        r.setTenantId(1L);
+        r.setMemberId(1001L);
+        r.setBizNo("wallet-test-1");
+        r.setBizType("ORDER_PAY");
+        r.setAmount(new java.math.BigDecimal("-3.25"));
+        jdbc.update("UPDATE mem_member SET balance=10 WHERE id=1001");
+        members.balanceAdd(r);
+        org.assertj.core.api.Assertions.assertThat(members.balanceAdd(r).getBalance()).isEqualByComparingTo("6.75");
+        mockMvc.perform(as(get("/api/member/members/1001/balance-logs"),"STORE",null,"101"))
+                .andExpect(jsonPath("$.data.list[0].balanceDelta").value(-3.25));
+        mockMvc.perform(as(get("/api/member/members/1001/balance-logs"),"STORE",null,"102"))
+                .andExpect(status().isForbidden());
+        r.setAmount(new java.math.BigDecimal("-2"));
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,()->members.balanceAdd(r));
+    }
+
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder req, String scope,
                                              Long brandId, String storeIds) {
         req.header("X-User-Id", "1").header("X-Tenant-Id", "1")

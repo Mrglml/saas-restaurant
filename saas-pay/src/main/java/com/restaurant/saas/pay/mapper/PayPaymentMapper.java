@@ -20,14 +20,17 @@ public interface PayPaymentMapper extends BaseMapper<PayPayment> {
             + "WHERE id=#{id} AND status='SUCCESS' AND biz_type='ORDER'")
     int closeReversed(@Param("id") Long id);
 
+    @Update("UPDATE pay_payment SET channel='BALANCE', updated_at=NOW() WHERE id=#{id} AND status='INIT' AND channel='MOCK' AND biz_type='ORDER'")
+    int claimBalance(@Param("id") Long id);
+
     /** 支付成功：仅 INIT 且金额一致时置 SUCCESS（并发回调只有一个生效）。 */
     @Update("UPDATE pay_payment SET status = 'SUCCESS', notify_time = #{time}, updated_at = #{time} "
-            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT' AND amount = #{amount}")
+            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT' AND channel='MOCK' AND amount = #{amount}")
     int markSuccess(@Param("tenantId") Long tenantId, @Param("payNo") String payNo,
                     @Param("amount") BigDecimal amount, @Param("time") LocalDateTime time);
 
     @Update("UPDATE pay_payment SET status = 'FAILED', updated_at = CURRENT_TIMESTAMP "
-            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT'")
+            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT' AND channel='MOCK'")
     int markFailed(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);
 
     /** 充值结算失败回滚：本次刚置 SUCCESS 的支付单回置 INIT 并清空 notify_time，允许回调重试。 */
@@ -36,6 +39,6 @@ public interface PayPaymentMapper extends BaseMapper<PayPayment> {
     int revertSuccess(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);
 
     @Update("UPDATE pay_payment SET status = 'CLOSED', updated_at = CURRENT_TIMESTAMP "
-            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT'")
+            + "WHERE tenant_id = #{tenantId} AND pay_no = #{payNo} AND status = 'INIT' AND channel='MOCK'")
     int markClosed(@Param("tenantId") Long tenantId, @Param("payNo") String payNo);
 }

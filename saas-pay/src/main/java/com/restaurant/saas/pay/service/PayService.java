@@ -264,6 +264,62 @@ public class PayService {
         checkAccess(ctx, p);
     }
 
+    private void moveBalance(PayPayment p, String type, String number, BigDecimal delta) {
+        MemberApiDtos.BalanceReq r = new MemberApiDtos.BalanceReq();
+        r.setTenantId(p.getTenantId());
+        r.setMemberId(p.getMemberId());
+        r.setBizType(type);
+        r.setBizNo(number);
+        r.setAmount(delta);
+        r.setRemark("门店 "+p.getStoreId()+" · 订单 "+p.getBizNo());
+        MemberApiDtos.BalanceResult result;
+        try { result = memberFeignClient.balanceAdd(r); }
+        catch (Exception e) { throw FeignErrorUtil.toBiz(e); }
+        if (result == null || !p.getMemberId().equals(result.getMemberId()))
+            throw new BizException(ErrorCode.SERVICE_BUSY,"余额变动待确认，请用原单重试");
+    }
+
+    public PayDtos.NotifyVO balancePay(UserContext ctx, PayDtos.NotifyReq req) {
+        if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount()==null)
+            throw new BizException(ErrorCode.BAD_REQUEST,"请确认支付单与金额");
+        PayPayment p = find(ctx.getTenantId(),req.getPayNo().trim());
+        if (p==null) throw new BizException(ErrorCode.NOT_FOUND,"支付单不存在");
+        checkAccess(ctx,p);
+        if (!"ORDER".equals(p.getBizType()) || p.getMemberId()==null || p.getMemberId()<=0
+                || p.getAmount().signum()<=0 || p.getAmount().compareTo(req.getAmount())!=0)
+            throw new BizException(ErrorCode.BAD_REQUEST,"仅支持已绑定会员且金额一致的消费订单");
+        if ("MOCK".equals(p.getChannel()) && "INIT".equals(p.getStatus())) {
+            // 门店已按订单校验；会员按租户共享，不扩大会员通讯录读取范围。
+            MemberApiDtos.MemberBrief member = memberFeignClient.getMember(p.getMemberId(),p.getTenantId());
+            if (member==null || !p.getMemberId().equals(member.getId()) || !Integer.valueOf(1).equals(member.getStatus())
+                    || member.getPhoneMask()==null || req.getPhoneTail()==null || !req.getPhoneTail().matches("[0-9]{4}")
+                    || !member.getPhoneMask().endsWith(req.getPhoneTail()))
+                throw new BizException(ErrorCode.BAD_REQUEST,"会员不可用或手机号后四位不符");
+            paymentMapper.claimBalance(p.getId());
+        }
+        boolean changed = ledger.debit(p, x -> moveBalance(x,"ORDER_PAY",x.getPayNo(),x.getAmount().negate()));
+        p = find(ctx.getTenantId(),p.getPayNo());
+        if (!"SUCCESS".equals(p.getStatus()) || !"BALANCE".equals(p.getChannel()))
+            throw new BizException(ErrorCode.BAD_REQUEST,"扣款未成功，请核对会员状态及可用余额");
+        req.setSuccess(true);
+        PayDtos.NotifyVO vo = doNotify(ctx.getTenantId(),req,true);
+        vo.setChanged(changed);
+        return vo;
+    }
+
+    private void reverseClosed(PayPayment p) {
+        if ("BALANCE".equals(p.getChannel())) {
+            PayApiDtos.RefundReq req = new PayApiDtos.RefundReq();
+            req.setTenantId(p.getTenantId());
+            req.setPayNo(p.getPayNo());
+            req.setAmount(p.getAmount());
+            req.setRequestId("closed-"+p.getPayNo());
+            req.setReason("关单退回");
+            refund(req);
+        }
+        ledger.reverseClosed(p);
+    }
+
     public PayDtos.NotifyVO mockNotify(PayDtos.NotifyReq req) {
         UserContext ctx = UserContextHolder.require();
         if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount() == null) {
@@ -295,12 +351,18 @@ public class PayService {
 
     /** 回调核心（渠道无关）：验金额 → 条件更新状态 → 业务通知 → 写回调日志。 */
     private PayDtos.NotifyVO doNotify(Long tenantId, PayDtos.NotifyReq req) {
-        if (!mockEnabled) throw new BizException(ErrorCode.FORBIDDEN, "模拟支付已关闭");
+        return doNotify(tenantId,req,false);
+    }
+
+    private PayDtos.NotifyVO doNotify(Long tenantId, PayDtos.NotifyReq req, boolean balance) {
+        if (!balance && !mockEnabled) throw new BizException(ErrorCode.FORBIDDEN,"模拟支付已关闭");
         if (req == null || !StringUtils.hasText(req.getPayNo()) || req.getAmount() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "payNo/amount 必填");
         }
         PayPayment p = find(tenantId, req.getPayNo().trim());
         if (p == null) throw new BizException(ErrorCode.NOT_FOUND, "支付单不存在: " + req.getPayNo());
+        if (balance != "BALANCE".equals(p.getChannel()))
+            throw new BizException(ErrorCode.STATE_CHANGED,"请沿用原支付渠道");
         boolean success = req.getSuccess() == null || req.getSuccess();
         boolean revertableTopup = false;
         try {
@@ -356,8 +418,8 @@ public class PayService {
                     throw FeignErrorUtil.toBiz(e);
                 }
                 if (pr != null && "CLOSED".equals(pr.getStatus())) {
-                    ledger.reverseClosed(p);
-                    throw new BizException(ErrorCode.STATE_CHANGED, "订单已关闭，模拟收款已退回");
+                    reverseClosed(p);
+                    throw new BizException(ErrorCode.STATE_CHANGED, "订单已关闭，收款已退回");
                 }
                 if (pr == null || !("PAID".equals(pr.getStatus()) || "COMPLETED".equals(pr.getStatus())
                         || "REFUNDING".equals(pr.getStatus()) || "REFUNDED".equals(pr.getStatus()))) {
@@ -432,7 +494,7 @@ public class PayService {
             p = find(tenantId, p.getPayNo());
         }
         if (Boolean.TRUE.equals(req.getOrderClosed()) && "SUCCESS".equals(p.getStatus())) {
-            ledger.reverseClosed(p);
+            reverseClosed(p);
             p = find(tenantId, payNo.trim());
         }
         return toVO(p);
@@ -485,7 +547,15 @@ public class PayService {
         r.setCreatedAt(now);
         r.setRequestId(key);
         BigDecimal total = ledger.reserve(r);
-        if (!"SUCCESS".equals(r.getStatus())) {
+        if (!"SUCCESS".equals(r.getStatus()) && "BALANCE".equals(p.getChannel())) {
+            try {
+                moveBalance(p,"ORDER_REFUND",r.getRefundNo(),amount);
+            } catch (BizException e) {
+                ledger.finish(r,"INIT");
+                throw new BizException(ErrorCode.SERVICE_BUSY,"余额退款待确认，请使用原请求号重试");
+            }
+            ledger.finish(r,"SUCCESS");
+        } else if (!"SUCCESS".equals(r.getStatus())) {
             MarketingApiDtos.TopupRevokeReq vr = new MarketingApiDtos.TopupRevokeReq();
             vr.setTenantId(p.getTenantId());
             vr.setMemberId(p.getMemberId());
@@ -540,7 +610,7 @@ public class PayService {
             PayNotifyLog l = new PayNotifyLog();
             l.setTenantId(p.getTenantId());
             l.setPayNo(p.getPayNo());
-            l.setChannel("MOCK");
+            l.setChannel(p.getChannel());
             l.setRawBody(truncate(JsonUtil.toJson(req), 1024));
             l.setVerified(1);
             l.setProcessResult(truncate(result == null ? "" : result, 128));

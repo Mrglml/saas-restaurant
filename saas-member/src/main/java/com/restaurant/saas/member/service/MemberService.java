@@ -508,17 +508,24 @@ public class MemberService {
             throw new BizException(ErrorCode.BAD_REQUEST, "amount 不能为 0");
         }
         String bizType = StringUtils.hasText(req.getBizType()) ? req.getBizType() : "TOPUP";
-        MemMember before = requireMember(req.getTenantId(), req.getMemberId());
+        MemMember before = memberMapper.selectOne(new LambdaQueryWrapper<MemMember>()
+                .eq(MemMember::getTenantId,req.getTenantId()).eq(MemMember::getId,req.getMemberId()).last("FOR UPDATE"));
+        if (before == null) throw new BizException(ErrorCode.NOT_FOUND,"会员不存在");
         List<MemBalanceLog> existing = balanceLogMapper.selectList(new LambdaQueryWrapper<MemBalanceLog>()
                 .eq(MemBalanceLog::getTenantId, req.getTenantId())
                 .eq(MemBalanceLog::getBizNo, req.getBizNo())
                 .eq(MemBalanceLog::getBizType, bizType));
         if (!existing.isEmpty()) {
+            MemBalanceLog prior = existing.get(0);
+            if (!prior.getMemberId().equals(req.getMemberId()) || prior.getBalanceDelta().compareTo(delta)!=0)
+                throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT,"余额流水与原请求不一致");
             InternalDtos.BalanceResultVO vo = new InternalDtos.BalanceResultVO();
             vo.setMemberId(before.getId());
             vo.setBalance(before.getBalance());
             return vo;
         }
+        if ("ORDER_PAY".equals(bizType) && !Integer.valueOf(1).equals(before.getStatus()))
+            throw new BizException(ErrorCode.BAD_REQUEST,"会员不可用");
         int rows = memberMapper.addBalance(req.getTenantId(), req.getMemberId(), delta);
         if (rows == 0) {
             if (delta.signum() < 0) {

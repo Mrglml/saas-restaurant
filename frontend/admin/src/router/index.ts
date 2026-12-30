@@ -55,6 +55,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '会员规则', permission: 'member:rule:list' }
       },
       {
+        path: 'member/assets',
+        name: 'member-assets',
+        component: () => import('@/views/member/AssetsView.vue'),
+        meta: { title: '会员资产中心', permission: 'member:member:list' }
+      },
+      {
         path: 'member/members',
         name: 'members',
         component: () => import('@/views/member/MembersView.vue'),

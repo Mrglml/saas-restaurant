@@ -110,6 +110,7 @@ class PayServiceTest {
         // 默认会员 7 存在且启用；范围查询返回 [7]
         MemberApiDtos.MemberBrief m7 = new MemberApiDtos.MemberBrief();
         m7.setId(7L);
+        m7.setPhoneMask("138****0007");
         m7.setStatus(1);
         when(memberFeignClient.getMember(eq(7L), eq(TENANT))).thenReturn(m7);
         when(memberFeignClient.memberIdsByScope(anyLong(), any(), any(), anyInt()))
@@ -150,6 +151,7 @@ class PayServiceTest {
         r.setPayNo(payNo);
         r.setAmount(new BigDecimal(amount));
         r.setSuccess(success);
+        r.setPhoneTail("0007");
         return r;
     }
 
@@ -169,6 +171,57 @@ class PayServiceTest {
         c.setDataScope(scope);
         if (storeIds != null) c.setStoreIds(Arrays.asList(storeIds));
         return c;
+    }
+
+    @Test
+    void walletPaymentAndPartialRefundReplay() {
+        String no = newPayment("ORDER","O-WALLET","25.00");
+        MemberApiDtos.BalanceResult ok = new MemberApiDtos.BalanceResult();
+        ok.setMemberId(7L);
+        when(memberFeignClient.balanceAdd(any())).thenReturn(ok);
+        UserContext admin = ctx("ALL",1L);
+        PayDtos.NotifyReq req = notifyReq(no,"25",true);
+        assertThat(catchThrowableOfType(()->payService.balancePay(ctx("STORE",1L,102L),req),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->payService.balancePay(admin,notifyReq(no,"1",true)),BizException.class)).isNotNull();
+        req.setPhoneTail("1234");
+        assertThat(catchThrowableOfType(()->payService.balancePay(admin,req),BizException.class)).isNotNull();
+        req.setPhoneTail("0007");
+        when(memberFeignClient.memberIdsByScope(anyLong(),any(),any(),anyInt())).thenReturn(Collections.emptyList());
+        assertThat(payService.balancePay(ctx("STORE",1L,101L),req).getChanged()).isTrue();
+        assertThat(payService.balancePay(admin,req).getChanged()).isFalse();
+        PayApiDtos.RefundReq r = new PayApiDtos.RefundReq();
+        r.setTenantId(TENANT);
+        r.setPayNo(no);
+        r.setRequestId("refund-1");
+        r.setAmount(new BigDecimal("5.00"));
+        assertThat(payService.refund(r).getRefundNo()).isEqualTo(payService.refund(r).getRefundNo());
+        r.setRequestId("refund-2");
+        r.setAmount(new BigDecimal("20"));
+        payService.refund(r);
+        ArgumentCaptor<MemberApiDtos.BalanceReq> cap = ArgumentCaptor.forClass(MemberApiDtos.BalanceReq.class);
+        verify(memberFeignClient,times(3)).balanceAdd(cap.capture());
+        assertThat(cap.getAllValues().get(0).getAmount()).isEqualByComparingTo("-25");
+        assertThat(cap.getAllValues().get(1).getAmount()).isEqualByComparingTo("5");
+        assertThat(cap.getAllValues().get(2).getAmount()).isEqualByComparingTo("20");
+    }
+
+    @Test
+    void walletUnknownResultCannotSwitchChannel() {
+        String no = newPayment("ORDER","O-UNKNOWN","18");
+        when(memberFeignClient.balanceAdd(any())).thenThrow(new RuntimeException("timeout"));
+        assertThat(catchThrowableOfType(()->payService.balancePay(ctx("ALL",1L),notifyReq(no,"18",true)),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->payService.mockPay(TENANT,no,new BigDecimal("18")),BizException.class)).isNotNull();
+        assertThat(payStatus(no)).isEqualTo("INIT");
+        verify(tradeFeignClient,never()).orderPaid(any(),any());
+    }
+
+    @Test
+    void walletInsufficientFunds() {
+        String no = newPayment("ORDER","O-EMPTY","18");
+        when(memberFeignClient.balanceAdd(any())).thenThrow(new BizException(ErrorCode.BAD_REQUEST,"余额不足"));
+        assertThat(catchThrowableOfType(()->payService.balancePay(ctx("ALL",1L),notifyReq(no,"18",true)),BizException.class)).isNotNull();
+        assertThat(payService.getPayment(ctx("ALL",1L),no).getChannel()).isEqualTo("MOCK");
+        assertThat(payStatus(no)).isEqualTo("INIT");
     }
 
     // ===================== 建支付单 =====================

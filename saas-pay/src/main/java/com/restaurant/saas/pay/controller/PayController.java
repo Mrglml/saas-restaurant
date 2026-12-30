@@ -66,6 +66,13 @@ public class PayController {
         return R.ok(payService.getPayment(UserContextHolder.require(), payNo));
     }
 
+    @PostMapping("/balance-pay")
+    @RequiresPermission(value={"pay:payment:write","trade:order:write","member:member:list"},
+            logical=com.restaurant.saas.framework.security.Logical.AND)
+    public R<PayDtos.NotifyVO> balance(@RequestBody PayDtos.NotifyReq req) {
+        return R.ok(payService.balancePay(UserContextHolder.require(),req));
+    }
+
     @PostMapping("/mock-notify")
 @RequiresPermission("pay:payment:write")
     public R<PayDtos.NotifyVO> mockNotify(@RequestBody PayDtos.NotifyReq req) {

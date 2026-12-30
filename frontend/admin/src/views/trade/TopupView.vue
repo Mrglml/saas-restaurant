@@ -114,6 +114,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createTopupPayment, getPayment, mockNotify } from '@/api/pay'
@@ -127,7 +128,7 @@ const payment = ref<PaymentVO | null>(null)
 const notifyResult = ref<NotifyResultVO | null>(null)
 const lookupPayNo = ref('')
 const form = reactive({
-  memberId: 1001,
+  memberId: Number(useRoute().query.memberId) || undefined as number | undefined,
   amount: 100,
   storeId: undefined as number | undefined,
   bizNo: ''
@@ -141,6 +142,7 @@ function paymentStatusType(s: string): 'info' | 'success' | 'warning' | 'danger'
 }
 
 async function createPayment() {
+  if (!Number.isSafeInteger(form.memberId) || Number(form.memberId)<=0) return ElMessage.warning('请先选择会员')
   if (!form.amount || form.amount <= 0) {
     ElMessage.warning('请输入充值金额')
     return

@@ -176,6 +176,7 @@ const MENU_GROUPS: MenuGroup[] = [
     title: '会员运营',
     items: [
       { path: '/member/rules', label: '会员规则', icon: markRaw(Setting) },
+      { path: '/member/assets', label: '会员资产中心', icon: markRaw(Wallet) },
       { path: '/member/members', label: '会员管理', icon: markRaw(User) },
       { path: '/member/tags', label: '会员标签', icon: markRaw(PriceTag) },
       { path: '/member/segments', label: '会员分群', icon: markRaw(UserFilled) }

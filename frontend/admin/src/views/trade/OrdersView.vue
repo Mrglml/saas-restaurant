@@ -102,6 +102,7 @@
               <el-tag size="small" effect="plain" style="margin-left: 6px">{{ orderTypes[detail.orderType] || detail.orderType }}</el-tag>
             </div>
             <div class="detail-actions">
+              <el-button v-if="detail.status==='CREATED' && Number(detail.memberId)>0 && canCharge()" :loading="paying" size="small" type="primary" @click="wallet(detail)">余额支付</el-button>
               <el-button v-if="detail.status === 'CREATED'" size="small" type="success" @click="mockPayDetail">模拟支付</el-button>
               <el-button v-if="detail.status === 'CREATED'" size="small" type="warning" @click="cancelDetail">取消订单</el-button>
               <el-button v-if="detail.status === 'PAID'" size="small" type="success" @click="completeDetail">完成订单</el-button>
@@ -254,7 +255,8 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { cancelOrder, completeOrder, getOrder, pageOrders, refundOrder } from '@/api/trade'
 import { mockNotify } from '@/api/pay'
-import { errMsg } from '@/api/request'
+import { useAuthStore } from '@/stores/auth'
+import { errMsg, post } from '@/api/request'
 import type { OrderSummaryVO, OrderVO } from '@/types'
 
 import { STATUSES, statusType, statusLabel } from '@/utils/orderStatus'
@@ -453,6 +455,27 @@ async function submitRefund() {
 
 function mockPay(row: OrderSummaryVO) {
   doMockPay(row.orderNo, row.payableAmount)
+}
+const paying=ref(false)
+const auth=useAuthStore()
+function canCharge(){
+  return ['pay:payment:write','trade:order:write','member:member:list'].every(p=>auth.can(p))
+}
+async function wallet(order:OrderVO){
+  if(paying.value)return
+  const input=await ElMessageBox.prompt(
+    '会员 #'+order.memberId+' · 订单 '+order.orderNo+' · 扣除 ¥'+order.payableAmount+'。请取得会员同意，核对手机号后四位后再确认。',
+    '余额支付',{inputPattern:/^[0-9]{4}$/,inputErrorMessage:'请输入手机号后四位',confirmButtonText:'确认扣款'}
+  ).catch(()=>null)
+  if(!input || paying.value)return
+  paying.value=true
+  try{
+    await post('/pay/balance-pay',{payNo:'P'+order.orderNo.slice(1),amount:order.payableAmount,phoneTail:input.value})
+    ElMessage.success('已使用会员余额支付')
+  }finally{
+    paying.value=false
+    await refreshAfterChange()
+  }
 }
 function mockPayDetail() {
   if (detail.value) doMockPay(detail.value.orderNo, detail.value.payableAmount)

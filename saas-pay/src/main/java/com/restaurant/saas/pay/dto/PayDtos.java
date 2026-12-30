@@ -13,6 +13,7 @@ public class PayDtos {
     /** 模拟渠道回调：{payNo, amount, success}。 */
     @Data
     public static class NotifyReq {
+        private String phoneTail;
         private String payNo;
         private BigDecimal amount;
         private Boolean success;

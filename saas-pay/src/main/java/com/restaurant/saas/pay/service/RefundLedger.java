@@ -26,6 +26,29 @@ public class RefundLedger {
         this.refunds = refunds;
     }
 
+    /** 先持久化渠道归属，未知结果保持占用，使用同一支付号重试。 */
+    @Transactional
+    public boolean debit(PayPayment payment, java.util.function.Consumer<PayPayment> charge) {
+        PayPayment p = payments.lockPayment(payment.getTenantId(), payment.getPayNo());
+        if (!"BALANCE".equals(p.getChannel()) || !"ORDER".equals(p.getBizType()))
+            throw new BizException(ErrorCode.STATE_CHANGED,"支付渠道已变化");
+        if ("SUCCESS".equals(p.getStatus())) return false;
+        if (!"INIT".equals(p.getStatus())) throw new BizException(ErrorCode.STATE_CHANGED,"支付单不可用");
+        try {
+            charge.accept(p);
+        } catch (BizException e) {
+            if (e.getCode()!=ErrorCode.BAD_REQUEST.getCode()) throw e;
+            p.setChannel("MOCK");
+            payments.updateById(p);
+            return false;
+        }
+        p.setStatus("SUCCESS");
+        p.setNotifyTime(LocalDateTime.now());
+        p.setUpdatedAt(p.getNotifyTime());
+        payments.updateById(p);
+        return true;
+    }
+
     private List<PayRefund> history(PayPayment p) {
         return refunds.selectList(new LambdaQueryWrapper<PayRefund>()
                 .eq(PayRefund::getTenantId, p.getTenantId()).eq(PayRefund::getPayNo, p.getPayNo())
@@ -69,7 +92,7 @@ public class RefundLedger {
             throw new BizException(ErrorCode.BAD_REQUEST, "退款金额超过可退金额（可退 " + p.getAmount().subtract(refunded) + "）");
         }
         // 订单模拟退款没有外部冲正，预占和成功在一个事务内完成。
-        if ("ORDER".equals(p.getBizType())) {
+        if ("ORDER".equals(p.getBizType()) && !"BALANCE".equals(p.getChannel())) {
             draft.setStatus("SUCCESS");
             draft.setRefundedTime(now);
         } else {
@@ -94,7 +117,7 @@ public class RefundLedger {
     public void reverseClosed(PayPayment payment) {
         PayPayment p = payments.lockPayment(payment.getTenantId(), payment.getPayNo());
         if ("CLOSED".equals(p.getStatus())) return;
-        if (!"ORDER".equals(p.getBizType()) || !"SUCCESS".equals(p.getStatus()) || !"MOCK".equals(p.getChannel())) {
+        if (!"ORDER".equals(p.getBizType()) || !"SUCCESS".equals(p.getStatus()) || !("MOCK".equals(p.getChannel()) || "BALANCE".equals(p.getChannel()))) {
             throw new BizException(ErrorCode.STATE_CHANGED, "支付单不可自动冲正");
         }
         BigDecimal remaining = p.getAmount();
@@ -102,6 +125,8 @@ public class RefundLedger {
             if ("INIT".equals(r.getStatus())) throw new BizException(ErrorCode.IDEMPOTENT_PROCESSING, "退款处理中");
             if ("SUCCESS".equals(r.getStatus())) remaining = remaining.subtract(r.getAmount());
         }
+        if (remaining.signum() > 0 && "BALANCE".equals(p.getChannel()))
+            throw new BizException(ErrorCode.STATE_CHANGED,"余额退款尚未完成");
         if (remaining.signum() > 0) {
             PayRefund r = new PayRefund();
             r.setTenantId(p.getTenantId());
