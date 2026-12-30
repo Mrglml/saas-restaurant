@@ -25,6 +25,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '概览看板' }
       },
       {
+        path: 'finance',
+        name: 'finance',
+        component: () => import('@/views/report/FinanceView.vue'),
+        meta: { title: '经营与财务', permission: 'trade:stats:read' }
+      },
+      {
         path: 'report',
         name: 'report',
         component: () => import('@/views/report/ReportView.vue'),
@@ -245,6 +251,7 @@ router.beforeEach(async (to) => {
     await auth.refreshMe()
     if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   }
+  if (to.name === 'finance' && !auth.can('pay:payment:list')) return HOME_PATH
   if ((to.name === 'pos' || to.name === 'kitchen') && !auth.can('trade:order:list')) return HOME_PATH
   if (to.name === 'pos' && !auth.can('trade:table:list')) return HOME_PATH
   if (to.name === 'sales-menus' && auth.profile?.dataScope !== 'ALL') return HOME_PATH

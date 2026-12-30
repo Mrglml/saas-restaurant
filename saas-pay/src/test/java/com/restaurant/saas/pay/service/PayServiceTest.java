@@ -63,6 +63,42 @@ class PayServiceTest {
     @Autowired
     private PayService payService;
     @Autowired
+    private com.restaurant.saas.pay.controller.FinanceController finance;
+
+    @Test
+    void shiftAndReceipts() {
+        jdbc.update("DELETE FROM pay_shift");
+        finance.open(101);
+        assertThat(catchThrowableOfType(()->finance.open(101),BizException.class)).isNotNull();
+        String no = newPayment("ORDER","O100","25");
+        payService.mockNotify(notifyReq(no,"25",true));
+        String top = newPayment("TOPUP","T100","100");
+        payService.mockNotify(notifyReq(top,"100",true));
+        PayApiDtos.RefundReq req = new PayApiDtos.RefundReq();
+        req.setTenantId(TENANT);
+        req.setPayNo(no);
+        req.setRequestId("shift-a");
+        req.setAmount(new BigDecimal("5"));
+        payService.refund(req);
+        jdbc.update("UPDATE pay_shift SET opened_at=NOW()-INTERVAL 1 DAY");
+        jdbc.update("UPDATE pay_payment SET notify_time=NOW()-INTERVAL 1 MINUTE");
+        jdbc.update("UPDATE pay_refund SET refunded_time=NOW()-INTERVAL 1 MINUTE");
+        String end=java.time.LocalDate.now().plusDays(1).toString();
+        String start=java.time.LocalDate.now().minusDays(1).toString();
+        assertThat(finance.receipts(ctx("ALL",1L),start,end,null)).hasSize(2);
+        assertThat(finance.receipts(ctx("STORE",1L,102L),start,end,null)).isEmpty();
+        finance.history(101);
+        com.restaurant.saas.pay.controller.FinanceController.Shift r=new com.restaurant.saas.pay.controller.FinanceController.Shift();
+        r.id=jdbc.queryForObject("SELECT id FROM pay_shift",Long.class);
+        r.counted=new BigDecimal("120");
+        finance.close(101,r);
+        assertThat(jdbc.queryForObject("SELECT sales+topups-refunds-wallet_net FROM pay_shift",BigDecimal.class)).isEqualByComparingTo("120");
+        assertThat(catchThrowableOfType(()->finance.close(101,r),BizException.class)).isNotNull();
+        finance.open(101);
+        UserContextHolder.set(ctx("STORE",1L,102L));
+        assertThat(catchThrowableOfType(()->finance.history(101),BizException.class)).isNotNull();
+    }
+    @Autowired
     private JdbcTemplate jdbc;
 
     @MockBean

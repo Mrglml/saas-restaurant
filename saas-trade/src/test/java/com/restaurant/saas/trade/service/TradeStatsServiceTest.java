@@ -36,6 +36,20 @@ class TradeStatsServiceTest {
     @Autowired
     private TradeStatsService statsService;
     @Autowired
+    private com.restaurant.saas.trade.controller.BusinessReportController business;
+
+    @Test
+    void financeScopeAndRange() {
+        String today=LocalDate.now().toString();
+        UserContext store=ctx(1L,"STORE",null,3L,101L);
+        java.util.Map<String,Object> r=business.summary(store,today,today,null);
+        assertThat(r.get("orders").toString()).contains("O-S1").doesNotContain("O-T2");
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,
+                ()->business.summary(store,today,today,102L));
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,
+                ()->business.summary(store,LocalDate.now().minusDays(90).toString(),today,null));
+    }
+    @Autowired
     private TradeOrderMapper orderMapper;
     @Autowired
     private JdbcTemplate jdbc;
@@ -250,6 +264,9 @@ class TradeStatsServiceTest {
         jdbc.update("INSERT INTO trade_order_item(tenant_id,order_id,product_id,product_name,unit_price,promo_unit_price,"
                 + "final_unit_price,qty,amount,cost_price) SELECT tenant_id,id,42,'奶茶',25,25,25,2,50,10 FROM trade_order");
         java.util.Map<String,Object> row = statsService.productSales(ctx(1L,"ALL",0L,1L),1).get(0);
+        String date=LocalDate.now().toString();
+        assertThat(business.summary(ctx(1L,"ALL",null,1L),date,date,null).get("products").toString()).contains("40.00","20.00");
+        assertThat(business.summary(ctx(1L,"STORE",null,1L,101L),date,date,null).get("products").toString()).contains("cost=null");
         assertThat(row.get("net").toString()).isEqualTo("40.00");
         assertThat(row.get("cost").toString()).isEqualTo("20.00");
         assertThat(statsService.productSales(ctx(1L,"STORE",0L,1L,102L),1)).isEmpty();

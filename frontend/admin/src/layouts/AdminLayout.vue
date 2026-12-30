@@ -143,6 +143,7 @@ const MENU_GROUPS: MenuGroup[] = [
     title: '经营概览',
     items: [
       { path: '/dashboard', label: '概览看板', icon: markRaw(DataBoard) },
+      { path: '/finance', label: '经营与财务', icon: markRaw(Wallet) },
       { path: '/report', label: '数据报表', icon: markRaw(TrendCharts) }
     ]
   },
@@ -228,6 +229,7 @@ const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
     items: g.items.filter((item) => {
+      if (item.path === '/finance' && !auth.can('pay:payment:list')) return false
       if (['/trade/pos','/trade/kitchen'].includes(item.path) && !auth.can('trade:order:list')) return false
       if (item.path === '/trade/pos' && !auth.can('trade:table:list')) return false
       if (item.path === '/product/menus' && auth.profile?.dataScope !== 'ALL') return false
