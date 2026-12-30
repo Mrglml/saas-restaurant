@@ -19,6 +19,7 @@ public class ProductApiDtos {
 
     @Data
     public static class PriceBatchReq {
+        private boolean dineIn;
         private Long tenantId;
         private Long storeId;
         private List<Item> items;

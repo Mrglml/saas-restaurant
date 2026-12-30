@@ -182,6 +182,7 @@ public class CustomerService {
             }
         }
         TradeDtos.CalculateReq creq = new TradeDtos.CalculateReq();
+        creq.setDineIn(true);
         creq.setStoreId(session.getStoreId());
         creq.setMemberId(memberId);
         creq.setItems(req.getItems());

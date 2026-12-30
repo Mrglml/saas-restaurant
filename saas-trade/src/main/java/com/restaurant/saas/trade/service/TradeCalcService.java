@@ -59,7 +59,7 @@ public class TradeCalcService {
         }
         validateItems(req.getItems());
         OrgStoreDTO store = orgLookup.requireOpen(tenantId, req.getStoreId());
-        List<ProductApiDtos.PriceItem> prices = price(tenantId, req.getStoreId(), req.getItems());
+        List<ProductApiDtos.PriceItem> prices = price(tenantId, req.getStoreId(), req.getItems(),req.isDineIn());
         long memberId = req.getMemberId() == null ? 0L : req.getMemberId();
         if (memberId < 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");
 
@@ -140,7 +140,12 @@ public class TradeCalcService {
 
     /** 批量取生效价并校验可售（库存不足 → 40901；下架/未铺货/不存在 → 40907）。 */
     public List<ProductApiDtos.PriceItem> price(Long tenantId, Long storeId, List<TradeDtos.OrderItemReq> items) {
+        return price(tenantId,storeId,items,false);
+    }
+
+    private List<ProductApiDtos.PriceItem> price(Long tenantId,Long storeId,List<TradeDtos.OrderItemReq> items,boolean dineIn) {
         ProductApiDtos.PriceBatchReq preq = new ProductApiDtos.PriceBatchReq();
+        preq.setDineIn(dineIn);
         preq.setTenantId(tenantId);
         preq.setStoreId(storeId);
         List<ProductApiDtos.Item> pitems = new ArrayList<>();

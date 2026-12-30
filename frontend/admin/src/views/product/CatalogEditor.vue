@@ -12,11 +12,15 @@
                 <el-option v-for="c in categories" :key="c.id" :label="c.label" :value="c.id" />
               </el-select></label>
               <label>计量单位<el-input v-model="form.unit" maxlength="12" placeholder="份、碗、杯" /></label>
-              <label class="wide">商品封面
+              <div class="wide">商品封面
                 <input type="file" accept="image/png,image/jpeg,image/webp" @change="upload" />
                 <el-input v-if="!form.image.startsWith('data:')" v-model.trim="form.image" clearable placeholder="或粘贴 HTTPS 图片地址" />
                 <el-button v-else link type="danger" @click="form.image = ''">移除已选图片</el-button>
-              </label>
+                <div v-if="auth.can('product:product:write')" class="toolbar">
+                  <el-button link type="primary" @click="photos()">从素材库选择</el-button>
+                  <el-button v-if="form.image.startsWith('data:')" link type="primary" @click="savePhoto">存入素材库</el-button>
+                </div>
+              </div>
               <label class="wide">菜品介绍<el-input v-model="menu.description" type="textarea" :rows="3" maxlength="300" show-word-limit /></label>
               <label class="wide">商品标签
                 <el-select v-model="menu.tags" multiple filterable allow-create default-first-option :multiple-limit="6" placeholder="选择或输入标签后按回车">
@@ -110,15 +114,29 @@
       <el-button @click="emit('close')">取消</el-button>
       <el-button type="primary" :disabled="converting" :loading="saving" @click="save">保存商品</el-button>
     </template>
+    <el-dialog v-model="library" title="图片素材库" width="min(640px,95vw)" append-to-body>
+      <div class="photos">
+        <div v-for="photo in images" :key="photo.id">
+          <button type="button" @click="form.image=photo.photo;library=false">
+            <img :src="photo.photo" :alt="photo.title"/>{{ photo.title }}
+          </button>
+          <el-popconfirm title="删除素材？已使用的封面不受影响。" @confirm="removePhoto(photo.id)">
+            <template #reference><el-button link type="danger">删除</el-button></template>
+          </el-popconfirm>
+        </div>
+      </div>
+      <el-empty v-if="!images.length" description="先上传商品封面，再点击存入素材库"/>
+      <el-button v-if="more" @click="photos(images[images.length-1]?.id)">加载更多</el-button>
+    </el-dialog>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage,ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { createStoreProduct,createProduct, pageProducts, updateProduct } from '@/api/product'
-import { errMsg } from '@/api/request'
+import { get,post,del,errMsg } from '@/api/request'
 import type { ChoiceGroup, MenuRules, ProdProduct, ProdSku } from '@/types'
 
 const auth = useAuthStore()
@@ -166,6 +184,25 @@ function generate() {
   if (skus.value.length+added.length>60 || added.some(n=>n.length>64)) return ElMessage.warning('规格过多或名称过长')
   skus.value.push(...added.map(name=>({name,price:form.suggestPrice})))
 }
+type Photo={id:number;title:string;photo:string}
+const library=ref(false),images=ref<Photo[]>([]),more=ref(false)
+const photoPath='/product/menus/photos'
+async function photos(before?:number){
+  const rows=await get<Photo[]>(photoPath,{before})
+  more.value=rows.length===12
+  images.value=before?[...images.value,...rows]:rows
+  library.value=true
+}
+async function savePhoto(){
+  const res=await ElMessageBox.prompt('素材名称','保存封面',{inputValue:form.name,inputPattern:/^.{1,64}$/}).catch(()=>null)
+  if(!res)return
+  await post(photoPath,{title:res.value,photo:form.image})
+  ElMessage.success('已保存到素材库')
+}
+async function removePhoto(id:number){
+  await del(photoPath+'/'+id)
+  await photos()
+}
 async function upload(e:Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
@@ -206,6 +243,10 @@ async function save() {
 </script>
 
 <style scoped>
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:16px}
+.photos button{display:block;width:100%;border:none;background:transparent;overflow-wrap:anywhere;cursor:pointer}
+.photos img{width:100%;height:100px;object-fit:cover;border-radius:10px}
+
 .editor { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:24px; max-height:68vh; overflow:auto; }
 .controls { min-width:0; }
 .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; padding:8px 1px; }

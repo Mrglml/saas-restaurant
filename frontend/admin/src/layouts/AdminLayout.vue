@@ -164,6 +164,7 @@ const MENU_GROUPS: MenuGroup[] = [
     title: '商品中心',
     items: [
       { path: '/product/products', label: '商品库', icon: markRaw(Goods) },
+      { path: '/product/menus', label: '菜单管理', icon: markRaw(Goods) },
       { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
       { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) },
       { path: '/product/analysis', label: '商品分析', icon: markRaw(TrendCharts) }
@@ -224,6 +225,7 @@ const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
     items: g.items.filter((item) => {
+      if (item.path === '/product/menus' && auth.profile?.dataScope !== 'ALL') return false
       if (item.path === '/product/releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return false
       if (item.path === '/org/stores' && auth.profile?.tenantMode === 'SINGLE') return false
       return (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission)

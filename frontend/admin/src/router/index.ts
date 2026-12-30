@@ -73,6 +73,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '会员分群', permission: 'member:segment:list' }
       },
       {
+        path: 'product/menus',
+        name: 'sales-menus',
+        component: () => import('@/views/product/MenusView.vue'),
+        meta: { title: '菜单管理', permission: 'product:product:write' }
+      },
+      {
         path: 'product/releases',
         name: 'chain-releases',
         component: () => import('@/views/product/ReleaseView.vue'),
@@ -221,6 +227,7 @@ router.beforeEach(async (to) => {
     await auth.refreshMe()
     if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   }
+  if (to.name === 'sales-menus' && auth.profile?.dataScope !== 'ALL') return HOME_PATH
   if (to.name === 'chain-releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return HOME_PATH
   if (auth.profile?.tenantMode === 'SINGLE' && to.path === '/org/stores') return HOME_PATH
   if (!auth.can(to.meta.permission)) {

@@ -141,6 +141,11 @@ public class ReleaseService {
     }
     private static final List<String> FIELDS=Arrays.asList("name","hours","category","price");
 
+    Preview menuCoverage(UserContext ctx, Plan p) {
+        ChainConfigGuard.requireChainManage(ctx,"菜单配置");
+        return analyze(ctx.getTenantId(),p,null);
+    }
+
     private Preview analyze(long t, Plan p, Long jobId) {
         check(p.reset!=null && FIELDS.containsAll(p.reset) && p.reset.size()<=4,"覆盖字段无效");
         String shopIds=ids(p.stores), itemIds=ids(p.products);
@@ -230,7 +235,7 @@ public class ReleaseService {
         invalidate(t);
     }
 
-    private void invalidate(long tenant) {
+    void invalidate(long tenant) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() { cache.evictTenant(tenant); }
         });

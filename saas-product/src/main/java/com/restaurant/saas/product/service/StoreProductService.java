@@ -45,11 +45,13 @@ public class StoreProductService {
     private final ProductCache productCache;
     private final ProductService productService;
     private final VariantStock variants;
+    private final SalesMenuService menus;
 
     public StoreProductService(ProdProductMapper productMapper, ProdProductStoreMapper storeMapper,
                                ProdSkuMapper skuMapper, ProdCategoryMapper categoryMapper,
                                OrgStoreLookupService orgLookup,
-                               ProductCache productCache, ProductService productService, VariantStock variants) {
+                               ProductCache productCache, ProductService productService, VariantStock variants, SalesMenuService menus) {
+        this.menus=menus;
         this.variants = variants;
         this.productMapper = productMapper;
         this.storeMapper = storeMapper;
@@ -196,6 +198,8 @@ public class StoreProductService {
             catMap.put(c.getId(), mc);
         }
         Map<String,Long> localCategories = new HashMap<>();
+        Map<Long,SalesMenuService.Menu> active=menus.current(tenantId,storeId,true);
+        Map<Long,ProductApiDtos.MenuCategory> menus=new java.util.LinkedHashMap<>();
         ProductApiDtos.MenuCategory other = null;
         for (ProductDtos.StoreProductVO vo : all) {
             if (!offered.containsKey(vo.getProductId())) continue;
@@ -218,7 +222,9 @@ public class StoreProductService {
                 }
             }
             mp.setCategoryId(categoryId);
-            mp.setPrice(vo.getEffectivePrice());
+            SalesMenuService.Menu menu=active.get(vo.getProductId());
+            boolean custom=Boolean.TRUE.equals(vo.getPriceOverride());
+            mp.setPrice(SalesMenuService.price(menu,vo.getEffectivePrice(),custom));
             mp.setMemberDiscount(Boolean.TRUE.equals(vo.getJoinMemberDiscount()));
             int stock = vo.getStock() == null ? 0 : Math.max(vo.getStock(), 0);
             mp.setStock(stock);
@@ -227,7 +233,8 @@ public class StoreProductService {
                 ProductApiDtos.MenuSku ms = new ProductApiDtos.MenuSku();
                 ms.setSkuId(v.getSkuId());
                 ms.setName(v.getName());
-                ms.setPrice(v.getPrice() == null ? v.getBasePrice() : v.getPrice());
+                ms.setPrice(v.getPrice() == null ? SalesMenuService.price(menu,v.getBasePrice(),custom) : v.getPrice());
+                if(mp.getSkus().isEmpty() || ms.getPrice().compareTo(mp.getPrice())<0) mp.setPrice(ms.getPrice());
                 ms.setStock(v.getStock() == null ? stock : v.getStock());
                 ms.setIndependent(v.getStock() != null);
                 ms.setSort(mp.getSkus().size() + 1);
@@ -241,6 +248,18 @@ public class StoreProductService {
                 mp.setMenuRules(MenuPolicy.forStore(vo.getMenuRules(), offered));
                 if (mp.getMenuRules().getGroups().stream().anyMatch(g -> g.isRequired()
                         && g.getChoices().stream().allMatch(ProductApiDtos.Choice::isUnavailable))) mp.setSoldOut(true);
+            }
+            if(menu!=null) {
+                ProductApiDtos.MenuCategory group=menus.computeIfAbsent(menu.id,key->{
+                    ProductApiDtos.MenuCategory g=new ProductApiDtos.MenuCategory();
+                    g.setId(-1000000000L-key);
+                    g.setName(menu.name);
+                    g.setSort(-menu.priority);
+                    return g;
+                });
+                mp.setCategoryId(group.getId());
+                group.getProducts().add(mp);
+                continue;
             }
             ProductApiDtos.MenuCategory target = catMap.get(categoryId);
             if (target == null) {
@@ -257,6 +276,8 @@ public class StoreProductService {
         }
         ProductApiDtos.MenuVO vo = new ProductApiDtos.MenuVO();
         vo.setStoreId(storeId);
+        vo.getCategories().addAll(menus.values());
+        vo.getCategories().sort(java.util.Comparator.comparing(ProductApiDtos.MenuCategory::getSort));
         for (ProductApiDtos.MenuCategory mc : catMap.values()) {
             if (!mc.getProducts().isEmpty()) vo.getCategories().add(mc);
         }

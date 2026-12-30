@@ -61,6 +61,8 @@ public class TradeDtos {
 
     @Data
     public static class CalculateReq {
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean dineIn;
         private Long storeId;
         private Long memberId;
         private List<OrderItemReq> items;

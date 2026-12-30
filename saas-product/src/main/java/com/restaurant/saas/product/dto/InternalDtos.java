@@ -18,6 +18,7 @@ public class InternalDtos {
 
     @Data
     public static class PriceBatchReq {
+        private boolean dineIn;
         private Long tenantId;
         private Long storeId;
         private List<ItemReq> items;

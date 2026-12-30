@@ -228,6 +228,7 @@ public class OrderService {
             // 2) 试算（带 calcHash 校验，价格/活动变化 → 40904）
             TradeDtos.CalculateReq creq = new TradeDtos.CalculateReq();
             creq.setStoreId(req.getStoreId());
+            creq.setDineIn(meta != null);
             creq.setMemberId(memberId);
             creq.setItems(req.getItems());
             creq.setCouponInstanceId(req.getCouponInstanceId());

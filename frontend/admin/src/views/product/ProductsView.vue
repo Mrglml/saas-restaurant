@@ -3,6 +3,7 @@
     <header class="catalog-heading">
       <div><h2>商品库</h2><span class="muted">符合当前筛选的商品共 {{ total }} 款</span></div>
       <div class="toolbar">
+        <el-button v-if="canManage" @click="priceLogs">调价记录</el-button>
         <el-button :disabled="!list.length" @click="exportPage">导出本页</el-button>
         <el-button v-if="canManage" @click="importVisible=true">批量导入</el-button>
         <el-button v-if="canManage" type="primary" @click="openCreate">＋ {{ single ? '新建商品' : '新建连锁商品' }}</el-button>
@@ -38,6 +39,7 @@
 
       <div v-if="selected.length && mode==='table'" class="batch">
         已选择 {{ selected.length }} 款
+        <el-button size="small" @click="openPrices">批量调价</el-button>
         <el-button size="small" @click="batch(1)" :loading="saving">批量上架</el-button>
         <el-button size="small" @click="batch(0)" :loading="saving">批量停售</el-button>
       </div>
@@ -204,6 +206,31 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="pricesOpen" width="min(670px,96vw)" title="批量调整建议价">
+      <p>只修改建议价。规格价格和门店独立价格保持不变。</p>
+      <div class="toolbar">
+        <span>按原价百分比</span>
+        <el-input-number v-model="rate" :min="1" :max="300" :precision="0" />
+        <el-button @click="applyRate">填入新价</el-button>
+      </div>
+      <el-table :data="adjustments" max-height="360">
+        <el-table-column label="商品" prop="name"/>
+        <el-table-column label="原价" prop="before" width="90"/>
+        <el-table-column label="新价" width="190"><template #default="{row}">
+          <el-input-number v-model="row.after" :precision="2" :min="0.01" :max="999999.99" :controls="false"/>
+        </template></el-table-column>
+      </el-table>
+      <template #footer><el-button type="primary" :loading="saving" @click="submitPrices">确认调价</el-button></template>
+    </el-dialog>
+    <el-drawer v-model="logsOpen" title="最近 100 条批量调价记录" size="min(720px,100vw)">
+      <el-table :data="logs">
+        <el-table-column label="商品" prop="name" min-width="140"/>
+        <el-table-column label="原价" prop="old_price" width="85"/>
+        <el-table-column label="新价" prop="new_price" width="85"/>
+        <el-table-column label="操作人" prop="operator_id" width="75"/>
+        <el-table-column label="时间" prop="created_at" min-width="154"/>
+      </el-table>
+    </el-drawer>
     <!-- 铺货下发 -->
     <el-dialog v-model="distVisible" :title="`铺货下发 · ${distProduct?.name || ''}`" width="520px">
       <el-form label-width="90px">
@@ -259,7 +286,7 @@ import {
   updateSku
 } from '@/api/product'
 import { listStores } from '@/api/org'
-import { errMsg } from '@/api/request'
+import { get,post,errMsg } from '@/api/request'
 import type { CategoryNode, ProdProduct, ProdSku, StoreVO } from '@/types'
 
 import { exportCsv } from './csv'
@@ -361,6 +388,34 @@ const initialSkus = ref<ProdSku[]>([])
 const copying = ref(false)
 const mode = ref('table')
 const selected = ref<ProdProduct[]>([])
+const rate=ref(100), pricesOpen=ref(false),logsOpen=ref(false)
+const logs=ref<Record<string,unknown>[]>([])
+const adjustments=ref<{name:string;id:number;before:number;after:number}[]>([])
+function openPrices(){
+  rate.value=100
+  adjustments.value=selected.value.map(p=>({name:p.name,id:p.id,before:Number(p.suggestPrice),after:Number(p.suggestPrice)}))
+  pricesOpen.value=true
+}
+function applyRate(){
+  if(!rate.value)return
+  adjustments.value.forEach(p=>p.after=Math.round(Math.round(p.before*100)*rate.value/100)/100)
+}
+async function priceLogs(){
+  logs.value=await get('/product/menus/prices')
+  logsOpen.value=true
+}
+async function submitPrices(){
+  const items=adjustments.value.filter(p=>p.after!==p.before)
+  if(!items.length || items.some(p=>!p.after || p.after>999999.99))return ElMessage.warning('请填写有效的新价')
+  if(!await ElMessageBox.confirm('确认修改 '+items.length+' 款商品的建议价？').then(()=>true,()=>false))return
+  saving.value=true
+  try{
+    await post('/product/menus/prices',items.map(({id,before,after})=>({id,before,after})))
+    pricesOpen.value=false
+    await load()
+    ElMessage.success('已调价')
+  }finally{saving.value=false}
+}
 function onSelection(rows:ProdProduct[]) { selected.value = rows }
 function openCreate() {
   current.value = undefined

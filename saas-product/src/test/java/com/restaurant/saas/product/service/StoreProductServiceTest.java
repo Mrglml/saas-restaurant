@@ -50,6 +50,58 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class StoreProductServiceTest {
 
+    @Autowired private SalesMenuService salesMenus;
+
+    @Test
+    void scheduledMenuUsesOnePriceAcrossDisplayAndQuote() {
+        doReturn(Arrays.asList(storeDto(101,1,1),storeDto(102,1,1)))
+                .when(orgFeignClient).listStores(Arrays.asList(101L,102L),null);
+        SalesMenuService.Menu m=new SalesMenuService.Menu();
+        m.stores=Arrays.asList(101L,102L);
+        m.products=Arrays.asList(501L,502L);
+        m.days=Arrays.asList(1,2,3,4,5,6,7);
+        m.enabled=true;
+        m.name="扫码午餐";
+        m.channel="DINE_IN";
+        m.percent=90;
+        salesMenus.save(all(),m);
+        ProductApiDtos.MenuCategory c=storeProductService.menu(1L,101L).getCategories().get(0);
+        assertThat(c.getName()).isEqualTo(m.name);
+        InternalDtos.PriceBatchReq quote=new InternalDtos.PriceBatchReq();
+        quote.setStoreId(101L);
+        quote.setTenantId(1L);
+        InternalDtos.ItemReq item=new InternalDtos.ItemReq();
+        item.setProductId(502L);
+        item.setQty(1);
+        quote.setItems(Collections.singletonList(item));
+        assertThat(productService.priceBatch(quote).get(0).getEffectivePrice()).isEqualByComparingTo("12");
+        quote.setDineIn(true);
+        assertThat(productService.priceBatch(quote).get(0).getEffectivePrice()).isEqualByComparingTo("10.80");
+        assertThat(c.getProducts().stream().filter(p->p.getProductId()==502L).findFirst().get().getPrice()).isEqualByComparingTo("10.80");
+        item.setProductId(501L);
+        assertThat(productService.priceBatch(quote).get(0).getEffectivePrice()).isEqualByComparingTo("28");
+        quote.setStoreId(102L);
+        assertThat(productService.priceBatch(quote).get(0).getEffectivePrice()).isEqualByComparingTo("28.80");
+        m.enabled=false;
+        salesMenus.save(all(),m);
+        assertThat(salesMenus.history(all(),m.id)).hasSize(2);
+        assertThat(productService.priceBatch(quote).get(0).getEffectivePrice()).isEqualByComparingTo("32");
+        m.version=1;
+        assertThat(catchThrowableOfType(()->salesMenus.save(all(),m),BizException.class)).isNotNull();
+    }
+
+    @Test
+    void midnightMenuUsesOpeningDayAndEndIsExclusive() {
+        SalesMenuService.Menu m=new SalesMenuService.Menu();
+        m.days=Collections.singletonList(1);
+        m.start="22:00";
+        m.end="02:00";
+        m.fromDate=m.toDate="2026-12-28";
+        assertThat(m.active(java.time.LocalDateTime.parse("2026-12-29T01:59"))).isTrue();
+        assertThat(m.active(java.time.LocalDateTime.parse("2026-12-29T02:00"))).isFalse();
+        assertThat(m.active(java.time.LocalDateTime.parse("2026-12-29T22:00"))).isFalse();
+    }
+
     @Autowired
     private StoreProductService storeProductService;
     @Autowired
@@ -67,6 +119,7 @@ class StoreProductServiceTest {
     void resetFixtures() {
         jdbc.update("DELETE FROM prod_store_variant");
         jdbc.update("DELETE FROM prod_stock_booking");
+        jdbc.update("DELETE FROM prod_sales_menu");
         jdbc.update("DELETE FROM prod_sku");
         jdbc.update("DELETE FROM prod_product_store");
         jdbc.update("DELETE FROM prod_product");
@@ -688,5 +741,17 @@ class StoreProductServiceTest {
                 .extracting(ProductApiDtos.MenuCategory::getName).contains("本店人气");
         assertThat(storeProductService.menu(1L,102L).getCategories())
                 .extracting(ProductApiDtos.MenuCategory::getName).doesNotContain("本店人气");
+    }
+
+    @Test
+    void staleBulkAdjustmentRollsBackOtherProducts() {
+        SalesMenuService.Adjustment a=new SalesMenuService.Adjustment(), b=new SalesMenuService.Adjustment();
+        a.id=501L; a.before=new BigDecimal("32"); a.after=new BigDecimal("35");
+        b.id=502L; b.before=new BigDecimal("15"); b.after=new BigDecimal("14");
+        assertThat(catchThrowableOfType(()->salesMenus.adjust(all(),Arrays.asList(a,b)),BizException.class)).isNotNull();
+        assertThat(productService.detail(all(),501L).getProduct().getSuggestPrice()).isEqualByComparingTo("32");
+        b.before=new BigDecimal("12");
+        salesMenus.adjust(all(),Arrays.asList(a,b));
+        assertThat(productService.detail(all(),501L).getProduct().getSuggestPrice()).isEqualByComparingTo("35");
     }
 }

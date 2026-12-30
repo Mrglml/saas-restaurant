@@ -42,10 +42,12 @@ public class ProductService {
     private final OrgStoreLookupService orgLookup;
     private final ProductCache productCache;
     private final VariantStock variants;
+    private final SalesMenuService menus;
 
     public ProductService(ProdProductMapper productMapper, ProdSkuMapper skuMapper,
                           ProdProductStoreMapper storeMapper, ProdCategoryMapper categoryMapper,
-                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants) {
+                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants, SalesMenuService menus) {
+        this.menus = menus;
         this.variants = variants;
         this.productMapper = productMapper;
         this.skuMapper = skuMapper;
@@ -303,13 +305,18 @@ public class ProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/storeId/items 不能为空");
         }
         List<InternalDtos.PriceBatchItemVO> out = new ArrayList<>();
+        Map<Long,SalesMenuService.Menu> active=menus.current(req.getTenantId(),req.getStoreId(),req.isDineIn());
         for (InternalDtos.ItemReq item : req.getItems()) {
-            out.add(resolveBatchItem(req.getTenantId(), req.getStoreId(), item));
+            out.add(resolveBatchItem(req.getTenantId(), req.getStoreId(), item, item==null?null:active.get(item.getProductId())));
         }
         return out;
     }
 
     InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item) {
+        return resolveBatchItem(tenantId,storeId,item,null);
+    }
+
+    private InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item, SalesMenuService.Menu menu) {
         if (item == null || item.getProductId() == null || item.getQty() == null
                 || item.getQty() <= 0 || item.getQty() > 999) {
             throw new BizException(ErrorCode.BAD_REQUEST, "items 中 productId/qty 非法");
@@ -406,8 +413,10 @@ public class ProductService {
         PriceResolver.Price price = PriceResolver.resolve(product, store, item.getSkuId(), skus);
         boolean local = variant != null && variant.getPrice() != null;
         vo.setSaleable(true);
-        vo.setEffectivePrice((local ? variant.getPrice() : price.getPrice()).add(selected.extra));
-        vo.setPriceSource(local ? "STORE_SKU" : price.getSource());
+        boolean override=local || Integer.valueOf(1).equals(store.getPriceOverride());
+        BigDecimal base=SalesMenuService.price(menu,local ? variant.getPrice() : price.getPrice(),override);
+        vo.setEffectivePrice(base.add(selected.extra));
+        vo.setPriceSource(local ? "STORE_SKU" : menu!=null && !override && menu.percent!=100 ? "MENU" : price.getSource());
         return vo;
     }
 
