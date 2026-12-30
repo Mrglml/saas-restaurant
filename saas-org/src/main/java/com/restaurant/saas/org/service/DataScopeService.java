@@ -15,7 +15,7 @@ public class DataScopeService {
         qw.eq(OrgBrand::getTenantId, ctx.getTenantId());
         if ("ALL".equals(ctx.getDataScope())) return;
         if ("BRAND".equals(ctx.getDataScope())) {
-            qw.eq(OrgBrand::getId, ctx.getBrandId() == null ? -1L : ctx.getBrandId());
+            qw.eq(OrgBrand::getId, ctx.getBrandId() == null || ctx.getBrandId() <= 0 ? -1L : ctx.getBrandId());
             return;
         }
         qw.eq(OrgBrand::getId, -1L);
@@ -25,7 +25,7 @@ public class DataScopeService {
         qw.eq(OrgStore::getTenantId, ctx.getTenantId());
         if ("ALL".equals(ctx.getDataScope())) return;
         if ("BRAND".equals(ctx.getDataScope())) {
-            qw.eq(OrgStore::getBrandId, ctx.getBrandId() == null ? -1L : ctx.getBrandId());
+            qw.eq(OrgStore::getBrandId, ctx.getBrandId() == null || ctx.getBrandId() <= 0 ? -1L : ctx.getBrandId());
             return;
         }
         if (CollectionUtils.isEmpty(ctx.getStoreIds())) {
@@ -40,7 +40,7 @@ public class DataScopeService {
         if ("BRAND".equals(ctx.getDataScope())) {
             OrgStore store = storeMapper.selectById(storeId);
             return store != null && ctx.getTenantId().equals(store.getTenantId())
-                    && ctx.getBrandId() != null && ctx.getBrandId().equals(store.getBrandId());
+                    && ctx.getBrandId() != null && ctx.getBrandId() > 0 && ctx.getBrandId().equals(store.getBrandId());
         }
         return ctx.getStoreIds() != null && ctx.getStoreIds().contains(storeId);
     }

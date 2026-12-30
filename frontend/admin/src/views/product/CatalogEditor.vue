@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="true" :title="editing ? '编辑商品' : '新建连锁商品'" width="980px" top="5vh"
+  <el-dialog :model-value="true" :title="editing ? '编辑商品' : storeId ? '新建本店商品' : auth.profile?.tenantMode==='SINGLE' ? '新建商品' : '新建连锁商品'" width="980px" top="5vh"
     :close-on-click-modal="false" @close="emit('close')">
     <div class="editor">
       <div class="controls">
@@ -66,7 +66,7 @@
                   <el-button link type="danger" @click="g.choices.splice(j,1)">移除</el-button>
                 </div>
                 <div v-if="g.kind !== 'TASTE'" class="line">
-                  <el-select v-model="o.productId" remote filterable clearable :remote-method="lookup" @visible-change="(v:boolean) => v && lookup('')"
+                  <el-select v-if="auth.can('product:product:list')" v-model="o.productId" remote filterable clearable :remote-method="lookup" @visible-change="(v:boolean) => v && lookup('')"
                     :placeholder="g.kind === 'SET' ? '选择子商品（必填）' : '关联库存商品（可选）'">
                     <el-option v-for="p in parts" :key="p.id" :label="p.name + ' #' + p.id" :value="p.id" />
                   </el-select>
@@ -116,11 +116,13 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { createProduct, pageProducts, updateProduct } from '@/api/product'
+import { useAuthStore } from '@/stores/auth'
+import { createStoreProduct,createProduct, pageProducts, updateProduct } from '@/api/product'
 import { errMsg } from '@/api/request'
 import type { ChoiceGroup, MenuRules, ProdProduct, ProdSku } from '@/types'
 
-const props = defineProps<{ product?: ProdProduct; copy: boolean; initialSkus: ProdSku[]; categories: {id:number;label:string}[] }>()
+const auth = useAuthStore()
+const props = defineProps<{ storeId?: number; product?: ProdProduct; copy: boolean; initialSkus: ProdSku[]; categories: {id:number;label:string}[] }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const tab = ref('base')
 const p = props.product
@@ -194,6 +196,7 @@ async function save() {
   saving.value = true
   try {
     if (p && editing) await updateProduct(p.id,payload)
+    else if (props.storeId) await createStoreProduct(props.storeId,payload)
     else await createProduct(payload)
     ElMessage.success('商品已保存')
     emit('saved')

@@ -70,6 +70,7 @@ public class AuthService {
         ctx.setTenantId(user.getTenantId());
         ctx.setUsername(user.getUsername());
         ctx.setRoleCodes(user.getRoleCodes());
+        ctx.setTenantMode(user.getTenantMode());
         ctx.setBrandId(user.getBrandId());
         ctx.setStoreIds(user.getStoreIds());
         ctx.setDataScope(user.getDataScope());
@@ -92,6 +93,7 @@ public class AuthService {
         resp.setDisplayName(user.getDisplayName());
         resp.setRoleCodes(user.getRoleCodes());
         resp.setDataScope(user.getDataScope());
+        resp.setTenantMode(user.getTenantMode());
         resp.setBrandId(user.getBrandId());
         resp.setStoreIds(user.getStoreIds());
         resp.setPermissions(user.getPermissions());

@@ -225,4 +225,35 @@ class OrgDataScopeApiTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101));
     }
+
+    @Test
+    void directStoresAreNotABrand() throws Exception {
+        jdbc.update("INSERT INTO org_store(id,tenant_id,brand_id,code,name) VALUES(301,1,0,'DIRECT','直属店')");
+        mockMvc.perform(as(get("/api/org/stores?brandId=0"),1,"ALL",null,null))
+                .andExpect(jsonPath("$.data[*].id", contains(301)));
+        for (long brand : new long[]{0,1}) {
+            mockMvc.perform(as(get("/api/org/stores?brandId=0"),1,"BRAND",brand,null))
+                    .andExpect(jsonPath("$.data",hasSize(0)));
+        }
+        mockMvc.perform(as(get("/api/org/stores/301"),1,"STORE",null,"301"))
+                .andExpect(jsonPath("$.data.id").value(301));
+    }
+
+    private MockHttpServletRequestBuilder newStore(String mode, String scope, long brand) {
+        return as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/org/stores"),
+                1,scope,1L,null).header("X-Tenant-Mode", mode).contentType("application/json")
+                .content("{\"code\":\"STORE" + brand + "\",\"name\":\"新店\",\"brandId\":" + brand + "}");
+    }
+
+    @Test
+    void onlyChainHeadquartersMayOpenDirectOrBrandedStores() throws Exception {
+        mockMvc.perform(newStore("SINGLE","ALL",0)).andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(newStore("CHAIN","BRAND",1)).andExpect(jsonPath("$.code").value(40301));
+        mockMvc.perform(newStore("CHAIN","ALL",11)).andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.not(0)));
+        mockMvc.perform(newStore("CHAIN","ALL",0)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(newStore("CHAIN","ALL",1)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(as(get("/api/org/stores?brandId=0"),1,"ALL",null,null))
+                .andExpect(jsonPath("$.data",hasSize(1)))
+                .andExpect(jsonPath("$.data[0].businessStatus").value(0));
+    }
 }

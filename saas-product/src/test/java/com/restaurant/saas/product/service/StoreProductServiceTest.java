@@ -319,11 +319,12 @@ class StoreProductServiceTest {
         assertThat(productService.detail(all(), newPid).getSkus()).extracting(s -> s.getName()).containsExactly("中杯", "大杯");
 
         int productCount = jdbc.queryForObject("SELECT COUNT(*) FROM prod_product", Integer.class);
-        // 门店店长（即使本店）与品牌管理员均不是配置主体，不能自建门店商品
-        BizException eStoreOwn = catchThrowableOfType(
-                () -> storeProductService.createSelf(ctx("STORE", 0L, Collections.singletonList(101L)), 101L, selfReq), BizException.class);
-        assertThat(eStoreOwn.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
-        assertThat(eStoreOwn.getMessage()).contains("仅配置主体");
+        selfReq.setName("店长自建");
+        ProductDtos.StoreProductVO local = storeProductService.createSelf(
+                ctx("STORE",0L,Collections.singletonList(101L)),101L,selfReq);
+        assertThat(local.getSource()).isEqualTo("STORE");
+        assertThat(storeProductService.list(all(),102L,"店长自建",null,null)).isEmpty();
+        productCount++;
         BizException eBrandSelf = catchThrowableOfType(
                 () -> storeProductService.createSelf(ctx("BRAND", 1L, null), 101L, selfReq), BizException.class);
         assertThat(eBrandSelf.getCode()).isEqualTo(ErrorCode.FORBIDDEN.getCode());
@@ -654,5 +655,38 @@ class StoreProductServiceTest {
         group.getChoices().add(part);
         r.getGroups().add(group);
         assertThat(catchThrowableOfType(() -> productService.update(all(),501L,req), BizException.class)).isNotNull();
+    }
+
+    @Test
+    void storeOverridesSurviveChainChangesAndCanBeCleared() {
+        ProductDtos.StoreSettings settings = new ProductDtos.StoreSettings();
+        settings.setLocalName("本店招牌");
+        settings.setLocalHours("22:00-03:00");
+        UserContext manager = ctx("STORE",0L,Collections.singletonList(101L));
+        storeProductService.saveSettings(manager,101L,501L,settings);
+        jdbc.update("UPDATE prod_product SET name='总部新品' WHERE id=501");
+        java.util.function.Function<Long,ProductDtos.StoreProductVO> read = store ->
+                storeProductService.list(all(),store,null,null,null).stream()
+                    .filter(p -> p.getProductId()==501L).findFirst().get();
+        assertThat(read.apply(101L).getProductName()).isEqualTo("本店招牌");
+        assertThat(read.apply(102L).getProductName()).isEqualTo("总部新品");
+        settings.setLocalName("");
+        settings.setLocalHours(null);
+        storeProductService.saveSettings(manager,101L,501L,settings);
+        assertThat(read.apply(101L).getProductName()).isEqualTo("总部新品");
+        assertThat(read.apply(101L).getMenuRules().getStart()).isEqualTo("22:00");
+        assertThat(catchThrowableOfType(() -> storeProductService.saveSettings(manager,102L,501L,settings),
+                BizException.class)).isNotNull();
+    }
+
+    @Test
+    void localCategoryOnlyChangesThisStoresMenu() {
+        ProductDtos.StoreSettings settings = new ProductDtos.StoreSettings();
+        settings.setLocalCategory("本店人气");
+        storeProductService.saveSettings(all(),101L,501L,settings);
+        assertThat(storeProductService.menu(1L,101L).getCategories())
+                .extracting(ProductApiDtos.MenuCategory::getName).contains("本店人气");
+        assertThat(storeProductService.menu(1L,102L).getCategories())
+                .extracting(ProductApiDtos.MenuCategory::getName).doesNotContain("本店人气");
     }
 }

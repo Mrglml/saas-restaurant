@@ -183,7 +183,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/system/SystemView.vue'),
         meta: {
           title: '系统管理',
-          permission: ['system:user:list', 'system:role:list', 'system:config:list', 'system:menu:list']
+          permission: ['system:staff:local', 'system:user:list', 'system:role:list', 'system:config:list', 'system:menu:list']
         }
       },
       {
@@ -215,6 +215,7 @@ router.beforeEach(async (to) => {
     await auth.refreshMe()
     if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   }
+  if (auth.profile?.tenantMode === 'SINGLE' && to.path === '/org/stores') return HOME_PATH
   if (!auth.can(to.meta.permission)) {
     ElMessage.warning('当前角色无权访问该页面')
     return to.path === HOME_PATH ? false : HOME_PATH

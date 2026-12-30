@@ -1,5 +1,6 @@
 package com.restaurant.saas.system.service;
 
+import com.restaurant.saas.common.context.UserContext;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.restaurant.saas.api.system.SystemUserAuthDTO;
 import com.restaurant.saas.common.exception.BizException;
@@ -36,9 +37,35 @@ public class SystemAuthService {
         if (user == null) {
             throw new BizException(ErrorCode.UNAUTHORIZED, "账号或密码错误");
         }
+        return aggregate(tenant,user);
+    }
+
+    public UserContext current(Long tenantId, Long userId) {
+        SysTenant tenant = tenantMapper.selectById(tenantId);
+        SysUser user = userMapper.selectById(userId);
+        if (tenant == null || user == null || !tenantId.equals(user.getTenantId())
+                || !Integer.valueOf(1).equals(tenant.getStatus()) || !Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BizException(ErrorCode.UNAUTHORIZED,"账号或租户已停用");
+        }
+        SystemUserAuthDTO auth = aggregate(tenant,user);
+        UserContext ctx = new UserContext();
+        ctx.setTenantId(tenantId);
+        ctx.setUserId(userId);
+        ctx.setTenantMode(tenant.getMode());
+        ctx.setUsername(user.getUsername());
+        ctx.setRoleCodes(auth.getRoleCodes());
+        ctx.setDataScope(auth.getDataScope());
+        ctx.setStoreIds(auth.getStoreIds());
+        ctx.setBrandId(auth.getBrandId());
+        ctx.setPermissions(auth.getPermissions());
+        return ctx;
+    }
+
+    private SystemUserAuthDTO aggregate(SysTenant tenant, SysUser user) {
         SystemUserAuthDTO dto = new SystemUserAuthDTO();
         dto.setUserId(user.getId());
         dto.setTenantId(tenant.getId());
+        dto.setTenantMode(tenant.getMode());
         dto.setTenantCode(tenant.getCode());
         dto.setUsername(user.getUsername());
         dto.setPasswordHash(user.getPasswordHash());
@@ -48,14 +75,23 @@ public class SystemAuthService {
         List<String> roleCodes = new ArrayList<>();
         String dataScope = "STORE";
         Long brandId = 0L;
+        boolean ambiguousBrand = false;
         for (SysUserMapper.RoleBrief rb : userMapper.selectRoleBriefs(tenant.getId(), user.getId())) {
             roleCodes.add(rb.getCode());
             if (rank(rb.getDataScope()) > rank(dataScope)) {
                 dataScope = rb.getDataScope();
             }
-            if (rb.getBrandId() != null && rb.getBrandId() > 0) {
-                brandId = rb.getBrandId();
+            if ("BRAND".equals(rb.getDataScope())) {
+                if (rb.getBrandId() == null || rb.getBrandId() <= 0 ||
+                        (brandId > 0 && !brandId.equals(rb.getBrandId()))) {
+                    ambiguousBrand = true;
+                } else {
+                    brandId = rb.getBrandId();
+                }
             }
+        }
+        if ("BRAND".equals(dataScope) && ambiguousBrand) {
+            throw new BizException(ErrorCode.FORBIDDEN, "请为账号配置唯一有效的品牌范围或使用指定门店范围");
         }
         dto.setRoleCodes(roleCodes);
         dto.setDataScope(dataScope);
@@ -68,6 +104,8 @@ public class SystemAuthService {
         } else {
             List<String> dbPerms = userMapper.selectPermissions(tenant.getId(), user.getId());
             if (dbPerms != null) permissions.addAll(dbPerms);
+            if (roleCodes.contains("STORE_MANAGER") && "STORE".equals(dataScope)
+                    && !dto.getStoreIds().isEmpty()) permissions.add("system:staff:local");
         }
         dto.setPermissions(permissions);
         return dto;

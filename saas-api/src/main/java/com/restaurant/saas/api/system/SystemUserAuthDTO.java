@@ -14,6 +14,9 @@ public class SystemUserAuthDTO implements Serializable {
     private String displayName;
     private Integer status;
     private List<String> roleCodes = new ArrayList<>();
+    private String tenantMode;
+    public String getTenantMode() { return tenantMode; }
+    public void setTenantMode(String tenantMode) { this.tenantMode = tenantMode; }
     private String dataScope;
     private Long brandId;
     private List<Long> storeIds = new ArrayList<>();

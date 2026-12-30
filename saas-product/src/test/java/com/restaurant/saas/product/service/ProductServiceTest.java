@@ -830,4 +830,26 @@ class ProductServiceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM prod_sku", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT name FROM prod_product WHERE id = 501", String.class)).isEqualTo("招牌牛肉面");
     }
+
+    @Test
+    void costsAreRestrictedToAllScope() {
+        jdbc.update("UPDATE prod_product SET cost_price=10 WHERE id=501");
+        UserContext store = ctx(1L,"STORE",0L,Collections.singletonList(101L));
+        assertThat(productService.detail(store,501L).getProduct().getCostPrice()).isNull();
+        assertThat(productService.page(store,1,10,null,null,null,null).getList())
+                .allMatch(p -> p.getCostPrice() == null);
+        assertThat(productService.detail(all(),501L).getProduct().getCostPrice()).isNotNull();
+    }
+
+    @Test
+    void singleShopAutomaticallyReceivesNewProducts() {
+        UserContext owner = all();
+        owner.setTenantMode("SINGLE");
+        doReturn(java.util.Arrays.asList(storeDto(101L,1L,0L),storeDto(201L,2L,11L)))
+                .when(orgFeignClient).listStores(null,null);
+        mockStore(101L,1L,0L);
+        Long id = productService.create(owner,productReq("单店新品","12",1L)).getProduct().getId();
+        assertThat(jdbc.queryForList("SELECT store_id FROM prod_product_store WHERE product_id=?",Long.class,id))
+                .containsExactly(101L);
+    }
 }

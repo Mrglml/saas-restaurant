@@ -15,6 +15,9 @@ public class ProdProductStore {
     private Long tenantId;
     private Long storeId;
     private Long productId;
+    private String localName;
+    private String localCategory;
+    private String localHours;
     private BigDecimal salePrice;
     private Integer priceOverride;
     private Integer status;

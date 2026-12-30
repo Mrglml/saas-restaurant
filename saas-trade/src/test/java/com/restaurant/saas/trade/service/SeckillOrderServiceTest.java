@@ -77,6 +77,11 @@ class SeckillOrderServiceTest {
 
     @BeforeEach
     void setUp() {
+        com.restaurant.saas.api.org.OrgStoreDTO shop = new com.restaurant.saas.api.org.OrgStoreDTO();
+        shop.setId(STORE);
+        shop.setTenantId(TENANT);
+        shop.setBusinessStatus(1);
+        when(orgFeignClient.getStore(STORE)).thenReturn(shop);
         jdbc.update("DELETE FROM trade_order_promo");
         jdbc.update("DELETE FROM trade_order_item");
         jdbc.update("DELETE FROM trade_order");

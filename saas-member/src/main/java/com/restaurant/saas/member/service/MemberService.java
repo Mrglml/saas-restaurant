@@ -731,15 +731,25 @@ public class MemberService {
         }
         Long storeBrand = store == null || store.getBrandId() == null ? 0L : store.getBrandId();
         if (store != null && (existing.getRegisterStoreId() == null || existing.getRegisterStoreId() == 0L)) {
-            boolean compatible = existingBrand == 0L || storeBrand == 0L || existingBrand.equals(storeBrand);
+            boolean compatible = existingBrand == 0L || existingBrand.equals(storeBrand);
             if (compatible) {
                 existing.setRegisterStoreId(registerStoreId);
                 changed = true;
             }
         }
+        // 直属门店的品牌 0 是有效归属，跨店消费不得改写首店所属品牌。
         if (existingBrand == 0L) {
-            Long resolvedBrand = storeBrand > 0 ? storeBrand : (brandHint != null && brandHint > 0 ? brandHint : null);
-            if (resolvedBrand != null) {
+            Long originalStore = existing.getRegisterStoreId();
+            Long resolvedBrand = null;
+            if (originalStore == null || originalStore == 0L) {
+                resolvedBrand = brandHint;
+            } else if (originalStore.equals(registerStoreId)) {
+                resolvedBrand = storeBrand;
+            } else if (brandHint != null) {
+                // 品牌渠道已在 doCreate 中核实原登记门店确属该品牌。
+                resolvedBrand = brandHint;
+            }
+            if (resolvedBrand != null && resolvedBrand > 0) {
                 existing.setBrandId(resolvedBrand);
                 changed = true;
             }

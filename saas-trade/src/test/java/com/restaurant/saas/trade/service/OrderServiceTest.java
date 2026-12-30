@@ -619,4 +619,12 @@ class OrderServiceTest {
         assertThat(catchThrowableOfType(() -> codes.verify(guest, phone, sent.get()), BizException.class)).isNotNull();
         server.get().verify();
     }
+
+    @Test
+    void closedStoreRejectsNewOrders() {
+        orgFeignClient.getStore(STORE).setBusinessStatus(0);
+        BizException failure = catchThrowableOfType(() -> orderService.create(ctx(),"closed-store",
+                req(null,null,null,item(1001L,1))),BizException.class);
+        assertThat(failure).hasMessageContaining("打烊");
+    }
 }

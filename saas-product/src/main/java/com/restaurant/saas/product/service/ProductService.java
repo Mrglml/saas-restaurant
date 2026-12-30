@@ -90,6 +90,9 @@ public class ProductService {
             }
         }
         Page<ProdProduct> page = productMapper.selectPage(new Page<>(Math.max(pageNum, 1), size), qw);
+        if (!"ALL".equals(ctx.getDataScope())) {
+            page.getRecords().forEach(p -> p.setCostPrice(null));
+        }
         return PageResult.of(page.getTotal(), page.getRecords());
     }
 
@@ -98,6 +101,7 @@ public class ProductService {
         // source=STORE 门店自建商品按门店数据范围收敛：ALL 不限；BRAND 仅本品牌门店；STORE/CUSTOM 仅授权门店，越权 40301；CHAIN 商品不受限
         checkStoreProductRead(ctx, product);
         ProductDtos.ProductDetailVO vo = new ProductDtos.ProductDetailVO();
+        if (!"ALL".equals(ctx.getDataScope())) product.setCostPrice(null);
         vo.setProduct(product);
         vo.setSkus(listSkusInternal(ctx.getTenantId(), id, false));
         return vo;
@@ -107,6 +111,13 @@ public class ProductService {
     public ProductDtos.ProductDetailVO create(UserContext ctx, ProductDtos.ProductReq req) {
         requireChainManage(ctx);
         ProdProduct product = insertProduct(ctx.getTenantId(), "CHAIN", 0L, req, ctx.getUserId());
+        if ("SINGLE".equals(ctx.getTenantMode())) {
+            ProductDtos.DistributeReq single = new ProductDtos.DistributeReq();
+            single.setStoreIds(java.util.Collections.singletonList(orgLookup.singleStore(ctx.getTenantId())));
+            if (distribute(ctx, product.getId(), single).getCreated() != 1) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "商品加入单店失败");
+            }
+        }
         if (req.getSkus() != null) {
             for (ProductDtos.SkuReq skuReq : req.getSkus()) {
                 insertSku(ctx.getTenantId(), product.getId(), skuReq);
@@ -345,7 +356,8 @@ public class ProductService {
                 return vo;
             }
         }
-        if (!MenuPolicy.open(product.getMenuRules(), LocalTime.now())) {
+        if (StringUtils.hasText(store.getLocalName())) vo.setProductName(store.getLocalName());
+        if (!MenuPolicy.open(MenuPolicy.withHours(product.getMenuRules(),store.getLocalHours()), LocalTime.now())) {
             vo.setReason("不在售卖时段");
             return vo;
         }

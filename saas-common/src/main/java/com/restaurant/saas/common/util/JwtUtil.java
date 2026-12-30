@@ -29,6 +29,7 @@ public final class JwtUtil {
                 .claim("roleCodes", ctx.getRoleCodes())
                 .claim("brandId", ctx.getBrandId())
                 .claim("storeIds", ctx.getStoreIds())
+                .claim("tenantMode", ctx.getTenantMode())
                 .claim("dataScope", ctx.getDataScope())
                 .claim("permissions", ctx.getPermissions())
                 .setIssuedAt(new Date(now))
@@ -48,6 +49,7 @@ public final class JwtUtil {
         ctx.setRoleCodes(toStringList(claims.get("roleCodes")));
         ctx.setBrandId(toLong(claims.get("brandId")));
         ctx.setStoreIds(toLongList(claims.get("storeIds")));
+        ctx.setTenantMode(claims.get("tenantMode", String.class));
         ctx.setDataScope(claims.get("dataScope", String.class));
         ctx.setPermissions(toStringList(claims.get("permissions")));
         return ctx;

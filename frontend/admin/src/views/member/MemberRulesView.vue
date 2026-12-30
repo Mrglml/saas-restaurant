@@ -8,14 +8,13 @@
         </el-select>
         <el-button @click="loadEffective">刷新</el-button>
         <div class="spacer"></div>
-        <el-button type="primary" @click="openDialog('set')">设置规则</el-button>
-        <el-button type="warning" @click="openDialog('push')">强制下发</el-button>
+        <el-button v-if="auth.can('member:rule:write')" type="primary" @click="openDialog('set')">设置规则</el-button>
+        <el-button v-if="auth.can('member:rule:push') && !single && ['ALL','BRAND'].includes(auth.profile?.dataScope || '')" type="warning" @click="openDialog('push')">强制下发</el-button>
         <el-button @click="openAudit">审计记录</el-button>
       </div>
 
       <p class="muted" style="margin: 0 0 12px">
-        合并优先级 <b>DEFAULT &lt; TENANT &lt; BRAND &lt; STORE</b>（逐 KEY 稀疏覆盖）；当前展示所选门店的最终生效值及来源层。
-        门店 101 的 MEMBER.DISCOUNT 种子值为 STORE 层覆盖 0.90。
+        {{ single ? '本店可逐项设置会员规则，未设置的项目沿用默认值。' : '门店自定义优先，其次为所属品牌和总部默认。直属门店跳过品牌层。修改默认值会保留门店已覆盖的项目。' }}
       </p>
 
       <el-table :data="rows" v-loading="loading" border stripe>
@@ -36,6 +35,11 @@
             <span v-else>-</span>
           </template>
         </el-table-column>
+        <el-table-column v-if="auth.can('member:rule:write')" label="门店设置" width="126">
+          <template #default="{row}">
+            <el-button v-if="row.source==='STORE'" link type="primary" @click="restore(row.ruleKey)">恢复默认</el-button>
+          </template>
+        </el-table-column>
         <el-table-column prop="version" label="版本" width="90" />
       </el-table>
     </div>
@@ -54,15 +58,15 @@
           <el-col :span="12">
             <el-form-item label="作用层">
               <el-select v-model="form.scopeType" style="width: 100%" @change="onScopeChange">
-                <el-option label="STORE 门店层" value="STORE" />
-                <el-option label="BRAND 品牌层" value="BRAND" />
-                <el-option label="TENANT 租户层" value="TENANT" />
+                <el-option v-if="mode==='set'" label="本店设置" value="STORE" />
+                <el-option v-if="!single && currentStore?.brandId && ['ALL','BRAND'].includes(auth.profile?.dataScope || '')" label="当前品牌默认" value="BRAND" />
+                <el-option v-if="!single && auth.profile?.dataScope==='ALL'" label="总部默认" value="TENANT" />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="作用对象" v-if="form.scopeType !== 'TENANT'">
-              <el-input-number v-model="form.scopeId" :min="1" style="width: 100%" />
+              {{ form.scopeType==='STORE' ? currentStore?.name : '品牌编号 '+form.scopeId }}
             </el-form-item>
           </el-col>
         </el-row>
@@ -117,7 +121,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { deleteRule } from '@/api/member'
+import { ElMessage,ElMessageBox } from 'element-plus'
 import { listStores } from '@/api/org'
 import {
   effectiveRules,
@@ -190,14 +195,20 @@ const form = reactive<{
 }>({ scopeType: 'STORE', scopeId: undefined, items: [] })
 const dialogTitle = computed(() => (mode.value === 'push' ? '强制下发会员规则' : '设置会员规则（覆盖）'))
 
+const single = computed(()=>auth.profile?.tenantMode==='SINGLE')
+async function restore(key:string) {
+  const id = storeId.value
+  if (!id || !await ElMessageBox.confirm('确认清除本店 '+key+' 的覆盖值？').then(()=>true,()=>false)) return
+  try {
+    await deleteRule('STORE',key,id)
+    await loadEffective()
+  } catch(e) { ElMessage.error(errMsg(e)) }
+}
 function openDialog(m: 'set' | 'push') {
   mode.value = m
-  form.scopeType = 'STORE'
-  form.scopeId = storeId.value
-  form.items = rows.value
-    .filter((r) => r.value !== undefined)
-    .map((r) => ({ ruleKey: r.ruleKey, ruleValue: String(r.value) }))
-  if (!form.items.length) form.items.push({ ruleKey: 'MEMBER.DISCOUNT', ruleValue: '0.90' })
+  form.scopeType = m==='set' ? 'STORE' : auth.profile?.dataScope==='ALL' ? 'TENANT' : 'BRAND'
+  onScopeChange()
+  form.items = [{ruleKey:'',ruleValue:''}]
   dialogVisible.value = true
 }
 
@@ -221,6 +232,7 @@ async function submitDialog() {
   try {
     const payload = { scopeType: form.scopeType, scopeId: form.scopeId, items }
     if (mode.value === 'push') {
+      if (!await ElMessageBox.confirm('这会清除下级同名规则的自定义值，确认强制下发？').then(()=>true,()=>false)) return
       const r = await forcePushRules(payload)
       ElMessage.success(`强制下发成功，清除下层覆盖 ${r.removedOverrides} 条，版本 ${r.version}`)
     } else {

@@ -32,6 +32,7 @@ export const useAuthStore = defineStore('auth', () => {
     const p: UserProfile = {
       userId: r.userId,
       tenantId: r.tenantId,
+      tenantMode: r.tenantMode,
       username: r.username,
       displayName: r.displayName,
       roleCodes: r.roleCodes || [],
@@ -51,6 +52,7 @@ export const useAuthStore = defineStore('auth', () => {
       const p: UserProfile = {
         userId: me.userId,
         tenantId: me.tenantId,
+        tenantMode: me.tenantMode || profile.value?.tenantMode,
         username: me.username,
         displayName: me.displayName,
         roleCodes: me.roleCodes || [],

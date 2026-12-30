@@ -10,6 +10,7 @@ public final class HeaderNames {
     public static final String ROLE_CODES = "X-Role-Codes";
     public static final String BRAND_ID = "X-Brand-Id";
     public static final String STORE_IDS = "X-Store-Ids";
+    public static final String TENANT_MODE = "X-Tenant-Mode";
     public static final String DATA_SCOPE = "X-Data-Scope";
     public static final String PERMISSIONS = "X-Permissions";
     public static final String INTERNAL_TOKEN = "X-Internal-Token";

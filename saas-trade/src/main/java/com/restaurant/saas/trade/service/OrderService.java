@@ -169,7 +169,7 @@ public class OrderService {
         if (existing != null) {
             return replay(existing, reqHash);
         }
-        OrgStoreDTO store = orgLookup.requireStore(tenantId, req.getStoreId());
+        OrgStoreDTO store = orgLookup.requireOpen(tenantId, req.getStoreId());
         String orderNo = support.nextOrderNo();
         LocalDateTime now = LocalDateTime.now();
         int expireMin = support.expireMinutes();

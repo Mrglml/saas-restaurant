@@ -12,6 +12,7 @@
     <name>saas-system</name>
 
     <dependencies>
+        <dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-starter-openfeign</artifactId></dependency>
         <dependency><groupId>com.restaurant.saas</groupId><artifactId>saas-common</artifactId></dependency>
         <dependency><groupId>com.restaurant.saas</groupId><artifactId>saas-framework</artifactId></dependency>
         <dependency><groupId>com.restaurant.saas</groupId><artifactId>saas-api</artifactId></dependency>

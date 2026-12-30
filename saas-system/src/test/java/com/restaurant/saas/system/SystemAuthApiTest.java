@@ -383,4 +383,48 @@ class SystemAuthApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
     }
+
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.restaurant.saas.api.org.OrgFeignClient orgClient;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void ownerAssignsOnlyOwnStoresAndCanDisableStaff() throws Exception {
+        com.restaurant.saas.api.org.OrgStoreDTO store = new com.restaurant.saas.api.org.OrgStoreDTO();
+        store.setTenantId(1L);
+        store.setId(101L);
+        org.mockito.Mockito.when(orgClient.listStores(java.util.Collections.singletonList(101L),null))
+                .thenReturn(java.util.Collections.singletonList(store));
+        String path = "/api/system/staff/3/assignment";
+        mockMvc.perform(hdr(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path),1)
+                .header("X-Role-Codes","CHAIN_ADMIN").header("X-Data-Scope","ALL")
+                .contentType("application/json").content("{\"roleId\":4,\"storeIds\":[101]}"))
+                .andExpect(jsonPath("$.code").value(0));
+        assertThat(authService.current(1L,3L).getRoleCodes()).containsExactly("STORE_CLERK");
+        mockMvc.perform(hdr(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path),1)
+                .header("X-Role-Codes","CHAIN_ADMIN").header("X-Data-Scope","ALL")
+                .contentType("application/json").content("{\"roleId\":3,\"storeIds\":[201]}"))
+                .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.not(0)));
+        assertThat(authService.current(1L,3L).getRoleCodes()).containsExactly("STORE_CLERK");
+        mockMvc.perform(hdr(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/system/staff/3/status?status=0"),1)
+                .header("X-Role-Codes","CHAIN_ADMIN").header("X-Data-Scope","ALL"))
+                .andExpect(jsonPath("$.code").value(0));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authService.current(1L,3L))
+                .isInstanceOf(com.restaurant.saas.common.exception.BizException.class);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void managerCanOnlyManageOwnClerks() throws Exception {
+        mockMvc.perform(get("/api/system/staff/local?storeId=101")
+                .header("X-User-Id","3").header("X-Tenant-Id","1").header("X-Data-Scope","STORE")
+                .header("X-Store-Ids","101").header("X-Role-Codes","STORE_MANAGER").header("X-Permissions","system:staff:local"))
+                .andExpect(jsonPath("$.data",hasSize(1))).andExpect(jsonPath("$.data[0].username").value("store_clerk_101"));
+        for(long target : new long[]{4,6}) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/system/staff/"+target+"/status?status=0")
+                    .header("X-User-Id","3").header("X-Tenant-Id","1").header("X-Data-Scope","STORE")
+                    .header("X-Store-Ids","101").header("X-Role-Codes","STORE_MANAGER").header("X-Permissions","system:staff:local"))
+                    .andExpect(jsonPath("$.code").value(target==6 ? 0 : 40001));
+        }
+    }
 }

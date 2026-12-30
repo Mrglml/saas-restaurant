@@ -125,11 +125,15 @@ public class StoreProductService {
         PriceResolver.Price price = PriceResolver.resolve(p, row, null, activeSkus);
         ProductDtos.StoreProductVO vo = new ProductDtos.StoreProductVO();
         vo.setProductId(p.getId());
-        vo.setProductName(p.getName());
+        vo.setDefaultName(p.getName());
+        vo.setLocalName(row.getLocalName());
+        vo.setLocalHours(row.getLocalHours());
+        vo.setLocalCategory(row.getLocalCategory());
+        vo.setProductName(StringUtils.hasText(row.getLocalName()) ? row.getLocalName() : p.getName());
         vo.setSpec(p.getSpec());
         vo.setUnit(p.getUnit());
         vo.setImage(p.getImage());
-        vo.setMenuRules(p.getMenuRules());
+        vo.setMenuRules(MenuPolicy.withHours(p.getMenuRules(), row.getLocalHours()));
         BigDecimal lowest = null;
         boolean custom = false;
         for (ProdSku sku : activeSkus) {
@@ -168,6 +172,9 @@ public class StoreProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/storeId 必填");
         }
         OrgStoreDTO store = orgLookup.requireStore(tenantId, storeId);
+        if (Integer.valueOf(0).equals(store.getBusinessStatus())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "门店已打烊");
+        }
         if (store.getStatus() != null && store.getStatus() == 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "门店已停用，暂不接待点餐");
         }
@@ -188,6 +195,7 @@ public class StoreProductService {
             mc.setSort(c.getSort());
             catMap.put(c.getId(), mc);
         }
+        Map<String,Long> localCategories = new HashMap<>();
         ProductApiDtos.MenuCategory other = null;
         for (ProductDtos.StoreProductVO vo : all) {
             if (!offered.containsKey(vo.getProductId())) continue;
@@ -198,6 +206,17 @@ public class StoreProductService {
             mp.setUnit(vo.getUnit());
             mp.setImage(vo.getImage());
             Long categoryId = vo.getCategoryId() == null ? 0L : vo.getCategoryId();
+            if (StringUtils.hasText(vo.getLocalCategory())) {
+                String title = vo.getLocalCategory();
+                categoryId = localCategories.computeIfAbsent(title, ignored -> -vo.getProductId());
+                if (!catMap.containsKey(categoryId)) {
+                    ProductApiDtos.MenuCategory local = new ProductApiDtos.MenuCategory();
+                    local.setId(categoryId);
+                    local.setName(title);
+                    local.setSort(catMap.size());
+                    catMap.put(categoryId,local);
+                }
+            }
             mp.setCategoryId(categoryId);
             mp.setPrice(vo.getEffectivePrice());
             mp.setMemberDiscount(Boolean.TRUE.equals(vo.getJoinMemberDiscount()));
@@ -288,10 +307,10 @@ public class StoreProductService {
 
     @Transactional
     public ProductDtos.StoreProductVO createSelf(UserContext ctx, Long storeId, ProductDtos.ProductReq req) {
-        // 门店自建商品属于配置行为：仅配置主体（连锁总部/独立单店老板，范围均为 ALL）可用；
-        // 连锁门店只能使用总部定义并下发的商品，品牌管理员也不参与连锁级配置
-        if (!"ALL".equals(ctx.getDataScope())) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅配置主体（连锁总部/独立单店）可创建门店自建商品");
+        // 门店仅能在授权门店内新建，租户级商品仍由总部维护。
+        if (!"ALL".equals(ctx.getDataScope()) && !"STORE".equals(ctx.getDataScope())
+                && !"CUSTOM".equals(ctx.getDataScope())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅总部和授权门店可自建商品");
         }
         orgLookup.checkStoreAccess(ctx, storeId);
         Long tenantId = ctx.getTenantId();
@@ -479,5 +498,31 @@ public class StoreProductService {
         validateVariant(tenant, product, v);
         variants.save(tenant, store, product, v, false);
         productCache.evictStore(tenant, store);
+    }
+
+    @Transactional
+    public void saveSettings(UserContext ctx, Long store, Long product, ProductDtos.StoreSettings settings) {
+        orgLookup.checkStoreAccess(ctx, store);
+        ProdProductStore row = lockStoreRow(ctx.getTenantId(), store, product);
+        if (settings.getLocalName() != null) {
+            String name = settings.getLocalName().trim();
+            MenuPolicy.check(name.length() <= 64, "门店商品名最多 64 字");
+            row.setLocalName(name);
+        }
+        if (settings.getLocalCategory() != null) {
+            String title = settings.getLocalCategory().trim();
+            MenuPolicy.check(title.length() <= 32, "分类最多 32 字");
+            row.setLocalCategory(title);
+        }
+        if (settings.getLocalHours() != null) {
+            String hours = settings.getLocalHours();
+            String clock = "([01][0-9]|2[0-3]):[0-5][0-9]";
+            MenuPolicy.check(hours.isEmpty() || "ALL".equals(hours) ||
+                    (hours.matches(clock + "-" + clock) && !hours.substring(0,5).equals(hours.substring(6))), "售卖时段无效");
+            row.setLocalHours(hours);
+        }
+        row.setUpdatedAt(LocalDateTime.now());
+        storeMapper.updateById(row);
+        productCache.evictStore(ctx.getTenantId(), store);
     }
 }

@@ -58,7 +58,7 @@ public class TradeCalcService {
             throw new BizException(ErrorCode.BAD_REQUEST, "usePoints 不能为负");
         }
         validateItems(req.getItems());
-        OrgStoreDTO store = orgLookup.requireStore(tenantId, req.getStoreId());
+        OrgStoreDTO store = orgLookup.requireOpen(tenantId, req.getStoreId());
         List<ProductApiDtos.PriceItem> prices = price(tenantId, req.getStoreId(), req.getItems());
         long memberId = req.getMemberId() == null ? 0L : req.getMemberId();
         if (memberId < 0) throw new BizException(ErrorCode.BAD_REQUEST, "memberId 非法");

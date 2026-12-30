@@ -12,6 +12,9 @@ public class OrgStoreDTO implements Serializable {
     private String address;
     private String contactPhone;
     private Integer status;
+    private Integer businessStatus;
+    public Integer getBusinessStatus() { return businessStatus; }
+    public void setBusinessStatus(Integer value) { this.businessStatus = value; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

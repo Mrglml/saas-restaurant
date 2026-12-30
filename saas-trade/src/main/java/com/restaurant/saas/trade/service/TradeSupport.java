@@ -408,4 +408,8 @@ public class TradeSupport {
         for (TradeOrderItem it : items) s += it.getQty() == null ? 0 : it.getQty();
         return s;
     }
+
+    void checkOpen(Long tenant, long storeId) {
+        if (storeId > 0) orgLookup.requireOpen(tenant, storeId);
+    }
 }

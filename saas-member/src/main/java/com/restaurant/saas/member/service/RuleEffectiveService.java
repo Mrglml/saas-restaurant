@@ -108,7 +108,7 @@ public class RuleEffectiveService {
                 if (!layer.equals(r.getScopeType())) continue;
                 boolean match;
                 if ("BRAND".equals(layer)) {
-                    match = brandId != null && brandId.equals(r.getScopeId());
+                    match = brandId != null && brandId > 0 && brandId.equals(r.getScopeId());
                 } else if ("STORE".equals(layer)) {
                     match = storeId != null && storeId.equals(r.getScopeId());
                 } else {

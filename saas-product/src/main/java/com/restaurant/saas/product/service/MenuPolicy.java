@@ -143,4 +143,19 @@ final class MenuPolicy {
         }
         return copy;
     }
+
+    static MenuRules withHours(MenuRules source, String hours) {
+        if (!StringUtils.hasText(hours)) return source;
+        MenuRules result = new MenuRules();
+        if (source != null) {
+            result.setDescription(source.getDescription());
+            result.setTags(source.getTags());
+            result.setGroups(source.getGroups());
+        }
+        if (!"ALL".equals(hours)) {
+            result.setStart(hours.substring(0,5));
+            result.setEnd(hours.substring(6));
+        }
+        return result;
+    }
 }

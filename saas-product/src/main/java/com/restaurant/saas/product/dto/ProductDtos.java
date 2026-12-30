@@ -76,7 +76,18 @@ public class ProductDtos {
     }
 
     @Data
+    public static class StoreSettings {
+        private String localName;
+        private String localCategory;
+        private String localHours;
+    }
+
+    @Data
     public static class StoreProductVO {
+        private String defaultName;
+        private String localName;
+        private String localCategory;
+        private String localHours;
         private ProductApiDtos.MenuRules menuRules;
         private List<Variant> variants = new ArrayList<>();
         private Long productId;

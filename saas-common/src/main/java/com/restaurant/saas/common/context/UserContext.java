@@ -12,6 +12,9 @@ public class UserContext implements Serializable {
     private List<String> roleCodes = new ArrayList<>();
     private Long brandId;
     private List<Long> storeIds = new ArrayList<>();
+    private String tenantMode;
+    public String getTenantMode() { return tenantMode; }
+    public void setTenantMode(String tenantMode) { this.tenantMode = tenantMode; }
     private String dataScope;
     /** 权限点集合（登录时按角色菜单聚合；`*` 表示全部）。 */
     private List<String> permissions = new ArrayList<>();

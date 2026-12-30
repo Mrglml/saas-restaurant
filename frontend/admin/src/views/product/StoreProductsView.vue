@@ -3,15 +3,17 @@
     <div class="page-card">
       <div class="toolbar">
         <span class="label">门店</span>
-        <el-select v-model="storeId" style="width: 220px" placeholder="选择门店" @change="load">
+        <el-select v-if="stores.length>1" v-model="storeId" style="width: 220px" placeholder="选择门店" @change="load">
           <el-option v-for="s in stores" :key="s.id" :label="`${s.name}（${s.id}）`" :value="s.id" />
         </el-select>
+        <span v-else>{{ stores[0]?.name || '未分配门店' }}</span>
         <el-input v-model="keyword" placeholder="商品名称" clearable style="width: 180px" @keyup.enter="load" />
         <el-select v-model="status" placeholder="门店状态" clearable style="width: 130px" @change="load">
           <el-option label="已上架" :value="1" />
           <el-option label="已下架" :value="0" />
         </el-select>
         <el-button type="primary" @click="load">查询</el-button>
+        <el-button v-if="storeId && auth.can('product:store:write') && auth.profile?.dataScope!=='BRAND' && auth.profile?.tenantMode!=='SINGLE'" type="primary" @click="newLocal">新建本店商品</el-button>
         <div class="spacer"></div>
         <span class="muted">共 {{ list.length }} 款 · 优先使用门店规格价，其次为门店统一价、默认规格价和建议价</span>
       </div>
@@ -61,8 +63,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="auth.can('product:store:write')" label="操作" width="240" fixed="right">
+        <el-table-column v-if="auth.can('product:store:write')" label="操作" width="316" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="editLocal(row)">门店设置</el-button>
             <el-button v-if="row.variants?.length" link type="primary" @click="openVariants(row)">规格价库存</el-button>
             <el-button link type="primary" @click="openPrice(row)">改价</el-button>
             <el-button link :type="row.storeStatus === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
@@ -74,6 +77,36 @@
       </el-table>
     </div>
 
+    <CatalogEditor v-if="creatingAt" :store-id="creatingAt" :copy="false" :initial-skus="[]" :categories="categories"
+      @close="creatingAt=undefined" @saved="created" />
+    <el-dialog v-model="localVisible" title="门店商品设置" width="min(480px, 94vw)">
+      <p class="muted">默认名称 · {{ localRow?.defaultName }}</p>
+      <el-form label-position="top">
+        <el-form-item label="门店显示名称">
+          <el-input v-model.trim="localName" maxlength="64" clearable placeholder="留空跟随默认名称" />
+        </el-form-item>
+        <el-form-item label="本店菜单分类">
+          <el-select v-model="localCategory" clearable filterable allow-create default-first-option placeholder="选择或输入分类，留空跟随默认">
+            <el-option v-for="c in localCategories" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="售卖时段">
+          <el-radio-group v-model="mode">
+            <el-radio-button value="">跟随默认</el-radio-button>
+            <el-radio-button value="ALL">全天</el-radio-button>
+            <el-radio-button value="custom">自定义</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="mode==='custom'" label="结束早于开始时按跨天处理">
+          <input type="time" v-model="start" /> 至 <input type="time" v-model="end" />
+        </el-form-item>
+      </el-form>
+      <p>仅修改当前门店。自定义项将保留，其他项自动同步。</p>
+      <template #footer>
+        <el-button @click="localName='';localCategory='';mode=''">三项恢复默认</el-button>
+        <el-button type="primary" :loading="saving" @click="saveLocal">保存</el-button>
+      </template>
+    </el-dialog>
     <el-dialog :model-value="!!variantTarget" title="门店规格价与库存" width="600px" @close="variantTarget=undefined">
       <h3>{{ variantTarget?.productName }}</h3>
       <p>留空时跟随门店定价或共享库存。独立库存单独盘点，不会从共享库存自动划拨。库存为 0 时该规格售罄。</p>
@@ -124,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed,onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listStores } from '@/api/org'
 import {
@@ -134,7 +167,7 @@ import {
   updateStoreVariant,
   updateStoreProductStatus
 } from '@/api/product'
-import { errMsg } from '@/api/request'
+import { errMsg, put } from '@/api/request'
 import { useAuthStore } from '@/stores/auth'
 import type { StoreVariant, StoreProductVO, StoreVO } from '@/types'
 
@@ -189,6 +222,59 @@ async function saveVariant(v:StoreVariant) {
   } finally { saving.value=false }
 }
 
+import CatalogEditor from './CatalogEditor.vue'
+import { categoryTree } from '@/api/product'
+import type { CategoryNode } from '@/types'
+const creatingAt = ref<number>()
+const categories = ref<{id:number;label:string}[]>([])
+function flattenCategories(nodes: CategoryNode[],prefix='') {
+  for(const node of nodes) {
+    categories.value.push({id:node.id,label:prefix+node.name})
+    if(node.children) flattenCategories(node.children,prefix+'— ')
+  }
+}
+async function newLocal() {
+  categories.value = []
+  if(auth.can('product:category:list')) flattenCategories(await categoryTree())
+  creatingAt.value = storeId.value
+}
+async function created() {
+  creatingAt.value = undefined
+  keyword.value = ''
+  status.value = undefined
+  await load()
+  ElMessage.success('本店商品已创建，请设置库存')
+}
+const localVisible = ref(false)
+const localRow = ref<StoreProductVO>()
+const localCategory = ref('')
+const localCategories = computed(()=>Array.from(new Set(list.value.map(p=>p.localCategory || '').filter(Boolean))))
+const localName = ref(''), mode = ref(''), start = ref(''), end = ref('')
+function editLocal(row: StoreProductVO) {
+  localRow.value = row
+  localCategory.value = row.localCategory || ''
+  localName.value = row.localName || ''
+  const hours = row.localHours || ''
+  mode.value = hours.includes('-') ? 'custom' : hours
+  start.value = mode.value === 'custom' ? hours.slice(0,5) : '09:00'
+  end.value = mode.value === 'custom' ? hours.slice(6) : '21:00'
+  localVisible.value = true
+}
+async function saveLocal() {
+  if (!localRow.value || !storeId.value) return
+  if (mode.value === 'custom' && (!start.value || !end.value || start.value === end.value))
+    return ElMessage.warning('请选择不同的开始和结束时间')
+  saving.value = true
+  try {
+    await put('/product/stores/'+storeId.value+'/products/'+localRow.value.productId+'/settings',{
+      localName: localName.value, localCategory:localCategory.value || '', localHours: mode.value === 'custom' ? start.value+'-'+end.value : mode.value
+    })
+    localVisible.value = false
+    ElMessage.success('门店设置已保存')
+    await load()
+  } catch(e) { ElMessage.error(errMsg(e)) }
+  finally { saving.value = false }
+}
 const priceVisible = ref(false)
 const priceTarget = ref<StoreProductVO | null>(null)
 const priceForm = reactive({ salePrice: 0, override: true })

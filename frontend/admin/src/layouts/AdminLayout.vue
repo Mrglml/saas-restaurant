@@ -47,7 +47,7 @@
           <div class="header-title">{{ route.meta.title || '商家后台' }}</div>
         </div>
         <div class="header-right">
-          <span v-if="profile?.dataScope" class="scope"><el-icon><Shop /></el-icon>{{ scopeLabel(profile.dataScope) }}</span>
+          <span v-if="profile?.dataScope" class="scope"><el-icon><Shop /></el-icon>{{ profile.tenantMode === 'SINGLE' ? '本店' : scopeLabel(profile.dataScope) }}</span>
           <el-dropdown @command="onCommand">
             <span class="user-chip">
               <el-avatar :size="26" class="avatar">{{ avatarText }}</el-avatar>
@@ -222,7 +222,7 @@ const section = computed(() => MENU_GROUPS.find(g => g.items.some(i => i.path ==
 const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
-    items: g.items.filter((item) => (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission))
+    items: g.items.filter((item) => !(auth.profile?.tenantMode === 'SINGLE' && item.path === '/org/stores') && (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission))
   })).filter((g) => g.items.length > 0)
 )
 

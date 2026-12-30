@@ -1,0 +1,4 @@
+ALTER TABLE prod_product_store
+ ADD COLUMN local_name VARCHAR(64) NOT NULL DEFAULT '',
+ ADD COLUMN local_category VARCHAR(32) NOT NULL DEFAULT '',
+ ADD COLUMN local_hours VARCHAR(11) NOT NULL DEFAULT '';

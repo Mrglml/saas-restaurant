@@ -123,4 +123,26 @@ class CustomerJoinServiceTest {
         assertThat(catchThrowableOfType(() -> memberService.customerJoin(TENANT, 0L, "13800009001", null), BizException.class).getCode())
                 .isEqualTo(ErrorCode.BAD_REQUEST.getCode());
     }
+
+    @Test
+    void directAndDifferentBrandsShareAssetsButKeepRegistrationAndTenantBoundaries() {
+        when(orgFeignClient.getStore(103L)).thenReturn(store(103L,TENANT,0L));
+        when(orgFeignClient.getStore(104L)).thenReturn(store(104L,TENANT,12L));
+        when(orgFeignClient.getStore(201L)).thenReturn(store(201L,2L,0L));
+        String phone = "13800009004";
+        Long id = memberService.customerJoin(TENANT,103L,phone,"直属会员").getId();
+        jdbc.update("UPDATE mem_member SET points=120,balance=68.50 WHERE id=?",id);
+        for (long store : new long[]{101L,104L,103L}) {
+            MemberDtos.MemberBriefVO profile = memberService.customerJoin(TENANT,store,phone,null);
+            assertThat(profile.getId()).isEqualTo(id);
+            assertThat(profile.getPoints()).isEqualTo(120);
+            assertThat(profile.getBalance()).isEqualByComparingTo("68.50");
+        }
+        assertThat(jdbc.queryForObject("SELECT register_store_id FROM mem_member WHERE id=?",Long.class,id)).isEqualTo(103L);
+        assertThat(jdbc.queryForObject("SELECT brand_id FROM mem_member WHERE id=?",Long.class,id)).isZero();
+        MemberDtos.MemberBriefVO other = memberService.customerJoin(2L,201L,phone,null);
+        assertThat(other.getId()).isNotEqualTo(id);
+        assertThat(other.getPoints()).isZero();
+        assertThat(other.getBalance()).isEqualByComparingTo("0");
+    }
 }

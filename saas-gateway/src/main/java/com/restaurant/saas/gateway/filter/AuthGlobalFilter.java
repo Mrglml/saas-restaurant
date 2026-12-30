@@ -1,5 +1,7 @@
 package com.restaurant.saas.gateway.filter;
 
+import com.restaurant.saas.gateway.client.CurrentAccess;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import com.restaurant.saas.common.constant.HeaderNames;
 import com.restaurant.saas.common.context.TraceIdHolder;
 import com.restaurant.saas.common.context.UserContext;
@@ -38,8 +40,10 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
     ));
 
     private final String jwtSecret;
+    private final CurrentAccess access;
 
-    public AuthGlobalFilter(@Value("${saas.jwt.secret}") String jwtSecret) {
+    public AuthGlobalFilter(@Value("${saas.jwt.secret}") String jwtSecret, CurrentAccess access) {
+        this.access = access;
         this.jwtSecret = jwtSecret;
     }
 
@@ -72,7 +76,29 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             return reject(exchange, ErrorCode.UNAUTHORIZED, "凭证无效");
         }
 
-        ServerHttpRequest mutated = request.mutate().headers(h -> {
+        return access.load(ctx)
+                .map(java.util.Optional::of)
+                .defaultIfEmpty(java.util.Optional.empty())
+                .onErrorResume(e -> {
+                    if (e instanceof WebClientResponseException) {
+                        int code = ((WebClientResponseException)e).getRawStatusCode();
+                        if (code == 401 || code == 403) return Mono.just(java.util.Optional.of(new UserContext()));
+                    }
+                    return Mono.just(java.util.Optional.empty());
+                })
+                .flatMap(result -> {
+                    if (!result.isPresent()) return reject(exchange, ErrorCode.SERVICE_BUSY);
+                    UserContext current = result.get();
+                    if (!ctx.getTenantId().equals(current.getTenantId()) || !ctx.getUserId().equals(current.getUserId())
+                            || current.getRoleCodes().isEmpty()) {
+                        return reject(exchange, ErrorCode.UNAUTHORIZED, "账号权限已失效");
+                    }
+                    return forward(exchange,chain,current);
+                });
+    }
+
+    private Mono<Void> forward(ServerWebExchange exchange, GatewayFilterChain chain, UserContext ctx) {
+        ServerHttpRequest mutated = exchange.getRequest().mutate().headers(h -> {
             removeIdentityHeaders(h);
             h.set(HeaderNames.USER_ID, String.valueOf(ctx.getUserId()));
             h.set(HeaderNames.TENANT_ID, String.valueOf(ctx.getTenantId()));
@@ -80,6 +106,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             h.set(HeaderNames.ROLE_CODES, String.join(",", ctx.getRoleCodes()));
             if (ctx.getBrandId() != null) h.set(HeaderNames.BRAND_ID, String.valueOf(ctx.getBrandId()));
             h.set(HeaderNames.STORE_IDS, joinLongs(ctx.getStoreIds()));
+            if (ctx.getTenantMode() != null) h.set(HeaderNames.TENANT_MODE, ctx.getTenantMode());
             if (ctx.getDataScope() != null) h.set(HeaderNames.DATA_SCOPE, ctx.getDataScope());
             h.set(HeaderNames.PERMISSIONS, String.join(",", ctx.getPermissions()));
         }).build();
@@ -99,6 +126,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         h.remove(HeaderNames.ROLE_CODES);
         h.remove(HeaderNames.BRAND_ID);
         h.remove(HeaderNames.STORE_IDS);
+        h.remove(HeaderNames.TENANT_MODE);
         h.remove(HeaderNames.DATA_SCOPE);
         // 外部请求一律剥离权限点：仅由网关按 JWT claim 重新注入
         h.remove(HeaderNames.PERMISSIONS);

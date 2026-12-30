@@ -2,6 +2,7 @@ const TOKEN_KEY = 'saas_admin_token'
 const PROFILE_KEY = 'saas_admin_profile'
 
 export interface UserProfile {
+  tenantMode?: string
   userId: number
   tenantId: number
   username: string

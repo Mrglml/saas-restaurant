@@ -1,5 +1,6 @@
 package com.restaurant.saas.gateway.filter;
 
+import com.restaurant.saas.gateway.client.CurrentAccess;
 import com.restaurant.saas.common.constant.HeaderNames;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.util.JwtUtil;
@@ -20,7 +21,12 @@ class AuthGlobalFilterTest {
 
     private static final String SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    private final AuthGlobalFilter filter = new AuthGlobalFilter(SECRET);
+    private final CurrentAccess access = org.mockito.Mockito.mock(CurrentAccess.class);
+    private final AuthGlobalFilter filter = new AuthGlobalFilter(SECRET,access);
+    {
+        org.mockito.Mockito.when(access.load(org.mockito.Mockito.any())).thenAnswer(invocation ->
+                Mono.just((UserContext) invocation.getArgument(0)));
+    }
 
     private String token() {
         UserContext ctx = new UserContext();
@@ -128,5 +134,28 @@ class AuthGlobalFilterTest {
         filter.filter(internal, chain).block();
         assertThat(internal.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(holder[0]).isNull();
+    }
+
+    @Test
+    void liveAccessReplacesLoginSnapshot() {
+        UserContext current = JwtUtil.parse(SECRET,token());
+        current.setPermissions(Arrays.asList("org:store:list"));
+        current.setStoreIds(Arrays.asList(102L));
+        org.mockito.Mockito.doReturn(Mono.just(current)).when(access).load(org.mockito.Mockito.any());
+        ServerWebExchange[] output = new ServerWebExchange[1];
+        captured(MockServerHttpRequest.get("/api/org/stores")
+                .header(HeaderNames.AUTHORIZATION,"Bearer " + token()).build(),output);
+        assertThat(output[0].getRequest().getHeaders().getFirst(HeaderNames.PERMISSIONS)).isEqualTo("org:store:list");
+        assertThat(output[0].getRequest().getHeaders().getFirst(HeaderNames.STORE_IDS)).isEqualTo("102");
+    }
+
+    @Test
+    void unavailableAccessServiceDoesNotUseStalePermissions() {
+        org.mockito.Mockito.doReturn(Mono.error(new IllegalStateException("offline"))).when(access).load(org.mockito.Mockito.any());
+        MockServerWebExchange request = MockServerWebExchange.from(MockServerHttpRequest.get("/api/system/users")
+                .header(HeaderNames.AUTHORIZATION,"Bearer " + token()).build());
+        filter.filter(request, ignored -> { throw new AssertionError("unexpected forward"); }).block();
+        assertThat(request.getResponse().getStatusCode().value()).isEqualTo(
+                com.restaurant.saas.common.result.ErrorCode.SERVICE_BUSY.getHttpStatus());
     }
 }

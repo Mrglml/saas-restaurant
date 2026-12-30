@@ -4,6 +4,7 @@ export interface PageResult<T> {
 }
 
 export interface LoginResult {
+  tenantMode?: string
   accessToken: string
   tokenType: string
   expiresIn: number
@@ -77,6 +78,10 @@ export interface StoreVariant {
 }
 
 export interface StoreProductVO {
+  defaultName?: string
+  localName?: string
+  localHours?: string
+  localCategory?: string
   variants?: StoreVariant[]
   image?: string
   menuRules?: MenuRules

@@ -5,7 +5,7 @@
       <div class="toolbar">
         <el-button :disabled="!list.length" @click="exportPage">导出本页</el-button>
         <el-button v-if="canManage" @click="importVisible=true">批量导入</el-button>
-        <el-button v-if="canManage" type="primary" @click="openCreate">＋ 新建连锁商品</el-button>
+        <el-button v-if="canManage" type="primary" @click="openCreate">＋ {{ single ? '新建商品' : '新建连锁商品' }}</el-button>
       </div>
     </header>
     <div class="page-card">
@@ -24,8 +24,8 @@
           <el-option label="在售" :value="1" />
           <el-option label="停售" :value="0" />
         </el-select>
-        <el-select v-model="query.source" placeholder="连锁商品" style="width: 130px" @change="reload">
-          <el-option label="连锁商品" value="CHAIN" />
+        <el-select v-model="query.source" :placeholder="single ? '本店商品' : '连锁商品'" style="width: 130px" @change="reload">
+          <el-option :label="single ? '本店商品' : '连锁商品'" value="CHAIN" />
           <el-option label="门店自建" value="STORE" />
         </el-select>
         <el-button type="primary" @click="reload">查询</el-button>
@@ -53,7 +53,7 @@
             <div v-if="canManage && p.source==='CHAIN'" class="actions">
               <el-button link type="primary" @click="openEdit(p)">编辑</el-button>
               <el-button link type="primary" @click="openEdit(p,true)">复制</el-button>
-              <el-button link type="primary" @click="openDistribute(p)" :disabled="!p.status">铺货</el-button>
+              <el-button v-if="!single" link type="primary" @click="openDistribute(p)" :disabled="!p.status">铺货</el-button>
             </div>
           </div>
         </article>
@@ -82,7 +82,7 @@
         </el-table-column>
         <el-table-column label="来源" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.source === 'CHAIN' ? 'info' : 'warning'">{{ row.source === 'CHAIN' ? '连锁商品' : '门店自建' }}</el-tag>
+            <el-tag size="small" :type="row.source === 'CHAIN' ? 'info' : 'warning'">{{ row.source === 'CHAIN' ? (single ? '本店商品' : '连锁商品') : '门店自建' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="建议价" width="110">
@@ -110,7 +110,7 @@
             </template>
             <el-button link type="primary" @click="openSkus(row)">SKU</el-button>
             <el-button
-              v-if="canManage && row.source === 'CHAIN'"
+              v-if="!single && canManage && row.source === 'CHAIN'"
               link
               type="primary"
               :disabled="row.status !== 1"
@@ -143,8 +143,8 @@
       </div>
     </div>
 
-    <el-dialog v-model="importVisible" title="批量新建连锁商品" width="660px" :close-on-click-modal="false">
-      <p>从 Excel 复制以下五列，粘贴到这里。每行一款，最多 50 款。请勿包含表头。导入后需要另行铺货。</p>
+    <el-dialog v-model="importVisible" :title="single ? '批量新建商品' : '批量新建连锁商品'" width="660px" :close-on-click-modal="false">
+      <p>从 Excel 复制以下五列，粘贴到这里。每行一款，最多 50 款。请勿包含表头。{{ single ? '导入后自动加入本店，请设置库存。' : '导入后需要另行铺货。' }}</p>
       <p><b>编码　商品名称　单位　建议价　参考成本（可选）</b></p>
       <el-input type="textarea" v-model="paste" :rows="7" :disabled="saving" placeholder="请粘贴用制表符分隔的单元格" />
       <div class="muted">{{ lines.length }} 行待导入。已成功的行会移除，仅保留失败行。</div>
@@ -267,6 +267,7 @@ import CatalogEditor from './CatalogEditor.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+const single = computed(() => auth.profile?.tenantMode === 'SINGLE')
 const canManage = computed(() => auth.can('product:product:write') && auth.profile?.dataScope === 'ALL')
 const query = reactive({
   pageNum: 1,

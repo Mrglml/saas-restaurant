@@ -82,6 +82,7 @@ public class SeckillOrderService {
         if (existing != null) {
             return replay(existing, reqHash);
         }
+        support.checkOpen(tenantId, storeId);
 
         String orderNo = support.nextOrderNo();
         LocalDateTime now = LocalDateTime.now();

@@ -74,4 +74,12 @@ public class OrgLookupService {
         if (ctx.getStoreIds() != null && ctx.getStoreIds().contains(storeId)) return store;
         throw new BizException(ErrorCode.FORBIDDEN, "超出数据范围");
     }
+
+    public OrgStoreDTO requireOpen(Long tenant, Long storeId) {
+        OrgStoreDTO store = requireStore(tenant, storeId);
+        if (Integer.valueOf(0).equals(store.getBusinessStatus()) || Integer.valueOf(0).equals(store.getStatus())) {
+            throw new BizException(ErrorCode.BAD_REQUEST,"门店已打烊，暂不可下单");
+        }
+        return store;
+    }
 }

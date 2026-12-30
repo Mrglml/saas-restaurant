@@ -83,4 +83,12 @@ public class StoreProductController {
         storeProductService.updateVariant(UserContextHolder.require(), storeId, productId, variant);
         return R.ok(true);
     }
+
+    @PutMapping("/products/{productId}/settings")
+    @RequiresPermission("product:store:write")
+    public R<Boolean> settings(@PathVariable("storeId") Long store, @PathVariable("productId") Long product,
+                               @RequestBody ProductDtos.StoreSettings settings) {
+        storeProductService.saveSettings(UserContextHolder.require(), store, product, settings);
+        return R.ok(true);
+    }
 }

@@ -35,4 +35,10 @@ public class SystemInternalController {
     public void touchLoginSuccess(@PathVariable("userId") Long userId) {
         authService.touchLoginSuccess(userId);
     }
+
+    @GetMapping("/users/current")
+    public com.restaurant.saas.common.context.UserContext current(@RequestParam("tenantId") Long tenant,
+                                                                  @RequestParam("userId") Long user) {
+        return authService.current(tenant,user);
+    }
 }

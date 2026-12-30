@@ -94,4 +94,16 @@ public class OrgStoreLookupService {
             throw new BizException(ErrorCode.SERVICE_BUSY, "组织服务不可用");
         }
     }
+
+    public Long singleStore(Long tenantId) {
+        List<OrgStoreDTO> stores = orgFeignClient.listStores(null, null);
+        Long id = null;
+        if (stores != null) for (OrgStoreDTO store : stores) {
+            if (!tenantId.equals(store.getTenantId())) continue;
+            if (id != null) throw new BizException(ErrorCode.BAD_REQUEST, "单店商户存在多家门店，请核对组织配置");
+            id = store.getId();
+        }
+        if (id == null) throw new BizException(ErrorCode.BAD_REQUEST, "请先配置经营门店");
+        return id;
+    }
 }

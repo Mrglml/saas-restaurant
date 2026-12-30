@@ -1,7 +1,12 @@
 <template>
   <div class="page">
     <div class="page-card">
-      <div class="brand-row">
+      <div v-if="headquarters" class="toolbar">
+        <el-button v-if="auth.can('org:store:write')" type="primary" @click="openCreate(false)">新增门店</el-button>
+        <el-button v-if="auth.can('org:brand:write')" @click="openCreate(true)">新增品牌</el-button>
+        <span class="muted">门店可直属总部，也可加入品牌。新店默认打烊。</span>
+      </div>
+      <div v-if="brands.length" class="brand-row">
         <div class="brand-card" v-for="b in brands" :key="b.id">
           <div class="brand-name">{{ b.name }}</div>
           <div class="muted">品牌 ID {{ b.id }} · 编码 {{ b.code || '-' }}</div>
@@ -13,8 +18,9 @@
       </div>
 
       <div class="toolbar">
-        <span class="label">品牌</span>
-        <el-select v-model="brandId" clearable placeholder="全部品牌" style="width: 180px" @change="load">
+        <span class="label">门店归属</span>
+        <el-select v-model="brandId" clearable placeholder="全部门店" style="width: 180px" @change="load">
+          <el-option label="直属门店（无品牌）" :value="0" />
           <el-option v-for="b in brands" :key="b.id" :label="b.name" :value="b.id" />
         </el-select>
         <el-input
@@ -56,9 +62,12 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="148" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
+            <el-button v-if="headquarters && auth.can('org:store:write')" link type="primary" @click="toggle(row)">
+              {{ row.businessStatus ? '打烊' : '营业' }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -69,13 +78,28 @@
         <el-descriptions-item label="门店 ID">{{ detail.id }}</el-descriptions-item>
         <el-descriptions-item label="门店名称">{{ detail.name }}</el-descriptions-item>
         <el-descriptions-item label="编码">{{ detail.code }}</el-descriptions-item>
-        <el-descriptions-item label="所属品牌">{{ brandName(detail.brandId) }}（{{ detail.brandId }}）</el-descriptions-item>
+        <el-descriptions-item label="所属品牌">{{ brandName(detail.brandId) }}</el-descriptions-item>
         <el-descriptions-item label="地址">{{ detail.address || '-' }}</el-descriptions-item>
         <el-descriptions-item label="联系电话">{{ detail.contactPhone || '-' }}</el-descriptions-item>
         <el-descriptions-item label="营业状态">{{ detail.businessStatus === 1 ? '营业中' : '已打烊' }}</el-descriptions-item>
         <el-descriptions-item label="门店状态">{{ detail.status === 1 ? '启用' : '停用' }}</el-descriptions-item>
       </el-descriptions>
     </el-drawer>
+  <el-dialog v-model="creating" :title="brandForm ? '新增品牌' : '新增门店'" width="min(440px,94vw)">
+    <el-form label-position="top">
+      <el-form-item label="名称"><el-input maxlength="64" v-model.trim="name" /></el-form-item>
+      <template v-if="!brandForm">
+        <el-form-item label="门店编码"><el-input maxlength="32" v-model.trim="code" /></el-form-item>
+        <el-form-item label="归属">
+          <el-select v-model="parent">
+            <el-option label="直属总部" :value="0" />
+            <el-option v-for="b in brands.filter(b=>b.status===1)" :key="b.id" :value="b.id" :label="b.name" />
+          </el-select>
+        </el-form-item>
+      </template>
+    </el-form>
+    <template #footer><el-button type="primary" :loading="saving" @click="create">确认新增</el-button></template>
+  </el-dialog>
   </div>
 </template>
 
@@ -84,6 +108,38 @@ import { onMounted, ref } from 'vue'
 import { listBrands, listStores, getStore } from '@/api/org'
 import type { BrandVO, StoreVO } from '@/types'
 
+import { useAuthStore } from '@/stores/auth'
+import { post, put, errMsg } from '@/api/request'
+import { ElMessage, ElMessageBox } from 'element-plus'
+const auth = useAuthStore()
+const headquarters = auth.profile?.tenantMode === 'CHAIN' && auth.profile.dataScope === 'ALL'
+const creating = ref(false), brandForm = ref(false), saving = ref(false)
+const name = ref(''), code = ref(''), parent = ref(0)
+function openCreate(brand: boolean) {
+  brandForm.value = brand
+  name.value = code.value = ''
+  parent.value = 0
+  creating.value = true
+}
+async function create() {
+  if (!name.value || (!brandForm.value && !code.value)) return ElMessage.warning('请填写完整')
+  saving.value = true
+  try {
+    if (brandForm.value) await post('/org/brands',{name:name.value})
+    else await post('/org/stores',{name:name.value,code:code.value,brandId:parent.value})
+    creating.value = false
+    if (brandForm.value) brands.value = await listBrands()
+    else { brandId.value = undefined; keyword.value = ''; await load() }
+  } catch(e) { ElMessage.error(errMsg(e)) }
+  finally { saving.value = false }
+}
+async function toggle(row: StoreVO) {
+  if (!await ElMessageBox.confirm('确认调整 '+row.name+' 的营业状态？').then(()=>true,()=>false)) return
+  try {
+    await put('/org/stores/'+row.id+'/business?status='+(row.businessStatus ? 0 : 1),{})
+    await load()
+  } catch(e) { ElMessage.error(errMsg(e)) }
+}
 const brands = ref<BrandVO[]>([])
 const brandId = ref<number | undefined>(undefined)
 const keyword = ref('')
@@ -92,14 +148,14 @@ const loading = ref(false)
 
 function brandName(id: number | undefined) {
   const b = brands.value.find((x) => x.id === id)
-  return b ? b.name : id === 0 ? '-' : `品牌 ${id}`
+  return b ? b.name : id === 0 ? '直属门店' : `品牌 ${id}`
 }
 
 async function load() {
   loading.value = true
   try {
     const params: { brandId?: number; keyword?: string } = {}
-    if (brandId.value) params.brandId = brandId.value
+    if (brandId.value != null) params.brandId = brandId.value
     if (keyword.value) params.keyword = keyword.value
     list.value = await listStores(params)
   } finally {
