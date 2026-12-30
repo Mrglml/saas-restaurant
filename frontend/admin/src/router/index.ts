@@ -49,6 +49,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'AI 营销助手', permission: 'marketing:ai:use' }
       },
       {
+        path: 'ai/center',
+        name: 'ai-center',
+        component: () => import('@/views/ai/OperatingCenter.vue'),
+        meta: { title: 'AI 智能经营中心', permission: 'insight:ai:use' }
+      },
+      {
         path: 'ai/insight',
         name: 'ai-insight',
         component: () => import('@/views/ai/InsightAssistantView.vue'),

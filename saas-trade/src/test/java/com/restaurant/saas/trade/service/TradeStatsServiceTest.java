@@ -38,6 +38,18 @@ class TradeStatsServiceTest {
     @Autowired
     private com.restaurant.saas.trade.controller.BusinessReportController business;
 
+    @Autowired
+    private TradeInsightService insight;
+
+    @Test
+    void brandAndStoreMustBothMatch() {
+        String date=LocalDate.now().toString();
+        assertThat(insight.report(1L,date,date,"BRAND",11L,java.util.Collections.singletonList(102L))
+                .getCurrent().getOrderCount()).isZero();
+        assertThat(insight.report(1L,date,date,"BRAND",11L,java.util.Collections.singletonList(101L))
+                .getCurrent().getOrderCount()).isPositive();
+    }
+
     @Test
     void financeScopeAndRange() {
         String today=LocalDate.now().toString();

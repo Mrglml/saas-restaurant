@@ -18,6 +18,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class InsightDiagnosisRulesTest {
 
+    @Test
+    void refundAndTicketThresholds() {
+        InsightSnapshot s=snapshot();
+        InsightApiDtos.PeriodOverview cur=overview("400",10,"40",0,0,0);
+        cur.setRefundAmount(new BigDecimal("100"));
+        s.setTrade(trade(cur,overview("500",10,"50",0,0,0)));
+        assertThat(rules().diagnose(s).getAnomalies()).extracting("code").contains("REFUND_PRESSURE","TICKET_DROP");
+        cur.setRefundAmount(BigDecimal.ONE);
+        cur.setOrderCount(9);
+        assertThat(rules().diagnose(s).getAnomalies()).extracting("code").doesNotContain("REFUND_PRESSURE","TICKET_DROP");
+    }
+
     private InsightDiagnosisRules rules() {
         return new InsightDiagnosisRules(new InsightProperties());
     }
@@ -92,7 +104,7 @@ class InsightDiagnosisRulesTest {
 
         List<String> codes = new ArrayList<>();
         for (InsightDtos.AnomalyVO a : d.getAnomalies()) codes.add(a.getCode());
-        assertThat(codes).containsExactly("REVENUE_DROP", "REPEAT_LOW", "STORE_GAP", "SLOW_MOVING", "CHURN_HIGH", "COUPON_LOW");
+        assertThat(codes).containsExactly("REVENUE_DROP", "REPEAT_LOW", "TICKET_DROP", "STORE_GAP", "SLOW_MOVING", "CHURN_HIGH", "COUPON_LOW");
 
         // 营收下滑：20000 vs 26000 → -23.1%，超过预警线 2 倍（-20%）判为 HIGH
         InsightDtos.AnomalyVO revenue = d.getAnomalies().get(0);
@@ -101,21 +113,21 @@ class InsightDiagnosisRulesTest {
         assertThat(revenue.getEvidence()).contains("¥20,000.00").contains("¥26,000.00").contains("-23.1%");
 
         // 门店差距：4000 / 16000 = 25%，证据带门店名
-        InsightDtos.AnomalyVO storeGap = d.getAnomalies().get(2);
+        InsightDtos.AnomalyVO storeGap = d.getAnomalies().get(3);
         assertThat(storeGap.getTitle()).isEqualTo("门店营收差距偏大");
         assertThat(storeGap.getEvidence()).contains("湖滨店").contains("城西店").contains("25.0%");
 
         // 动销率：2 / 20 = 10%
-        InsightDtos.AnomalyVO slow = d.getAnomalies().get(3);
+        InsightDtos.AnomalyVO slow = d.getAnomalies().get(4);
         assertThat(slow.getEvidence()).contains("20 个").contains("2 个").contains("10.0%");
 
         // 沉睡率 40%：达到 2 倍预警线（20%）判为 HIGH
-        InsightDtos.AnomalyVO churn = d.getAnomalies().get(4);
+        InsightDtos.AnomalyVO churn = d.getAnomalies().get(5);
         assertThat(churn.getLevel()).isEqualTo("HIGH");
         assertThat(churn.getEvidence()).contains("200 人").contains("80 人").contains("40.0%").contains("30 天");
 
         // 券核销率 8% < 15%
-        InsightDtos.AnomalyVO coupon = d.getAnomalies().get(5);
+        InsightDtos.AnomalyVO coupon = d.getAnomalies().get(6);
         assertThat(coupon.getEvidence()).contains("50 张").contains("4 张").contains("8.0%");
 
         // 行动建议：每条异常对应一条；只有沉睡会员召回可转交营销 Agent 执行

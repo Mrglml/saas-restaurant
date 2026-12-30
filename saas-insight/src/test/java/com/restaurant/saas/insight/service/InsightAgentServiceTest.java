@@ -78,6 +78,35 @@ class InsightAgentServiceTest {
 
     @Autowired
     private InsightAgentService agentService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private InsightDataGateway gateway;
+
+    @Test
+    void gatewayLimitsStoreNamesAndRejectsMissingScope() {
+        InsightPeriod period = InsightPeriod.resolve("last_7_days");
+        assertThat(gateway.load(ctx(1L,"STORE","101"),period).getStoreNames()).containsOnlyKeys(101L);
+        assertThat(gateway.load(ctx(1L,null),period).getStoreNames()).isEmpty();
+        UserContext other=ctx(1L,"ALL");
+        other.setTenantId(2L);
+        assertThat(gateway.load(other,period).getStoreNames()).isEmpty();
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.restaurant.saas.insight.controller.OperatingCenterController center;
+
+    @Test
+    void operatingCenterRestrictsStoreAndTenant() {
+        UserContext limited=ctx(9001L,"STORE","101");
+        java.util.Map<String,Object> result=center.report(limited,"last_7_days",101L);
+        assertThat(result.get("stores").toString()).contains("湖滨店").doesNotContain("城西店");
+        assertThat(result).containsKeys("priorStores","priorProducts","diagnosis");
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,
+                ()->center.report(limited,"last_7_days",102L));
+        limited.setTenantId(2L);
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,
+                ()->center.report(limited,"last_7_days",101L));
+        org.junit.jupiter.api.Assertions.assertThrows(com.restaurant.saas.common.exception.BizException.class,
+                ()->center.report(ctx(1L,"BRAND"),"last_7_days",null));
+    }
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -292,9 +321,9 @@ class InsightAgentServiceTest {
         assertThat(report.path("productInsight").path("sellThroughRatePct").asDouble()).isEqualTo(10.0);
         assertThat(report.path("productInsight").path("topProducts")).hasSize(2);
 
-        // 规则诊断：六项异常按严重度与规则顺序输出；唯一可执行动作是沉睡会员召回券
+        // 规则诊断：七项异常按严重度与规则顺序输出；唯一可执行动作是沉睡会员召回券
         assertThat(codes(report.path("anomalies")))
-                .containsExactly("REVENUE_DROP", "REPEAT_LOW", "STORE_GAP", "SLOW_MOVING", "CHURN_HIGH", "COUPON_LOW");
+                .containsExactly("REVENUE_DROP", "REPEAT_LOW", "TICKET_DROP", "STORE_GAP", "SLOW_MOVING", "CHURN_HIGH", "COUPON_LOW");
         JsonNode actions = report.path("actions");
         assertThat(actions).hasSize(6);
         int executable = 0;
@@ -326,7 +355,7 @@ class InsightAgentServiceTest {
         assertThat(steps.get(4).path("tool").asText()).isEqualTo("get_product_insight");
         assertThat(steps.get(5).path("tool").asText()).isEqualTo("get_store_ranking");
         assertThat(steps.get(6).path("tool").asText()).isEqualTo("diagnose");
-        assertThat(steps.get(6).path("result").asText()).contains("命中 6 项异常").contains("1 条可一键转交营销 Agent 执行");
+        assertThat(steps.get(6).path("result").asText()).contains("命中 7 项异常").contains("1 条可一键转交营销 Agent 执行");
 
         // 落库：执行记录 + 报告 JSON + 运行时信息
         long runId = data.path("runId").asLong();
@@ -369,7 +398,8 @@ class InsightAgentServiceTest {
         assertThat(data.path("report").path("scopeLabel").asText()).isEqualTo("门店 湖滨店");
         JsonNode ranking = data.path("report").path("storeRanking");
         assertThat(ranking.get(0).path("storeName").asText()).isEqualTo("湖滨店");
-        assertThat(ranking.get(1).path("storeName").asText()).isEqualTo("城西店");
+        assertThat(ranking).hasSize(1);
+        assertThat(data.path("report").toString()).doesNotContain("城西店");
     }
 
     @Test

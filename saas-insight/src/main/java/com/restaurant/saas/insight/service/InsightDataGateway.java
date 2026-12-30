@@ -44,15 +44,22 @@ public class InsightDataGateway {
         this.props = props;
     }
 
+    public static void restrictRanking(InsightApiDtos.TradeReport report, List<Long> allowed) {
+        if (allowed == null || report.getStoreRanking() == null) return;
+        report.setStoreRanking(report.getStoreRanking().stream()
+                .filter(row -> row != null && allowed.contains(row.getStoreId()))
+                .collect(java.util.stream.Collectors.toList()));
+    }
+
     public InsightSnapshot load(UserContext ctx, InsightPeriod period) {
         InsightSnapshot s = new InsightSnapshot(period);
         Long tenantId = ctx.getTenantId();
-        String scope = ctx.getDataScope() == null ? "ALL" : ctx.getDataScope().trim().toUpperCase();
+        String scope = ctx.getDataScope() == null ? "" : ctx.getDataScope().trim().toUpperCase();
         boolean storeScope = "STORE".equals(scope) || "CUSTOM".equals(scope);
         Long brandId = "BRAND".equals(scope) ? ctx.getBrandId() : null;
         List<Long> storeIds = storeScope ? ctx.getStoreIds() : null;
 
-        if (storeScope && (storeIds == null || storeIds.isEmpty())) {
+        if (!"ALL".equals(scope) && brandId == null && (!storeScope || storeIds == null || storeIds.isEmpty())) {
             // 门店账号未绑定任何门店：范围内没有任何数据，直接返回零值快照（不发起跨服务调用）
             s.setTrade(zeroTrade(period));
             s.setMemberHealth(zeroHealth(period));
@@ -66,6 +73,7 @@ public class InsightDataGateway {
 
         try {
             InsightApiDtos.TradeReport r = tradeFeignClient.insightReport(tenantId, from, to, scope, brandId, storeIds);
+            if (storeScope && r != null) restrictRanking(r,storeIds);
             s.setTrade(r == null ? zeroTrade(period) : r);
         } catch (Exception e) {
             log.warn("[洞察] 交易指标获取失败 tenantId={} period={}: {}", tenantId, period.getKey(), e.getMessage());
@@ -97,7 +105,10 @@ public class InsightDataGateway {
             List<OrgStoreDTO> stores = orgFeignClient.listStores(storeIds, brandId);
             if (stores != null) {
                 for (OrgStoreDTO st : stores) {
-                    if (st != null && st.getId() != null && st.getName() != null) s.getStoreNames().put(st.getId(), st.getName());
+                    if (st == null || st.getId() == null || !tenantId.equals(st.getTenantId())) continue;
+                    if (brandId != null && !brandId.equals(st.getBrandId())) continue;
+                    if (storeScope && !storeIds.contains(st.getId())) continue;
+                    if (st.getName() != null) s.getStoreNames().put(st.getId(), st.getName());
                 }
             }
         } catch (Exception e) {

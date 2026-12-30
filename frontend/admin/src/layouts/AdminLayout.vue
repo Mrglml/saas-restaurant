@@ -134,6 +134,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     title: 'AI 助手',
     items: [
+      { path: '/ai/center', label: 'AI 智能经营中心', icon: markRaw(TrendCharts) },
       { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
       { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
       { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }

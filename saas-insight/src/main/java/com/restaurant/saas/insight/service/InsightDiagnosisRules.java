@@ -94,6 +94,29 @@ public class InsightDiagnosisRules {
             }
         }
 
+        // 支付原额 = 净营收 + 退款；避免小额单笔退款引起频繁误报。
+        BigDecimal refunded = cur.getRefundAmount();
+        if (refunded != null && refunded.compareTo(BigDecimal.valueOf(50)) >= 0 && cur.getPaidAmount()!=null) {
+            double share = refunded.doubleValue()/refunded.add(cur.getPaidAmount()).doubleValue();
+            if (share >= 0.10) {
+                add(d,"REFUND_PRESSURE",share>=0.25?"HIGH":"MEDIUM","退款占比较高",
+                        "退款 "+InsightFmt.money(refunded)+"，占原支付金额 "+InsightFmt.pct(share)+"（预警线 10%，退款至少 50 元）",
+                        "按门店和退款原因逐笔核对，区分退菜、缺货与重复下单，再确定改善措施",
+                        null,null,false,null);
+            }
+        }
+        if (cur.getOrderCount()>=10 && prev.getOrderCount()>=10 && prev.getAvgTicket()!=null
+                && prev.getAvgTicket().signum()>0 && cur.getAvgTicket()!=null) {
+            double ticketChange=InsightFmt.changePct(cur.getAvgTicket(),prev.getAvgTicket());
+            if(ticketChange<=-15) {
+                add(d,"TICKET_DROP","MEDIUM","客单价下滑",
+                        "本期 "+InsightFmt.money(cur.getAvgTicket())+"，上期 "+InsightFmt.money(prev.getAvgTicket())
+                                +"，变化 "+InsightFmt.signedPct(ticketChange)+"（两期均至少 10 单，降幅至少 15%）",
+                        "核对套餐占比、折扣和退款变化，可先在单店测试搭配销售并跟踪客单价",
+                        null,null,false,null);
+            }
+        }
+
         // 3) 期内无有效支付订单
         if (cur.getOrderCount() == 0) {
             add(d, "NO_SALES_DATA", "INFO", "期内暂无有效支付订单",

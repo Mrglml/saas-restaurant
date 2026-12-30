@@ -82,6 +82,10 @@ public class TradeInsightService {
         } else if ("BRAND".equals(scope)) {
             if (brandId == null) return out;
             qw.eq(TradeOrder::getBrandId, brandId);
+            if (storeIds != null) {
+                if (storeIds.isEmpty()) return out;
+                qw.in(TradeOrder::getStoreId, storeIds);
+            }
         } else if ("STORE".equals(scope) || "CUSTOM".equals(scope)) {
             if (storeIds == null || storeIds.isEmpty()) return out;
             qw.in(TradeOrder::getStoreId, storeIds);
