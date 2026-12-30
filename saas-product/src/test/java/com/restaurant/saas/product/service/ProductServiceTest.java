@@ -852,4 +852,112 @@ class ProductServiceTest {
         assertThat(jdbc.queryForList("SELECT store_id FROM prod_product_store WHERE product_id=?",Long.class,id))
                 .containsExactly(101L);
     }
+
+    @Autowired
+    private ReleaseService releases;
+
+    @Test
+    void releaseAtDemoScaleAndSelectionLifecycle() {
+        UserContext c=headquarters();
+        ReleaseService.Plan p=plan();
+        p.stores=new java.util.ArrayList<>();
+        p.products=new java.util.ArrayList<>();
+        for(long i=0;i<102;i++) p.stores.add(2000+i);
+        for(int from=0;from<102;from+=80) {
+            List<Long> ids=p.stores.subList(from,Math.min(from+80,102));
+            doReturn(ids.stream().map(i->storeDto(i,1L,i%2)).collect(java.util.stream.Collectors.toList()))
+                    .when(orgFeignClient).listStores(ids,null);
+        }
+        for(long i=0;i<133;i++) {
+            p.products.add(i+3000);
+            jdbc.update("INSERT INTO prod_product(id,tenant_id,source,name,suggest_price) VALUES(?,1,'CHAIN',?,19.90)",i+3000,"餐品"+i);
+        }
+        ReleaseService.Selection selection=new ReleaseService.Selection();
+        selection.name="区域门店";
+        selection.kind="STORE";
+        selection.ids=p.stores;
+        releases.save(c,selection);
+        long groupId=((Number)releases.selections(c).get(0).get("id")).longValue();
+        assertThat(releases.remove(c,groupId)).isTrue();
+        p.stamp=releases.preview(c,p).stamp;
+        long id=releases.publish(c,p);
+        assertThat(releases.preview(c,p).kept).isEqualTo(13566);
+        releases.undo(c,id);
+        assertThat(releases.preview(c,p).added).isEqualTo(13566);
+    }
+
+    private UserContext headquarters() {
+        UserContext c=all();
+        c.setTenantMode("CHAIN");
+        c.setPermissions(Collections.singletonList("product:product:write"));
+        return c;
+    }
+
+    private ReleaseService.Plan plan() {
+        ReleaseService.Plan p=new ReleaseService.Plan();
+        p.title="夏季菜单";
+        p.key=java.util.UUID.randomUUID().toString();
+        p.products=Arrays.asList(501L,502L);
+        p.stores=Arrays.asList(101L,103L);
+        doReturn(Arrays.asList(storeDto(101,1,1),storeDto(103,1,0)))
+                .when(orgFeignClient).listStores(p.stores,null);
+        return p;
+    }
+
+    @Test
+    void releaseSkipsOverridesAndReplaysAndUndoes() {
+        UserContext c=headquarters();
+        ReleaseService.Plan p=plan();
+        ReleaseService.Preview diff=releases.preview(c,p);
+        assertThat(diff.added).isEqualTo(2);
+        assertThat(diff.kept).isEqualTo(2);
+        assertThat(diff.differences).hasSize(1);
+        p.stamp=diff.stamp;
+        Long id=releases.publish(c,p);
+        assertThat(releases.publish(c,p)).isEqualTo(id);
+        assertThat(releases.detail(c,id).get("state")).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM prod_product_store WHERE store_id=103 AND stock=0",Integer.class)).isEqualTo(2);
+        releases.undo(c,id);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM prod_product_store WHERE store_id=103",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT price_override FROM prod_product_store WHERE store_id=101 AND product_id=501",Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void releaseResetsSelectedFieldsOnlyAndRejectsStaleSnapshot() {
+        UserContext c=headquarters();
+        ReleaseService.Plan p=plan();
+        p.reset=Arrays.asList("price","name");
+        p.stamp=releases.preview(c,p).stamp;
+        jdbc.update("UPDATE prod_product_store SET local_name='特供',local_category='小吃' WHERE store_id=101 AND product_id=501");
+        assertThat(catchThrowableOfType(()->releases.publish(c,p),BizException.class)).isNotNull();
+        p.stamp=releases.preview(c,p).stamp;
+        Long id=releases.publish(c,p);
+        String select="SELECT CONCAT(local_name,local_category,price_override,stock) FROM prod_product_store WHERE store_id=101 AND product_id=501";
+        assertThat(jdbc.queryForObject(select,String.class)).isEqualTo("小吃0100");
+        releases.undo(c,id);
+        assertThat(jdbc.queryForObject(select,String.class)).isEqualTo("特供小吃1100");
+    }
+
+    @Test
+    void releaseScopeAndScheduledExecution() {
+        UserContext c=headquarters();
+        ReleaseService.Plan p=plan();
+        c.setTenantMode("SINGLE");
+        assertThat(catchThrowableOfType(()->releases.preview(c,p),BizException.class)).isNotNull();
+        c.setTenantMode("CHAIN");
+        p.runAt=System.currentTimeMillis()+3600000;
+        p.stamp=releases.preview(c,p).stamp;
+        Long id=releases.publish(c,p);
+        assertThat(releases.detail(c,id).get("state")).isEqualTo("WAITING");
+        jdbc.update("UPDATE prod_release_job SET run_at=0 WHERE id=?",id);
+        releases.scheduled(id,c);
+        assertThat(releases.detail(c,id).get("state")).isEqualTo("DONE");
+        jdbc.update("UPDATE prod_product_store SET stock=10 WHERE store_id=103");
+        assertThat(catchThrowableOfType(()->releases.undo(c,id),BizException.class)).isNotNull();
+        p.stores=Arrays.asList(101L,201L);
+        assertThat(catchThrowableOfType(()->releases.preview(c,p),BizException.class)).isNotNull();
+        p.stores=Arrays.asList(101L,103L);
+        p.products=Collections.singletonList(503L);
+        assertThat(catchThrowableOfType(()->releases.preview(c,p),BizException.class)).isNotNull();
+    }
 }

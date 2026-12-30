@@ -201,6 +201,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     title: '组织与系统',
     items: [
+      { path: '/product/releases', label: '连锁运营中心', icon: markRaw(OfficeBuilding) },
       { path: '/org/stores', label: '门店与品牌', icon: markRaw(OfficeBuilding) },
       {
         path: '/system',
@@ -222,7 +223,11 @@ const section = computed(() => MENU_GROUPS.find(g => g.items.some(i => i.path ==
 const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
-    items: g.items.filter((item) => !(auth.profile?.tenantMode === 'SINGLE' && item.path === '/org/stores') && (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission))
+    items: g.items.filter((item) => {
+      if (item.path === '/product/releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return false
+      if (item.path === '/org/stores' && auth.profile?.tenantMode === 'SINGLE') return false
+      return (g.title + item.label).toLowerCase().includes(filter.value.trim().toLowerCase()) && auth.can(router.resolve(item.path).meta.permission)
+    })
   })).filter((g) => g.items.length > 0)
 )
 
