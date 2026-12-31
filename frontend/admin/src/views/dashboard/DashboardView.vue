@@ -1,32 +1,33 @@
 <template>
   <div class="page overview">
     <section class="welcome">
-      <div>
-        <p>{{ dateLabel }}</p>
-        <h1>{{ greeting }}，{{ auth.profile?.displayName || auth.profile?.username }}</h1>
-        <div class="context">
+      <div class="copy">
+        <div class="date"><el-icon><Calendar /></el-icon>{{ dateLabel }}
           <span v-if="auth.profile?.brandId">品牌 {{ auth.profile.brandId }}</span>
           <span v-if="auth.profile?.storeIds?.length">门店 {{ auth.profile.storeIds.join('、') }}</span>
           <span v-else-if="stores !== undefined">{{ stores }} 家门店</span>
-          <span v-if="stats">今日 {{ stats.todayOrders }} 笔订单</span>
-          <span v-if="stats">今日支付 ¥{{ money(stats.todayPaidAmount) }}</span>
+        </div>
+        <h1>{{ greeting }}，{{ displayName }}</h1>
+        <div v-if="stats" class="context">
+          <span>今日支付 <b>¥{{ money(stats.todayPaidAmount) }}</b></span>
+          <span>今日订单 <b>{{ stats.todayOrders }}</b> 笔</span>
         </div>
       </div>
-      <img src="@/assets/storefront.svg" alt="" />
+      <img src="@/assets/kitchen.webp" alt="" />
     </section>
     <div class="heading">
       <h2>经营概览</h2>
-      <el-button :icon="Refresh" :loading="loading" @click="load" size="small">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" @click="load" text>刷新数据</el-button>
     </div>
     <p v-if="failed" role="alert">部分数据加载失败，请稍后刷新。</p>
     <section v-if="cards.length" class="metrics">
       <router-link v-for="c in cards" :key="c.label" :to="c.path" class="tile">
-        <span><el-icon><component :is="c.icon" /></el-icon>{{ c.label }}</span>
+        <span><el-icon class="symbol"><component :is="c.icon" /></el-icon>{{ c.label }}<el-icon class="go"><TopRight /></el-icon></span>
         <strong>{{ c.value ?? '—' }}</strong>
       </router-link>
     </section>
     <div class="columns">
-      <section v-if="stats" class="tile chart">
+      <section v-if="stats" class="tile chart" :class="{ volume:metric === 'orderCount' }">
         <div class="heading">
           <h2>近 7 天趋势</h2>
           <el-radio-group v-model="metric" size="small">
@@ -34,19 +35,36 @@
             <el-radio-button value="orderCount">订单数</el-radio-button>
           </el-radio-group>
         </div>
-        <div class="bars">
-          <div v-for="d in days" :key="d.date" class="day">
-            <span>{{ metric === 'paidAmount' ? '¥' : '' }}{{ d.value.toLocaleString('zh-CN') }}</span>
-            <i :style="{ height: (d.value / max * 73) + '%' }"></i>
-            <small>{{ d.date.slice(5).replace('-', '/') }}</small>
+        <div v-if="days.length" class="plot" @mouseleave="focusDay = null">
+          <div v-for="n in 5" :key="n" class="grid-line" :style="{bottom:(n-1)*25+'%'}">
+            <span>{{ tick((n-1)*max/4) }}</span>
           </div>
+          <svg v-if="days.length > 1" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
+                <stop stop-color="currentColor" stop-opacity=".25" />
+                <stop offset="1" stop-color="currentColor" stop-opacity=".02" />
+              </linearGradient>
+            </defs>
+            <path :d="curve + ' L600 100 H0 Z'" fill="url(#salesFill)" />
+            <path :d="curve" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+          </svg>
+          <button v-for="(d,i) in days" :key="d.date" class="day" :class="{ selected: selected === i }"
+            :style="{left: d.x / 6 + '%', '--point': d.y + '%', width: 'min(64px, ' + 100/days.length + '%)'}"
+            :aria-label="d.date + ' ' + formatDay(d.value)" @mouseenter="focusDay = i" @focus="focusDay = i"
+            @blur="focusDay = null" @click="focusDay = i">
+            <i></i>
+            <span v-if="selected === i" :class="{ last:i === days.length-1, first:i === 0 }">{{ formatDay(d.value) }}</span>
+            <small>{{ d.date.slice(-5).replace('-', '/') }}</small>
+          </button>
         </div>
+        <el-empty v-else description="暂无趋势数据" :image-size="72" />
       </section>
       <section v-if="links.length" class="tile quick">
         <h2>常用功能</h2>
         <div class="links">
           <router-link v-for="l in links" :key="l.path" :to="l.path">
-            <el-icon><component :is="l.icon" /></el-icon>{{ l.label }}
+            <el-icon class="symbol"><component :is="l.icon" /></el-icon>{{ l.label }}
           </router-link>
         </div>
       </section>
@@ -75,7 +93,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Coin, List, User, Promotion, Grid, Shop, Ticket, CircleCheck, Refresh, Goods, TrendCharts } from '@element-plus/icons-vue'
+import { Calendar, TopRight, Dish, Coin, List, User, Promotion, Grid, Shop, Ticket, CircleCheck, Refresh, Goods, TrendCharts } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { pageMembers } from '@/api/member'
 import { listStores } from '@/api/org'
@@ -86,7 +104,12 @@ import { statusType, statusLabel } from '@/utils/orderStatus'
 
 const auth = useAuthStore()
 const router = useRouter()
-const allowed = (path: string) => auth.can(router.resolve(path).meta.permission)
+const displayName = computed(() => (auth.profile?.displayName || auth.profile?.username || '').replace(/（[^）]+）$/, ''))
+function allowed(path: string) {
+  if (!auth.available(path) || !auth.can(router.resolve(path).meta.permission)) return false
+  if (path === '/trade/pos' && !auth.can('trade:table:list')) return false
+  return !['/trade/pos','/trade/kitchen'].includes(path) || auth.can('trade:order:list')
+}
 const now = ref(new Date())
 const dateLabel = computed(() => now.value.toLocaleDateString('zh-CN', { month:'long', day:'numeric', weekday:'long' }))
 const greeting = computed(() => now.value.getHours() < 12 ? '上午好' : now.value.getHours() < 18 ? '下午好' : '晚上好')
@@ -101,8 +124,26 @@ const activities = ref<number>()
 const coupons = ref<number>()
 const stores = ref<number>()
 const metric = ref<'paidAmount' | 'orderCount'>('paidAmount')
-const days = computed(() => (stats.value?.daily ?? []).map(d => ({ date:d.date, value:Number(d[metric.value]) })))
-const max = computed(() => Math.max(1, ...days.value.map(d => d.value)))
+const focusDay = ref<number | null>(null)
+const series = computed(() => (stats.value?.daily ?? []).map(d => ({ date:d.date, value:Number(d[metric.value]) })))
+const selected = computed(() => focusDay.value ?? series.value.length-1)
+const max = computed(() => {
+  const peak = Math.max(1, ...series.value.map(d => d.value))
+  const unit = Math.max(1, 10 ** Math.floor(Math.log10(peak / 4)))
+  return Math.ceil(peak / 4 / unit) * unit * 4
+})
+const tick = (value: number) => value >= 10000 ? (value / 10000) + '万' : value
+const formatDay = (value: number) => metric.value === 'paidAmount' ? '¥' + money(String(value)) : value + ' 笔'
+const days = computed(() => series.value.map((d,i,list) => ({
+  ...d, x:600 * i / Math.max(1,list.length-1), y:100 - 100 * d.value / max.value
+})))
+// 水平控制点保证曲线不越过两日数据的上下界。
+const curve = computed(() => days.value.map(({x,y},i,list) => {
+  if (!i) return 'M0 ' + y
+  const prev = list[i-1]
+  const mid = (prev.x + x)/2
+  return ['C',mid,prev.y,mid,y,x,y].join(' ')
+}).join(' '))
 const cards = computed(() => [
   { path:'/report', label:'累计支付金额', icon:Coin, value:stats.value && '¥' + money(stats.value.paidAmount) },
   { path:'/trade/orders', label:'累计订单', icon:List, value:total.value },
@@ -111,15 +152,17 @@ const cards = computed(() => [
   { path:'/marketing/coupons', label:'已发优惠券', icon:Ticket, value:coupons.value }
 ].filter(c => allowed(c.path)))
 const links = computed(() => [
+  { path:'/trade/pos', label:'堂食收银', icon:Coin },
+  { path:'/trade/kitchen', label:'后厨看板', icon:Dish },
   { path:'/trade/orders', label:'订单管理', icon:List },
   { path:'/trade/tables', label:'桌台码', icon:Grid },
-  { path:'/trade/redeem', label:'核销台', icon:CircleCheck },
   { path:'/product/store-products', label:'门店商品', icon:Shop },
   { path:'/member/members', label:'会员管理', icon:User },
+  { path:'/trade/redeem', label:'核销台', icon:CircleCheck },
   { path:'/marketing/coupons', label:'优惠券', icon:Ticket },
   { path:'/product/products', label:'连锁商品', icon:Goods },
   { path:'/report', label:'数据报表', icon:TrendCharts }
-].filter(l => allowed(l.path)).slice(0,6))
+].filter(l => allowed(l.path)).slice(0,8))
 
 async function load() {
   if (loading.value) return
@@ -144,57 +187,101 @@ onMounted(load)
 </script>
 
 <style scoped>
-.overview { max-width:1600px; margin:auto; font-size:14px; }
-.welcome { display:flex; align-items:center; background:linear-gradient(105deg,#fff4d5,#f6f4d9 55%,#d6edd5); border-radius:20px; position:relative; padding:24px 34% 24px 30px; min-height:168px; overflow:hidden; }
-.welcome img { position:absolute; right:4%; bottom:-5%; height:108%; max-width:36%; object-fit:contain; object-position:bottom; }
-.welcome p { margin:0; color:#746037; font-weight:500; }
-h1 { font-size:clamp(22px,2vw,32px); margin:12px 0 16px; color:#144c3c; overflow-wrap:anywhere; }
-.context { display:flex; flex-wrap:wrap; gap:6px 18px; color:#4c5b47; font-size:13px; }
-.heading { display:flex; align-items:center; justify-content:space-between; margin:24px 0 14px; }
-h2 { margin:0; font-size:17px; }
+.overview { max-width:1640px; margin:auto; font-size:14px; }
+.welcome {
+  position:relative;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  min-height:clamp(156px,12.5vw,200px);
+  border-radius:18px;
+  background:linear-gradient(110deg,#fff1da,#ffeac9 65%);
+}
+.welcome img {
+  position:absolute;
+  right:0;
+  bottom:0;
+  height:100%;
+  max-width:52%;
+  object-fit:cover;
+  object-position:55% bottom;
+  mask-image:linear-gradient(90deg,transparent,#000 16%);
+}
+.copy { padding:20px 0 20px 3%; max-width:50%; }
+.date,.context { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; color:#785135; }
+.date span,.context span+span { border-left:1px solid #af733857; padding-left:14px; margin-left:8px; }
+h1 { font-size:clamp(24px,2.15vw,36px); margin:10px 0 14px; overflow-wrap:anywhere; }
+.context b { margin-left:4px; color:#3d281b; font-size:18px; font-variant-numeric:tabular-nums; }
+.heading { display:flex; align-items:center; justify-content:space-between; margin:14px 0 9px; }
+.heading .el-button { padding-inline:10px; color:var(--app-text-secondary); font-size:13px; }
+.heading .el-button:hover { color:var(--app-primary); background:#fff; }
+h2 { font-size:17px; margin:0; }
 .tile { background:white; border:1px solid var(--app-border); border-radius:16px; padding:20px; box-shadow:var(--app-shadow-card); min-width:0; }
 a { text-decoration:none; font-size:13px; }
-.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:14px; }
-.metrics .tile { display:grid; gap:14px; transition:box-shadow .2s; }
-.metrics .tile:hover { box-shadow:var(--app-shadow-hover); border-color:#b8d3c4; }
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:14px; }
+.metrics .tile { display:grid; gap:11px; padding:16px 18px; transition:border-color .2s, box-shadow .2s; }
+.metrics .tile:hover { box-shadow:var(--app-shadow-hover); border-color:var(--el-color-primary-light-7); }
 .metrics span { display:flex; gap:9px; align-items:center; color:var(--app-text-secondary); }
-.el-icon { background:#e3f3eb; color:#16775d; width:32px; height:32px; border-radius:10px; font-size:18px; }
-a:nth-child(2) .el-icon,a:nth-child(6) .el-icon { background:#fff1d5;color:#a26015; }
-a:nth-child(3) .el-icon { background:#e5effe;color:#456aa6; }
-a:nth-child(4) .el-icon { background:#ffebe1;color:#bd5d32; }
-a:nth-child(5) .el-icon { background:#f2eafe;color:#8052ac; }
-strong { color:var(--app-text); font-size:clamp(21px,1.8vw,29px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.columns { margin-top:18px; display:grid; grid-template-columns:1.8fr 1fr; gap:18px; }
-.tile .heading { margin:0 0 18px; }
+.go { margin-left:auto; color:#a6a7a2; }
+.metrics a:hover .go { color:var(--app-primary); }
+.symbol { background:#ffede2; color:#dc4717; width:31px; height:31px; border-radius:10px; font-size:18px; transition:transform .2s; }
+a:nth-child(2) .symbol,a:nth-child(5) .symbol { background:#fff4d9; color:#b67510; }
+a:nth-child(3) .symbol,a:nth-child(7) .symbol { background:#e4f5ee; color:#198561; }
+a:nth-child(4) .symbol,a:nth-child(8) .symbol { background:#f0eaff; color:#7952c0; }
+a:nth-child(6) .symbol,.metrics a:nth-child(5) .symbol { background:#e8f1ff; color:#3e72c6; }
+strong { color:var(--app-text); font-size:clamp(22px,1.9vw,30px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.columns { display:grid; grid-template-columns:1.65fr 1fr; gap:16px; margin-top:16px; }
+.tile .heading { margin:0 0 16px; }
 .recent, .quick:first-child, .chart:not(:has(+ .quick)) { grid-column:1/-1; }
-.links { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:18px; }
-.links a { display:grid; justify-items:center; gap:9px; padding:9px 0; color:var(--app-text); border-radius:12px; }
+.quick { display:flex; flex-direction:column; }
+.links { flex:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:16px -10px -8px; }
+.links a { display:grid; align-content:center; justify-items:center; gap:9px; padding:12px 0; color:var(--app-text); border-radius:12px; }
 .links a:only-child { grid-column:1/-1; }
-.links a:hover { background:var(--app-bg); color:var(--app-primary); }
-.links .el-icon { height:40px; width:40px; font-size:21px; border-radius:13px; }
-.bars { overflow-x:auto; height:175px; display:flex; background:repeating-linear-gradient(0deg,transparent 0 42px,#edf2ee 42px 43px); }
-.day { flex:1; min-width:max-content; padding:0 3px; display:flex; flex-direction:column; align-items:center; justify-content:end; gap:7px; font-size:12px; color:var(--app-primary); }
-.day i { background:#79b69b; border-radius:6px 6px 0 0; width:48%; max-width:42px; }
-.day:last-child i, .day:hover i { background:var(--app-primary); }
-.day small { font-size:11px; color:var(--app-text-muted); }
-@media(max-width:1120px) {
- .metrics { gap:10px; }
- .metrics .tile { padding:14px; }
- .columns { grid-template-columns:1fr; }
- .links { grid-template-columns:repeat(6,1fr); }
+.links a:hover { background:var(--app-surface-alt); color:var(--app-primary); }
+.links a:hover .symbol { transform:translateY(-2px); }
+.links .symbol { height:42px; width:42px; font-size:22px; border-radius:14px; }
+.chart { --series:#ef5a21; }
+.chart.volume { --series:#138064; }
+.chart :deep(.el-radio-group) { padding:3px; border-radius:9px; background:var(--app-bg); }
+.chart :deep(.el-radio-button__inner) { border:none; background:none; box-shadow:none; color:var(--app-text-secondary); border-radius:7px; padding:6px 12px; }
+.chart :deep(.is-active .el-radio-button__inner) { background:white; box-shadow:0 1px 4px #2b21131c; color:var(--app-text); font-weight:600; }
+.plot { margin:34px 26px 31px 50px; height:142px; position:relative; color:var(--series); }
+.plot svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.grid-line { position:absolute; width:100%; border-top:1px dashed #e9e9e6; }
+.grid-line span,.day small { font-size:12px; color:var(--app-text-muted); position:absolute; white-space:nowrap; }
+.grid-line span { right:calc(100% + 12px); transform:translateY(-50%); }
+.day { position:absolute; height:100%; transform:translateX(-50%); background:none; border:none; padding:0; color:inherit; }
+.day small { top:calc(100% + 12px); left:50%; transform:translateX(-50%); }
+.day i { position:absolute; top:var(--point); left:50%; transform:translate(-50%,-50%); width:8px; height:8px; background:white; border:2px solid; border-radius:50%; }
+.day.selected i { background:currentColor; border-color:white; box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent); width:12px; height:12px; }
+.day span { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% - var(--point) + 12px); white-space:nowrap; font-size:12px; font-weight:600; background:white; box-shadow:0 2px 12px #52270614; padding:4px 8px; border-radius:6px; }
+.day .last { transform:translateX(calc(-100% + 16px)); }
+.day .first { transform:translateX(-16px); }
+@media(max-width:1150px) {
+ .columns { grid-template-columns:1.45fr 1fr; }
+ .links a { font-size:12px; }
+ .metrics { gap:9px; }
+ .metrics .tile { padding:14px 12px; }
+ .go { display:none; }
 }
 @media(max-width:760px) {
  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .metrics .tile:first-child:nth-last-child(odd) { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; }
- .welcome { padding:20px 16px; min-height:150px; }
- .welcome img { max-width:42%; right:-1%; bottom:0; }
- .context { flex-direction:column; font-size:12px; max-width:58%; }
+ .copy { padding:18px 14px; max-width:75%; z-index:1; }
+ .welcome { min-height:132px; }
+ .welcome img { max-width:45%; height:auto; mask-image:linear-gradient(90deg,transparent,black 32%); }
+ .context { display:grid; gap:4px; }
+ .context span+span { border:0; padding:0; margin:0; }
+ .date,.context { font-size:12px; }
+ .context b { font-size:14px; }
+ h1 { font-size:20px; margin:8px 0; }
+ .context { max-width:80%; }
  .columns { gap:12px; margin-top:12px; grid-template-columns:minmax(0,1fr); }
  .tile { padding:14px; }
- .links { grid-template-columns:repeat(3,1fr); }
- .bars { height:144px; overflow-x:auto; }
- .day { min-width:max-content; font-size:10px; }
- h2 { font-size:15px; }
- .heading { margin:16px 0 12px; }
+ .plot { height:124px; margin:38px 18px 30px 39px; }
+ .grid-line span { right:calc(100% + 7px); }
+ .day small,.grid-line span { font-size:10px; }
+ .heading { margin:8px 0; }
+ h2 { font-size:16px; }
 }
 </style>

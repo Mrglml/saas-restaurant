@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import DishImage from './DishImage.vue'
 import { checkoutKeys, paymentConfirmed } from './checkout.mjs'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   ApiError,
   calculate,
@@ -38,6 +39,14 @@ const menu = ref<MenuVO | null>(null)
 const menuLoading = ref(false)
 const menuError = ref('')
 const activeCat = ref(0)
+const searching = ref(false)
+const keyword = ref('')
+const dishSearch = ref<HTMLInputElement>()
+function toggleSearch() {
+  keyword.value = ''
+  searching.value = !searching.value
+  if (searching.value) nextTick(() => dishSearch.value?.focus())
+}
 
 interface CartItem {
   choices: string[]
@@ -68,6 +77,7 @@ const guestCount = ref(2)
 const remark = ref('')
 const calc = ref<CalcVO | null>(null)
 const calcLoading = ref(false)
+const payableText = computed(() => calcLoading.value ? '计算中…' : calc.value ? '¥' + money(calc.value.payableAmount) : '—')
 const selectedCouponId = ref(0)
 const usePointsOn = ref(false)
 const pointsInput = ref(0)
@@ -96,8 +106,17 @@ function toast(msg: string) {
 const member = computed(() => (session.value && session.value.memberId > 0 && session.value.member ? session.value.member : null))
 const categories = computed<MenuCategory[]>(() => menu.value?.categories || [])
 const activeProducts = computed<MenuProduct[]>(() => {
+  const query = keyword.value.trim().toLowerCase()
+  if (query) {
+    return categories.value.flatMap(c => c.products || []).filter(p => p.name.toLowerCase().includes(query))
+  }
   const c = categories.value.find((x) => x.id === activeCat.value) || categories.value[0]
   return c ? c.products || [] : []
+})
+const quantities = computed(() => {
+  const qty = new Map<number,number>()
+  for (const item of cart.value) qty.set(item.productId, (qty.get(item.productId) || 0) + item.qty)
+  return qty
 })
 const cartCount = computed(() => cart.value.reduce((s, i) => s + i.qty, 0))
 const cartTotal = computed(() => cart.value.reduce((s, i) => s + i.unitPrice * i.qty, 0))
@@ -598,7 +617,7 @@ onMounted(() => {
 
     <!-- 需要扫码 -->
     <div v-else-if="phase === 'needScan'" class="center-page scan-page">
-      <img class="scan-art" src="./soup.svg" alt="" />
+      <div class="scan-art"><img src="./soup.svg" alt="" /></div>
       <h1>扫码点餐</h1>
       <p class="muted">{{ scanError || '请扫描餐桌上的二维码进入点餐' }}</p>
       <button class="btn primary" @click="enterMenu">重新进入</button>
@@ -607,12 +626,12 @@ onMounted(() => {
     <!-- 菜单 -->
     <div v-else-if="phase === 'menu'" class="menu-page">
       <header class="topbar store-bar">
-          <img class="store-icon" src="./soup.svg" alt="" />
+        <img class="store-icon" src="./soup.svg" alt="" />
         <div class="store-main">
           <div class="store-name">{{ session?.storeName || '门店' }}</div>
           <div class="store-sub">
             <span class="table-tag">{{ session?.tableNo }} 号桌</span>
-            <span v-if="session?.tableName" class="muted">{{ session.tableName }}</span>
+            <span v-if="session?.tableName && session.tableName !== session.tableNo" class="muted">{{ session.tableName }}</span>
             <span v-if="session?.capacity" class="muted">· {{ session.capacity }} 人桌</span>
           </div>
         </div>
@@ -620,7 +639,16 @@ onMounted(() => {
           {{ session.member?.name || '会员' }}
         </button>
         <button v-else-if="session?.memberLoginEnabled" class="member-chip guest" @click="openLogin">会员登录</button>
+        <button class="search-toggle" aria-label="搜索菜品" :aria-expanded="searching" @click="toggleSearch">
+          <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>
+          </svg>
+        </button>
       </header>
+      <div v-if="searching" class="dish-search">
+        <input ref="dishSearch" v-model="keyword" type="search" placeholder="搜索全部分类的菜品" aria-label="菜品名称" @keydown.esc="toggleSearch" />
+        <button @click="toggleSearch">取消</button>
+      </div>
       <button v-if="lastOrderNo" class="order-pill" @click="viewLastOrder">
         查看当前订单 · {{ lastOrderNo.slice(-6) }}
       </button>
@@ -638,29 +666,30 @@ onMounted(() => {
           <p class="muted">门店暂未上架商品</p>
         </div>
         <div v-else class="menu-wrap">
-          <aside class="cat-nav">
+          <nav v-if="!keyword.trim()" aria-label="菜品分类" class="cat-nav">
             <button
               v-for="c in categories"
               :key="c.id"
               class="cat-item"
+              :aria-pressed="c.id === activeCat"
               :class="{ active: c.id === activeCat }"
               @click="activeCat = c.id"
             >
               {{ c.name }}
             </button>
-          </aside>
-          <main class="prod-list">
+          </nav>
+          <main class="prod-list" :key="keyword.trim() || activeCat">
+            <p v-if="!activeProducts.length" class="empty-text">{{ keyword.trim() ? '没找到这道菜，试试其他关键词' : '该分类暂无菜品' }}</p>
             <div v-for="p in activeProducts" :key="p.productId" class="prod-card" :class="{ soldout: p.soldOut }">
-              <div class="prod-thumb">
-                <img v-if="p.image" :src="p.image" alt="" loading="lazy" />
-                <img v-else src="./soup.svg" alt="" class="placeholder" />
-              </div>
+              <button class="prod-thumb" :aria-label="'查看' + p.name" @click="pickProduct(p,true)">
+                <DishImage :image="p.image" :name="p.name" />
+              </button>
               <div class="prod-info">
                 <button class="prod-name" @click="pickProduct(p,true)">{{ p.name }}</button>
                   <div v-if="p.menuRules?.description" class="dish-copy">{{ p.menuRules.description }}</div>
                 <div class="prod-spec">
                   <span v-if="p.spec">{{ p.spec }}</span>
-                  <span v-if="p.unit">/{{ p.unit }}</span>
+                  <span v-if="p.unit && p.unit !== p.spec">/ {{ p.unit }}</span>
                   <span v-if="p.stock && p.stock > 0 && p.stock <= 5" class="low-stock">仅剩 {{ p.stock }} 份</span>
                 </div>
                 <div class="prod-tags">
@@ -670,7 +699,8 @@ onMounted(() => {
                 </div>
                 <div class="prod-bottom">
                   <span class="price">{{ priceLabel(p) }}</span>
-                  <button v-if="!p.soldOut" class="add-btn" :aria-label="'选择' + p.name" @click="pickProduct(p)">
+                  <span v-if="quantities.has(p.productId)" class="chosen-qty">已选 {{ quantities.get(p.productId) }}</span>
+                  <button v-if="!p.soldOut" class="add-btn" :class="{ choose: configurable(p) }" :aria-label="'选择' + p.name" @click="pickProduct(p)">
                     {{ configurable(p) ? '选规格' : '＋' }}
                   </button>
                 </div>
@@ -688,13 +718,13 @@ onMounted(() => {
           </svg>
           <span v-if="cartCount > 0" class="badge">{{ cartCount }}</span>
         </button>
-        <div class="cart-total" @click="cartOpen = cart.length > 0">
+        <button class="cart-total" @click="cartOpen = cart.length > 0">
           <template v-if="cartCount > 0">
             <span class="amount">¥{{ money(cartTotal) }}</span>
             <span class="sub">共 {{ cartCount }} 件</span>
           </template>
           <span v-else class="sub">还没选菜哦</span>
-        </div>
+        </button>
         <button class="checkout-btn" :disabled="!cartCount" @click="openCheckout">去结算</button>
       </div>
     </div>
@@ -804,10 +834,10 @@ onMounted(() => {
       <div class="sheet">
         <div class="sheet-head">
           <div class="sheet-title">{{ skuSheet.product.name }}</div>
-          <button class="close" @click="skuSheet.show = false">×</button>
+          <button class="close" aria-label="关闭" @click="skuSheet.show = false">×</button>
         </div>
         <div class="sheet-body">
-          <img v-if="skuSheet.product.image" class="dish-cover" :src="skuSheet.product.image" alt="" />
+          <DishImage class="dish-cover" :image="skuSheet.product.image" :name="skuSheet.product.name" />
           <p v-if="skuSheet.product.menuRules?.description">{{ skuSheet.product.menuRules.description }}</p>
           <div v-if="(skuSheet.product.skus || []).length" class="opt-group">
             <div class="opt-label">规格</div>
@@ -854,11 +884,12 @@ onMounted(() => {
         <div class="sheet-head">
           <div class="sheet-title">购物车</div>
           <button v-if="cart.length" class="clear-btn" @click="clearCart">清空</button>
-          <button class="close" @click="cartOpen = false">×</button>
+          <button class="close" aria-label="关闭" @click="cartOpen = false">×</button>
         </div>
         <div class="sheet-body">
           <div v-if="!cart.length" class="empty-text">购物车是空的</div>
           <div v-for="it in cart" :key="it.key" class="cart-row">
+            <DishImage class="cart-image" :image="it.image" :name="it.name" />
             <div class="cr-main">
               <div class="cr-name">{{ it.name }}</div>
               <div class="cr-spec">
@@ -884,7 +915,7 @@ onMounted(() => {
     <div v-if="checkoutOpen" class="overlay">
       <div class="sheet full">
         <div class="sheet-head">
-          <button class="close left" @click="checkoutOpen = false">‹</button>
+          <button class="close left" aria-label="返回菜单" @click="checkoutOpen = false">‹</button>
           <div class="sheet-title center">确认订单</div>
           <span class="head-holder"></span>
         </div>
@@ -911,6 +942,7 @@ onMounted(() => {
           <section class="card">
             <div class="card-title">已选菜品</div>
             <div v-for="it in cart" :key="it.key" class="cart-row readonly">
+              <DishImage class="cart-image" :image="it.image" :name="it.name" />
               <div class="cr-main">
                 <div class="cr-name">{{ it.name }}</div>
                 <div class="cr-spec">
@@ -993,7 +1025,7 @@ onMounted(() => {
             </div>
             <div class="card-row">
               <span class="muted">商品合计</span>
-              <span>¥{{ money(calc?.totalAmount) }}</span>
+              <span>{{ calc ? '¥' + money(calc.totalAmount) : '—' }}</span>
             </div>
             <div v-if="Number(calc?.promoAmount || 0) > 0" class="card-row discount">
               <span>活动优惠</span>
@@ -1009,13 +1041,13 @@ onMounted(() => {
             </div>
             <div class="card-row total">
               <span>应付金额</span>
-              <span>¥{{ money(calc?.payableAmount) }}</span>
+              <span>{{ payableText }}</span>
             </div>
             <div v-if="calc?.degraded" class="warn-text">营销服务暂不可用，当前优惠结果可能不完整，请稍后重试</div>
           </section>
         </div>
         <div class="sheet-foot">
-          <div class="foot-total">应付 <b>¥{{ money(calc?.payableAmount) }}</b></div>
+          <div class="foot-total">应付 <b>{{ payableText }}</b></div>
           <button class="btn primary" :disabled="submitting || calcLoading || !calc" @click="submitOrder">
             {{ submitting ? '提交中…' : '提交订单' }}
           </button>
@@ -1028,7 +1060,7 @@ onMounted(() => {
       <div class="sheet">
         <div class="sheet-head">
           <div class="sheet-title">{{ member ? '会员信息' : '会员登录 / 入会' }}</div>
-          <button class="close" @click="loginOpen = false">×</button>
+          <button class="close" aria-label="关闭" @click="loginOpen = false">×</button>
         </div>
         <div v-if="member" class="sheet-body">
           <div class="member-box">

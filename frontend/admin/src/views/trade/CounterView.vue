@@ -14,7 +14,7 @@
       <div class="row summary"><span>已付款堂食 · {{ paid.length }} 单 · {{ portions }} 份</span><small>等待超过 15 分钟以橙色标记</small></div>
       <div class="lanes">
         <section v-for="(name,stage) in steps" :key="stage" class="lane">
-          <h3>{{ name }}　{{ byStage(stage).length }}</h3>
+          <h3>{{ name }} <span>{{ byStage(stage).length }}</span></h3>
           <article v-for="o in byStage(stage)" :key="o.order_no" class="page-card">
             <div class="row"><strong>{{ o.table_no }} 桌</strong><b :class="{late:o.age_seconds>=900}">{{ Math.floor(o.age_seconds/60) }} 分钟</b></div>
             <small>{{ o.order_no }} · {{ o.guest_count }} 人</small>
@@ -46,7 +46,7 @@
       </section>
       <section v-if="focus" class="page-card">
         <div class="row">
-          <h3>{{ focus.tableNo }} · {{ focus.name }}</h3>
+          <h3>{{ focus.tableNo }} 桌{{ focus.name && focus.name !== focus.tableNo ? ' · ' + focus.name : '' }}</h3>
           <el-button v-if="held" :disabled="busy" @click="discard(held)">撤销挂单</el-button>
           <el-button type="primary" :disabled="busy" @click="editing=true">{{ held?'取单改菜':active(selected)?'加菜另开单':'开台点餐' }}</el-button>
         </div>
@@ -198,10 +198,15 @@ small,.quiet{display:block;font-size:13px;color:var(--app-text-muted);line-heigh
 .tables button:hover,.tables .selected{border-color:var(--app-primary);box-shadow:inset 0 0 0 1px var(--app-primary)}
 strong{font-size:19px;overflow-wrap:anywhere}
 .counter{display:flex;flex-direction:column;gap:18px}
-.summary{padding:12px 16px;background:var(--app-surface-alt);border-radius:12px;font-weight:600}
-.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.lane{background:var(--app-surface-alt);padding:14px;border-radius:16px;border-top:4px solid #d19538}
-.lane:nth-child(2){border-color:#447eca}.lane:nth-child(3){border-color:var(--app-primary)}
+.summary { padding:14px 18px; background:white; border:1px solid var(--app-border); border-radius:14px; font-weight:600; }
+.summary small { font-weight:400; }
+.lanes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.lane { --accent:#b7650e; background:#fff4df; border-radius:16px; padding:16px; }
+.lane:nth-child(2) { --accent:#2b65ad; background:#eaf1fc; }
+.lane:nth-child(3) { --accent:#16825d; background:#e2f4eb; }
+.lane h3 { color:var(--accent); display:flex; align-items:center; gap:8px; font-size:16px; }
+.lane h3 span { background:#fffd; font:600 14px/24px var(--app-font-family); padding:0 8px; border-radius:9px; }
+.lane .quiet { text-align:center; padding:28px 0; }
 article{overflow-wrap:anywhere}
 .lane article{margin-top:14px;padding:16px;border:1px solid var(--app-border);box-shadow:0 3px 12px #132e2308}
 .lane .el-button{width:100%;margin-top:12px}
@@ -210,5 +215,17 @@ article{overflow-wrap:anywhere}
 .receipt{display:grid;grid-template-columns:minmax(165px,1fr) 2fr auto auto;align-items:center;gap:14px}
 .dish{font-weight:600;flex-wrap:nowrap;padding-bottom:0}
 .dish b{white-space:nowrap}
-@media(max-width:1050px){.lanes{grid-template-columns:1fr}.receipt{grid-template-columns:1fr}.counter .el-button+.el-button{margin-left:0}}
+@media(max-width:760px) {
+  header { gap:8px; }
+  header>div:first-child { flex:1 0 100%; }
+  header h2 { display:none; }
+  header .el-select { flex:1; min-width:106px; }
+  header .el-button { padding-inline:10px; }
+  .counter { gap:12px; }
+  .summary { gap:3px; font-size:14px; }
+  .lanes { grid-template-columns:1fr; gap:10px; }
+  .lane { padding:12px; }
+  .lane .quiet { padding:0; margin:4px 0; }
+}
+@media(max-width:1050px){.receipt{grid-template-columns:1fr}.counter .el-button+.el-button{margin-left:0}}
 </style>

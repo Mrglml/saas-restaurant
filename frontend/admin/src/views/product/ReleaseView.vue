@@ -254,13 +254,13 @@ onMounted(init)
 <style scoped>
 .releases{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 header,.row,.summary,.filters,.settings{display:flex;align-items:center;gap:14px}
-header{background:linear-gradient(105deg,#123f36,#106653);color:white;padding:23px 28px;border-radius:16px;gap:34px;flex-wrap:wrap}
+header{background:var(--app-feature-bg);color:white;padding:23px 28px;border-radius:16px;gap:34px;flex-wrap:wrap}
 header>div:first-child,.row h3,.row strong,.tools .el-checkbox,.foot>div{margin-right:auto}
 h2,h3{margin:0;letter-spacing:.02em}
 h2{font-size:24px;margin-top:5px;color:white}
 h3{color:var(--app-text);font-size:16px}
 small{display:block;font-size:12px;opacity:.78}
-.metric{font-size:12px;color:#cdeae1}
+.metric{font-size:12px;color:#ffe6cb}
 .metric strong{display:block;font:600 26px/1.3 system-ui;color:white}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 section{min-width:0;padding:20px}

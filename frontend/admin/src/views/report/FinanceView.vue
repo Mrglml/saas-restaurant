@@ -210,11 +210,11 @@ small,p,.rank b{color:var(--app-text-muted);font-size:13px;line-height:1.7}
 .metrics section{display:grid;gap:10px;font-size:14px;overflow-wrap:anywhere}
 .metrics strong{font-size:clamp(19px,2vw,30px);font-variant-numeric:tabular-nums}
 .metrics span{opacity:.75;font-size:12px}
-.hero{background:linear-gradient(120deg,#073c35,#0b7560);color:white}
+.hero{background:var(--app-feature-bg);color:white}
 .panels{grid-template-columns:1.4fr 1fr}
 .bars{display:flex;gap:6px;height:156px;margin-top:26px}
 .bars div{flex:1;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px}
-.bars i{background:linear-gradient(#27ad92,#087061);border-radius:6px 6px 0 0;width:min(38px,76%);min-height:3px}
+.bars i{background:linear-gradient(#ff9851,#df4819);border-radius:6px 6px 0 0;width:min(38px,76%);min-height:3px}
 .bars i.empty{background:var(--app-border)}
 .rank{font-size:14px;padding:9px 0;border-bottom:1px solid var(--app-border)}
 .tools,.el-pagination{margin:14px 0}

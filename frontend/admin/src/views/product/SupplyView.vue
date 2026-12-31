@@ -247,7 +247,7 @@ small,p{font-size:13px;line-height:1.7;color:var(--app-text-muted)}
 .stats section{display:grid;gap:9px;justify-items:start;font-size:14px}
 .stats span{opacity:.78;font-size:12px}
 .stats strong{font-size:clamp(20px,2vw,30px);overflow-wrap:anywhere;max-width:100%}
-.stats .value{background:linear-gradient(110deg,#093c37,#10775f);color:white}
+.stats .value{background:var(--app-feature-bg);color:white}
 .warn{color:var(--app-danger)}
 .tools,.line,label{margin:14px 0}
 label{display:block;line-height:2.2}

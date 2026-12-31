@@ -103,7 +103,7 @@ main{display:grid;grid-template-columns:minmax(300px,32%) minmax(0,1fr);gap:18px
 section>button{background:none;width:100%;color:var(--app-text);border:0;padding:14px 10px;text-align:left;border-radius:10px;cursor:pointer}
 section>button:hover,button.active{background:var(--app-sidebar-active);color:var(--app-primary)}
 small{display:block;font-size:12px;line-height:1.8;color:var(--app-text-muted)}
-.account{background:linear-gradient(115deg,#093d38,#10735c);border-radius:18px;padding:24px;color:#fff;margin-bottom:18px}
+.account{background:var(--app-feature-bg);border-radius:18px;padding:24px;color:#fff;margin-bottom:18px}
 .stats{margin-top:26px;font-size:13px;flex-wrap:wrap}
 .stats strong{display:block;margin-top:8px;font-size:clamp(20px,2vw,32px);font-variant-numeric:tabular-nums}
 article{padding:18px 0;border-bottom:1px solid var(--app-border);overflow-wrap:anywhere;flex-wrap:wrap}

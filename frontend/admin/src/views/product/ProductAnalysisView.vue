@@ -71,7 +71,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.summary { display:flex; gap:24px; padding:24px; background:linear-gradient(100deg,#fff4d7,#e3f4e4); border-radius:14px; flex-wrap:wrap; }
+.summary { display:flex; gap:24px; padding:24px; background:linear-gradient(100deg,#fff4d7,#ffe9d9); border-radius:14px; flex-wrap:wrap; }
 .summary div { display:grid; flex:1; gap:9px; }
 strong { font-size:22px; color:var(--app-primary-strong); }
 span { font-size:13px; }

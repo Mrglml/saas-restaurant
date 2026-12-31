@@ -44,7 +44,7 @@ a {
 /* 细滚动条 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cbd7d0 transparent;
+  scrollbar-color: #dcdcd8 transparent;
 }
 ::-webkit-scrollbar {
   width: 8px;
@@ -54,13 +54,13 @@ a {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd7d0;
+  background: #dcdcd8;
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #93aaa0;
+  background: #bfbfbb;
   background-clip: content-box;
   border: 2px solid transparent;
 }
@@ -145,32 +145,35 @@ a {
 
 
 button { font: inherit; cursor: pointer; }
-button:focus-visible, a:focus-visible { outline: 3px solid #70b59c; outline-offset: 2px; }
-.el-button { font-weight: 500; }
+button:focus-visible, a:focus-visible { outline: 3px solid #ff955e; outline-offset: 2px; }
+.el-button { font-weight: 550; }
 .el-button + .el-button { margin-left: 0; }
 .el-button:not(.is-link,.is-text,.el-button--small,.el-button--large,.is-circle) { min-height: 36px; }
-.el-button--primary:not(.is-plain,.is-link,.is-text,.is-disabled) { box-shadow: 0 2px 3px #084c3912; }
+.el-button--primary:not(.is-plain,.is-link,.is-text,.is-disabled) { box-shadow: 0 2px 3px #ab390f20; }
 .el-button.is-link + .el-button.is-link { margin-left: 8px; }
 .el-dialog__footer .el-button + .el-button, .el-message-box__btns .el-button + .el-button { margin-left: 10px; }
 .toolbar .el-input__wrapper, .toolbar .el-select__wrapper { min-height: 36px; }
 .el-table {
-  --el-table-header-bg-color: #f3f7f4;
-  --el-table-header-text-color: #53685f;
-  --el-table-row-hover-bg-color: #f1f9f5;
-  --el-table-border-color: #e7ede9;
-  --el-table-text-color: #293d35;
+  --el-table-header-bg-color: #f8f8f7;
+  --el-table-header-text-color: #62645f;
+  --el-table-row-hover-bg-color: #fffbf6;
+  --el-table-border-color: #eeede9;
+  --el-table-text-color: #31342f;
   font-variant-numeric: tabular-nums;
   border-radius: 10px;
   font-size: 13px;
 }
 .el-table .el-table__cell { padding: 12px 0; }
-.el-table th.el-table__cell { font-size: 12px; font-weight: 600; }
+.el-table th.el-table__cell { font-size: 13px; font-weight: 600; }
 .el-table .cell { line-height: 21px; }
-.el-dialog, .el-message-box { border-radius: 18px; padding: 24px; }
+.el-dialog, .el-message-box { border-radius: 18px; padding: 24px; box-shadow: 0 24px 80px #211c141f; }
 .el-dialog__title, .el-drawer__title { font-weight: 650; color: var(--app-text); }
 .el-drawer__header { margin: 0; padding-bottom: 18px; border-bottom: 1px solid var(--app-border); }
-.el-overlay { background: #102e254f; }
-.el-tag { border-radius: 6px; font-weight: 500; }
+.el-overlay { background: #19191359; backdrop-filter: blur(3px); }
+.el-tag { border-radius: 7px; font-weight: 550; }
+.el-table .el-tag { border-color: transparent; }
+.el-dialog__header { padding-bottom: 20px; }
+.el-input__wrapper, .el-select__wrapper { transition: box-shadow .16s ease; }
 .el-pagination.is-background .el-pager li { border-radius: 7px; }
 .el-tabs__item.is-active { font-weight: 650; }
 .el-table .el-table__empty-block { min-height: 130px; }
@@ -247,6 +250,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #70b59c; outline-offs
   }
 
   .el-dialog {
+    padding: 8px;
     width: calc(100vw - 20px) !important;
     max-width: calc(100vw - 20px) !important;
     margin: 6vh auto 0 !important;
@@ -558,6 +562,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #70b59c; outline-offs
   }
 }
 
+/* 网格间距由父级 gap 控制，卡片之间不再额外叠加外边距。 */
+:is(.metrics, .stats, .panels, .columns) > .page-card + .page-card { margin-top: 0; }
+
 /* 桌面端宽表：显示水平滚动条提示 + 固定操作列分隔 */
 @media (min-width: 761px) {
   .el-table.table-scroll-x .el-table__body-wrapper .el-scrollbar__bar.is-horizontal {
@@ -569,7 +576,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #70b59c; outline-offs
 
   .el-table.table-scroll-x .el-table__body-wrapper .el-scrollbar__bar.is-horizontal .el-scrollbar__thumb {
     opacity: 1 !important;
-    background: #90a399;
+    background: #b5b6b1;
     border-radius: 999px;
   }
 

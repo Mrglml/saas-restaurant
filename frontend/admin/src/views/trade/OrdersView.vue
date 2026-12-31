@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="page-card">
-      <div class="toolbar">
+      <div class="toolbar filters">
         <div class="order-switch" role="group" aria-label="订单状态">
           <button v-for="s in [{ value: '', label: '全部订单' }, ...STATUSES]" :key="s.value"
             :aria-pressed="query.status === s.value" @click="query.status = s.value; search()">{{ s.label }}</button>
@@ -18,27 +18,21 @@
       </div>
 
       <el-table :data="list" v-loading="loading">
-        <el-table-column label="订单号" width="190">
+        <el-table-column label="订单号 / 下单时间" min-width="184">
           <template #default="{ row }">
             <el-button type="primary" link class="mono" @click="openDetail(row.orderNo)">{{ row.orderNo }}</el-button>
+            <div class="muted">{{ row.createdAt?.replace('T',' ') }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="72">
+        <el-table-column label="类型 / 桌台" min-width="115">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain" :type="row.orderType === 'DINE_IN' ? 'warning' : undefined">
-              {{ orderTypes[row.orderType] || row.orderType }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="桌台" width="114">
-          <template #default="{ row }">
+            {{ orderTypes[row.orderType] || row.orderType }}
             <template v-if="row.orderType === 'DINE_IN'">
-              <el-tag size="small" type="warning" effect="dark">{{ row.tableNo || '-' }} 桌</el-tag>
+              <b class="dining-table">{{ row.tableNo || '-' }} 桌</b>
               <div class="muted ellipsis" :title="remarkText(row)">
                 {{ row.guestCount || 1 }} 人{{ row.remark ? ` · ${row.remark}` : '' }}
               </div>
             </template>
-            <span v-else class="muted">-</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="84">
@@ -46,24 +40,29 @@
             <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="storeId" label="门店" width="70" />
-        <el-table-column prop="memberId" label="会员" width="70" />
-        <el-table-column label="应付 / 实付" width="135">
+        <el-table-column label="门店 / 会员" min-width="112">
+          <template #default="{ row }">
+            门店 {{ row.storeId }}
+            <div class="muted">{{ Number(row.memberId) ? '会员 ' + row.memberId : '非会员' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="应付 / 实付" min-width="110">
           <template #default="{ row }">
             <span class="money">¥{{ row.payableAmount }}</span>
             <div class="muted">实付 ¥{{ row.paidAmount ?? '0.00' }}</div>
             <div v-if="Number(row.refundedAmount || 0) > 0" class="muted">已退 ¥{{ row.refundedAmount }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="优惠" width="118">
+        <el-table-column label="优惠" min-width="112">
           <template #default="{ row }">
-            <span class="muted">
-              促 {{ row.promoAmount ?? '0.00' }} / 券 {{ row.couponAmount ?? '0.00' }} / 分
-              {{ row.pointsAmount ?? '0.00' }}
-            </span>
+            <div class="muted" v-if="Number(row.promoAmount) || Number(row.couponAmount) || Number(row.pointsAmount)">
+              <div v-if="Number(row.promoAmount)">促销 ¥{{ row.promoAmount }}</div>
+              <div v-if="Number(row.couponAmount)">用券 ¥{{ row.couponAmount }}</div>
+              <div v-if="Number(row.pointsAmount)">积分 ¥{{ row.pointsAmount }}</div>
+            </div>
+            <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="下单时间" width="160" />
         <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.orderNo)">详情</el-button>
@@ -239,11 +238,15 @@
 </template>
 
 <style scoped>
+.mono.el-button { font-size:13px; font-weight:600; color:var(--app-text); padding:0; }
+.mono.el-button:hover { color:var(--app-primary); }
 .order-switch { display:flex; width:100%; gap:5px; overflow:auto; border-bottom:1px solid var(--app-border); margin-bottom:6px; }
 .order-switch button { background:none; border:0; border-bottom:3px solid transparent; padding:8px 14px 14px; flex:none; color:var(--app-text-secondary); font-size:14px; }
 .order-switch button:hover, .order-switch button[aria-pressed=true] { color:var(--app-primary); }
 .order-switch button[aria-pressed=true] { border-color:currentColor; font-weight:650; }
 @media (max-width:760px) {
+  .filters > .el-input { flex:1 1 40% !important; }
+  .filters > .muted { flex:auto; text-align:right; }
   .order-switch { display:grid; grid-template-columns:repeat(4,1fr); padding-bottom:10px; }
   .order-switch button { padding:9px 0; border:none; font-size:13px; border-radius:8px; }
   .order-switch button[aria-pressed=true] { background:var(--app-sidebar-active); }

@@ -45,12 +45,14 @@
       </div>
       <section v-if="mode === 'cards'" class="gallery" v-loading="loading">
         <article v-for="p in list" :key="p.id">
-          <img v-if="p.image" :src="p.image" alt="" /><b v-else>{{ p.name.slice(0,1) }}</b>
+          <img v-if="p.image" :src="p.image" alt="" />
+          <div v-else-if="menuArt(p.name)" class="art-bg"><span class="dish-art" :style="menuArt(p.name)"></span></div>
+          <b v-else>{{ p.name.slice(0,1) }}</b>
           <div class="info">
             <div class="muted">{{ categoryName(p.categoryId) }} · {{ p.status ? '在售' : '停售' }}</div>
             <h3>{{ p.name }}</h3>
             <span class="money">¥{{ p.suggestPrice }}</span> / {{ p.unit }}
-            <p>{{ p.menuRules?.description || p.spec || '暂无介绍' }}</p>
+            <p>{{ p.menuRules?.description || (p.spec !== p.unit ? p.spec : '') }}</p>
             <el-tag v-for="t in p.menuRules?.tags" :key="t" size="small">{{ t }}</el-tag>
             <div v-if="canManage && p.source==='CHAIN'" class="actions">
               <el-button link type="primary" @click="openEdit(p)">编辑</el-button>
@@ -66,7 +68,9 @@
         <el-table-column label="商品名称" min-width="200">
           <template #default="{ row }">
             <div class="product-summary">
-              <img v-if="row.image" :src="row.image" alt="" /><b v-else>{{ row.name?.slice(0,1) }}</b>
+              <img v-if="row.image" :src="row.image" alt="" />
+              <span v-else-if="menuArt(row.name)" class="dish-art" :style="menuArt(row.name)"></span>
+              <b v-else>{{ row.name?.slice(0,1) }}</b>
               <div>{{ row.name }}<div class="muted">{{ row.itemCode || "ID " + row.id }}</div></div>
             </div>
           </template>
@@ -255,17 +259,23 @@
 .product-summary { display:flex; gap:12px; align-items:center; font-weight:600; }
 .catalog-heading,.batch { display:flex; align-items:center; gap:12px; margin-bottom:18px; flex-wrap:wrap; }
 .catalog-heading { justify-content:space-between; }
+.catalog-heading .toolbar { margin-bottom:0; }
 .catalog-heading h2 { margin:0 0 5px; font-size:22px; }
 .batch { padding:10px 14px; background:var(--app-sidebar-active); color:var(--app-primary); font-size:13px; border-radius:12px; }
 .gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,208px),1fr)); gap:16px; }
 .gallery article { overflow:hidden; border-radius:14px; border:1px solid var(--app-border); }
-.gallery img,.gallery b { display:grid; place-items:center; width:100%; height:155px; object-fit:cover; background:linear-gradient(120deg,#fff2cc,#d8efdb); color:var(--app-primary); font: bold 46px var(--app-font-display); }
+.gallery .art-bg { background:#fff4e1; padding:8px; }
+.dish-art { display:block; aspect-ratio:1; flex:none; }
+.gallery .dish-art { margin:auto; width:min(100%,139px); }
+.gallery article { transition:box-shadow .18s; }
+.gallery article:hover { box-shadow:var(--app-shadow-hover); }
+.gallery img,.gallery b { display:grid; place-items:center; width:100%; height:155px; object-fit:cover; background:linear-gradient(120deg,#fff1cf,#ffebdf); color:var(--app-primary); font: bold 46px var(--app-font-display); }
 .info { padding:16px; font-size:13px; }
 .info p,.info h3 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:10px 0; }
-.info p { color:var(--app-text-secondary); }
+.info p { color:var(--app-text-secondary); min-height:1.4em; }
 .actions { padding-top:10px; }
-.product-summary img { width:46px; height:46px; object-fit:cover; border-radius:10px; }
-.product-summary b { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:12px; background:#e4f3e9; color:#11644b; font: bold 19px var(--app-font-display); }
+.product-summary img, .product-summary .dish-art { width:46px; height:46px; object-fit:cover; border-radius:10px; }
+.product-summary b { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:12px; background:#fff0e5; color:var(--app-primary-strong); font: bold 19px var(--app-font-display); }
 .product-summary .muted { font-weight:400; }
 </style>
 
@@ -289,6 +299,7 @@ import { listStores } from '@/api/org'
 import { get,post,errMsg } from '@/api/request'
 import type { CategoryNode, ProdProduct, ProdSku, StoreVO } from '@/types'
 
+import { menuArt } from '../../../../shared/menuArt'
 import { exportCsv } from './csv'
 import CatalogEditor from './CatalogEditor.vue'
 import { useAuthStore } from '@/stores/auth'
