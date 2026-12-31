@@ -34,6 +34,12 @@ public class SubscriptionController {
         return R.ok(true);
     }
 
+    @PostMapping("/mock-pay")
+    public R<?> mockPay(@RequestBody Form form){
+        billing.mockPay(UserContextHolder.require(),form.id);
+        return R.ok(true);
+    }
+
     @PostMapping("/decide")
     public R<?> decide(@RequestBody Form form){
         billing.decide(UserContextHolder.require(),form);

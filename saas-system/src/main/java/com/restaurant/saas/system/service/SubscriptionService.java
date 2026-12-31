@@ -19,6 +19,9 @@ public class SubscriptionService {
     private final JdbcTemplate db;
     private final com.restaurant.saas.system.mapper.SysTenantMapper tenants;
 
+    @org.springframework.beans.factory.annotation.Value("${saas.pay.mock.enabled:${PAY_MOCK_ENABLED:false}}")
+    private boolean mockEnabled;
+
     public static class Form {
         public Long id, plan, tenant;
         public Integer months;
@@ -63,6 +66,7 @@ public class SubscriptionService {
         boolean admin=access(c);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("operator",admin);
+        out.put("mockPayEnabled",mockEnabled);
         out.put("plans",db.queryForList("SELECT * FROM sys_plan"+(admin?"":" WHERE enabled=1")+" ORDER BY price,id"));
         Object[] args=admin?new Object[0]:new Object[]{c.getTenantId()};
         out.put("tenants",db.queryForList("SELECT t.id,t.code,t.name,t.mode,t.status,s.plan_id,p.name plan_name,p.price,"
@@ -71,9 +75,11 @@ public class SubscriptionService {
                 +" WHERE NOT EXISTS (SELECT 1 FROM sys_operator o WHERE o.tenant_id=t.id)"
                 +(admin?"":" AND t.id=?")+" ORDER BY t.id",args));
         out.put("orders",db.queryForList("SELECT b.id,t.name merchant,p.name plan_name,b.months,b.amount,b.state,b.created_at,b.ends,b.handled_at"
-                +(admin?",b.receipt,b.actor":"")+" FROM sys_contract b JOIN sys_tenant t ON t.id=b.tenant_id JOIN sys_plan p ON p.id=b.plan_id"
+                +(admin?",b.receipt,b.actor":",CASE WHEN b.state='MOCK_PAID' THEN b.receipt END AS receipt")+" FROM sys_contract b JOIN sys_tenant t ON t.id=b.tenant_id JOIN sys_plan p ON p.id=b.plan_id"
                 +(admin?"":" WHERE b.tenant_id=?")+" ORDER BY (b.state='PENDING') DESC,b.id DESC",args));
         if(admin) out.put("received",db.queryForObject("SELECT COALESCE(SUM(amount),0) FROM sys_contract WHERE state='PAID'"
+                +" AND handled_at>=DATE_FORMAT(CURRENT_DATE,'%Y-%m-01')",BigDecimal.class));
+        if(admin) out.put("simulated",db.queryForObject("SELECT COALESCE(SUM(amount),0) FROM sys_contract WHERE state='MOCK_PAID'"
                 +" AND handled_at>=DATE_FORMAT(CURRENT_DATE,'%Y-%m-01')",BigDecimal.class));
         return out;
     }
@@ -159,10 +165,27 @@ public class SubscriptionService {
             return;
         }
         check(f.receipt!=null && f.receipt.matches("[A-Za-z0-9_-]{6,64}"),"请输入唯一线下收款凭证号（6 至 64 位字母、数字、横线或下划线）");
+        activate(t,row,c.getUserId(),f.receipt,"PAID");
+    }
+
+    @Transactional
+    public void mockPay(UserContext c,Long id){
+        if(!mockEnabled || access(c)) throw new BizException(ErrorCode.FORBIDDEN,"模拟支付不可用");
+        long t=c.getTenantId();
+        lock(t);
+        List<Map<String,Object>> rows=db.queryForList("SELECT * FROM sys_contract WHERE tenant_id=? AND id=? FOR UPDATE",t,id);
+        check(!rows.isEmpty(),"申请不存在");
+        Map<String,Object> row=rows.get(0);
+        if("MOCK_PAID".equals(row.get("state"))) return;
+        check("PENDING".equals(row.get("state")),"该申请已处理");
+        activate(t,row,c.getUserId(),"SIM-"+UUID.randomUUID(),"MOCK_PAID");
+    }
+
+    private void activate(long t,Map<String,Object> row,long actor,String receipt,String state){
         LocalDate base=db.queryForObject("SELECT GREATEST(CURRENT_DATE,COALESCE((SELECT ends FROM sys_subscription WHERE tenant_id=?),CURRENT_DATE))",java.sql.Date.class,t).toLocalDate();
         LocalDate ends=base.plusMonths(((Number)row.get("months")).longValue());
         try{
-            db.update("UPDATE sys_contract SET state='PAID',actor=?,receipt=?,handled_at=NOW(),ends=? WHERE id=?",c.getUserId(),f.receipt,java.sql.Date.valueOf(ends),f.id);
+            db.update("UPDATE sys_contract SET state=?,actor=?,receipt=?,handled_at=NOW(),ends=? WHERE id=?",state,actor,receipt,java.sql.Date.valueOf(ends),row.get("id"));
         }catch(DuplicateKeyException e){throw new BizException(ErrorCode.BAD_REQUEST,"该凭证已使用");}
         long revision=((Number)row.get("revision")).longValue();
         if(revision==0) db.update("INSERT INTO sys_subscription(tenant_id,plan_id,ends,revision) VALUES(?,?,?,1)",t,row.get("plan_id"),java.sql.Date.valueOf(ends));

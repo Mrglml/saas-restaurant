@@ -39,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_system_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.demo.init-passwords=false",
+        "saas.pay.mock.enabled=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc
@@ -87,6 +88,16 @@ class SystemAuthApiTest {
         f.receipt="receipt002";
         billing.decide(op,f);
         assertThat(jdbc.queryForObject("SELECT ends FROM sys_subscription WHERE tenant_id=1",java.sql.Date.class).toLocalDate()).isEqualTo(end.toLocalDate().plusMonths(2));
+        billing.request(merchant,f);
+        Long id=jdbc.queryForObject("SELECT MAX(id) FROM sys_contract",Long.class);
+        assertThat(catchThrowableOfType(()->billing.mockPay(op,id),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->billing.mockPay(merchant,f.id),BizException.class)).isNotNull();
+        billing.mockPay(merchant,id);
+        billing.mockPay(merchant,id);
+        assertThat(jdbc.queryForObject("SELECT revision FROM sys_subscription WHERE tenant_id=1",Long.class)).isEqualTo(3L);
+        assertThat(jdbc.queryForObject("SELECT receipt FROM sys_contract WHERE id=?",String.class,id)).startsWith("SIM-");
+        assertThat((java.math.BigDecimal)billing.view(op).get("received")).isEqualByComparingTo("399.96");
+        assertThat((java.math.BigDecimal)billing.view(op).get("simulated")).isEqualByComparingTo("199.98");
         jdbc.update("UPDATE sys_subscription SET ends=CURRENT_DATE WHERE tenant_id=1");
         assertThat(authService.current(1L,1L).getPermissions()).contains("billing:no-ai","billing:no-finance");
         f.id=1L;f.enabled=false;

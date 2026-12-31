@@ -11,9 +11,9 @@
     </header>
     <template v-if="data">
       <section v-if="admin" class="metrics">
-        <article>本月确认收款<strong>¥{{ money(data.received) }}</strong>按线下凭证确认时间统计</article>
+        <article>本月线下实收<strong>¥{{ money(data.received) }}</strong>另有模拟支付 ¥{{ money(data.simulated) }}，未计入实收</article>
         <article>商户总数<strong>{{ data.tenants.length }}</strong>后台启用 {{ data.tenants.filter(t=>t.status).length }} 家</article>
-        <article>付费有效期内<strong>{{ active.length }}</strong>30 天内到期 {{ active.filter(t=>t.days_left<=30).length }} 家</article>
+        <article>订阅有效期内<strong>{{ active.length }}</strong>30 天内到期 {{ active.filter(t=>t.days_left<=30).length }} 家</article>
         <article>待处理申请<strong>{{ pending.length }}</strong><el-button link @click="tab='订阅台账'">查看台账 →</el-button></article>
       </section>
       <article v-else-if="mine" class="hero">
@@ -43,7 +43,7 @@
           </el-table>
         </template>
         <template v-else-if="tab==='套餐目录'">
-          <p>基础功能含点餐、收银和库存。新增订阅以线下确认收款为准，到期后恢复基础功能。有效期内仅可续原套餐。</p>
+          <p>基础功能含点餐、收银和库存。{{ data.mockPayEnabled ? '提交申请后，商户可在订阅台账模拟支付开通，也可由平台确认线下收款' : '新增订阅以线下确认收款为准' }}，到期后恢复基础功能。有效期内仅可续原套餐。</p>
           <div class="plans">
             <article v-for="p in data.plans" :key="p.id">
               <b>{{ p.name }}</b> <el-tag v-if="!p.enabled" type="info">已下架</el-tag>
@@ -60,9 +60,10 @@
             <el-table-column label="申请" min-width="175"><template #default="{row}">#{{ row.id }} · {{ row.merchant }}<small>{{ String(row.created_at).slice(0,10) }}</small></template></el-table-column>
             <el-table-column label="套餐" min-width="160"><template #default="{row}">{{ row.plan_name }} · {{ row.months }} 个月</template></el-table-column>
             <el-table-column label="金额" min-width="115"><template #default="{row}">¥{{ money(row.amount) }}</template></el-table-column>
-            <el-table-column label="状态" min-width="140"><template #default="{row}">{{ row.state==='PENDING'?'待确认':row.state==='PAID'?'已收款':'已驳回' }}<small v-if="row.ends">{{ row.ends }} 到期</small></template></el-table-column>
-            <el-table-column v-if="admin" label="凭证 / 操作" min-width="170" fixed="right"><template #default="{row}">
-              <template v-if="row.state==='PENDING'"><el-button type="primary" link @click="open('decide',row)">确认收款</el-button><el-button link @click="reject(row)">驳回</el-button></template>
+            <el-table-column label="状态" min-width="140"><template #default="{row}">{{ row.state==='PENDING'?'待确认':row.state==='MOCK_PAID'?'模拟已支付':row.state==='PAID'?'线下已收款':'已驳回' }}<small v-if="row.ends">{{ row.ends }} 到期</small></template></el-table-column>
+            <el-table-column label="凭证 / 操作" min-width="170" fixed="right"><template #default="{row}">
+              <template v-if="admin&&row.state==='PENDING'"><el-button type="primary" link @click="open('decide',row)">确认收款</el-button><el-button link @click="reject(row)">驳回</el-button></template>
+              <el-button v-else-if="!admin&&data.mockPayEnabled&&row.state==='PENDING'" type="primary" link @click="open('mock-pay',row)">模拟支付</el-button>
               <span v-else>{{ row.receipt||'—' }}</span>
             </template></el-table-column>
           </el-table>
@@ -98,6 +99,11 @@
           <b>应付 ¥{{ money((chosen?.price||0)*form.months) }}</b>
           <small>{{ chosen?rights(chosen):'' }}　确认收款后按所选套餐授权，原有保留权益将被替换。</small>
         </template>
+        <template v-if="kind==='mock-pay'">
+          <b>#{{ selected.id }} · {{ selected.plan_name }} · {{ selected.months }} 个月</b>
+          <strong>¥{{ money(selected.amount) }}</strong>
+          <el-alert type="warning" :closable="false" title="仅模拟支付，不会实际扣款。确认后立即更新套餐权益和有效期。"/>
+        </template>
         <template v-if="kind==='decide'">
           <b>{{ selected.merchant }} · {{ selected.plan_name }} · ¥{{ money(selected.amount) }}</b>
           <el-input v-model.trim="form.receipt" placeholder="线下收款凭证号，至少 6 位"/>
@@ -116,11 +122,11 @@ import {listStores} from '@/api/org'
 import {useAuthStore} from '@/stores/auth'
 interface Plan {id:number;name:string;price:number;enabled:number;ai:number;finance:number}
 interface Tenant {id:number;code:string;name:string;mode:string;status:number;plan_id:number;plan_name:string;days_left:number;ends:string;ai:number;finance:number}
-interface Snapshot {operator:boolean;tenants:Tenant[];plans:Plan[];orders:{state:string}[];received:number}
+interface Snapshot {mockPayEnabled:boolean;simulated:number;operator:boolean;tenants:Tenant[];plans:Plan[];orders:{state:string}[];received:number}
 const auth=useAuthStore(),admin=auth.operator,base='/system/billing'
 const data=ref<Snapshot>(),loading=ref(false),saving=ref(false),initialize=ref(false),show=ref(false)
 const tab=ref(admin?'商户管理':'套餐目录'),search=ref(''),due=ref(false)
-const titles:Record<string,string>={request:'提交订阅申请',decide:'确认收款',onboard:'开通商户',plan:'新建套餐',store:'创建并营业'}
+const titles:Record<string,string>={'mock-pay':'确认模拟支付',request:'提交订阅申请',decide:'确认收款',onboard:'开通商户',plan:'新建套餐',store:'创建并营业'}
 const kind=ref(''),form=ref<Record<string,any>>({}),selected=ref<Record<string,any>>({})
 const mine=computed(()=>data.value?.tenants[0])
 const active=computed(()=>data.value?.tenants.filter(t=>t.days_left>0)||[])
@@ -143,7 +149,7 @@ async function load(){
 function open(k:string,row:Record<string,any>={},plan?:number){
   kind.value=k
   selected.value=row
-  form.value=k==='request'?{tenant:row.id,months:1,plan:plan||(row.days_left>0?row.plan_id:undefined)}:k==='decide'?{id:row.id,enabled:true}:k==='onboard'?{mode:'CHAIN'}:{enabled:true}
+  form.value=k==='mock-pay'?{id:row.id}:k==='request'?{tenant:row.id,months:1,plan:plan||(row.days_left>0?row.plan_id:undefined)}:k==='decide'?{id:row.id,enabled:true}:k==='onboard'?{mode:'CHAIN'}:{enabled:true}
   show.value=true
 }
 async function save(k:string,payload:object){
@@ -154,7 +160,7 @@ async function save(k:string,payload:object){
     show.value=false
     if(k==='request'||k==='decide')tab.value='订阅台账'
     if(k==='plan')tab.value='套餐目录'
-    ElMessage.success('操作成功')
+    ElMessage.success(k==='mock-pay'?'模拟支付成功，套餐已生效':'操作成功')
     await load()
   }finally{saving.value=false}
 }
