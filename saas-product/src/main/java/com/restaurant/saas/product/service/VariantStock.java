@@ -17,8 +17,10 @@ class VariantStock {
     private final JdbcTemplate jdbc;
     private final ProdProductStoreMapper stores;
     private final ObjectMapper json;
+    private final SupplyService supply;
 
-    VariantStock(JdbcTemplate jdbc, ProdProductStoreMapper stores, ObjectMapper json) {
+    VariantStock(JdbcTemplate jdbc, ProdProductStoreMapper stores, ObjectMapper json, SupplyService supply) {
+        this.supply = supply;
         this.jdbc = jdbc;
         this.stores = stores;
         this.json = json;
@@ -115,6 +117,7 @@ class VariantStock {
         List<String> rows = jdbc.queryForList("SELECT allocations FROM prod_stock_booking" + KEY + " FOR UPDATE", String.class, key);
         if (rows.isEmpty()) return false; // 升级前没有预扣记录的订单走原回补逻辑
         if (jdbc.update("UPDATE prod_stock_booking SET released=1" + KEY + " AND released=0", key) == 0) return true;
+        supply.restore(req);
         for (Map.Entry<String,Integer> entry : parse(rows.get(0)).entrySet()) {
             if (!adjust(req.getTenantId(), req.getStoreId(), entry.getKey(), entry.getValue(), true)) {
                 throw new BizException(ErrorCode.STATE_CHANGED, "预扣库存记录无法回补");

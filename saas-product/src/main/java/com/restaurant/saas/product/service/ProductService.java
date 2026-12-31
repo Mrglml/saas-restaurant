@@ -43,10 +43,12 @@ public class ProductService {
     private final ProductCache productCache;
     private final VariantStock variants;
     private final SalesMenuService menus;
+    private final SupplyService supply;
 
     public ProductService(ProdProductMapper productMapper, ProdSkuMapper skuMapper,
                           ProdProductStoreMapper storeMapper, ProdCategoryMapper categoryMapper,
-                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants, SalesMenuService menus) {
+                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants, SalesMenuService menus, SupplyService supply) {
+        this.supply = supply;
         this.menus = menus;
         this.variants = variants;
         this.productMapper = productMapper;
@@ -334,7 +336,7 @@ public class ProductService {
         }
         vo.setJoinMemberDiscount(product.getJoinMemberDiscount() != null && product.getJoinMemberDiscount() == 1);
         vo.setProductName(product.getName());
-        vo.setCostPrice(product.getCostPrice());
+        vo.setCostPrice(supply.cost(tenantId,storeId,product.getId(),product.getCostPrice()));
         vo.setSpec(product.getSpec());
         vo.setUnit(product.getUnit());
         vo.setCategoryId(product.getCategoryId());
@@ -402,6 +404,15 @@ public class ProductService {
             }
         }
         vo.setComponents(selected.children);
+        if (!selected.children.isEmpty()) {
+            BigDecimal cost = vo.getCostPrice();
+            for (Map.Entry<Long,Integer> child : selected.children.entrySet()) {
+                BigDecimal extra = supply.cost(tenantId,storeId,child.getKey(),BigDecimal.ZERO);
+                if (extra == null) { cost = null; break; }
+                if (extra.signum()>0) cost=(cost==null?BigDecimal.ZERO:cost).add(extra.multiply(BigDecimal.valueOf(child.getValue())));
+            }
+            vo.setCostPrice(cost);
+        }
         if (!selected.labels.isEmpty()) {
             String spec = (StringUtils.hasText(vo.getSpec()) ? vo.getSpec() + " / " : "") + String.join(" / ", selected.labels);
             if (spec.length() > 255) {

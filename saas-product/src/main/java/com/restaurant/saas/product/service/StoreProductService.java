@@ -46,11 +46,13 @@ public class StoreProductService {
     private final ProductService productService;
     private final VariantStock variants;
     private final SalesMenuService menus;
+    private final SupplyService supply;
 
     public StoreProductService(ProdProductMapper productMapper, ProdProductStoreMapper storeMapper,
                                ProdSkuMapper skuMapper, ProdCategoryMapper categoryMapper,
                                OrgStoreLookupService orgLookup,
-                               ProductCache productCache, ProductService productService, VariantStock variants, SalesMenuService menus) {
+                               ProductCache productCache, ProductService productService, VariantStock variants, SalesMenuService menus, SupplyService supply) {
+        this.supply = supply;
         this.menus=menus;
         this.variants = variants;
         this.productMapper = productMapper;
@@ -198,6 +200,7 @@ public class StoreProductService {
             catMap.put(c.getId(), mc);
         }
         Map<String,Long> localCategories = new HashMap<>();
+        Map<Long,Integer> capacity = supply.capacity(tenantId,storeId);
         Map<Long,SalesMenuService.Menu> active=menus.current(tenantId,storeId,true);
         Map<Long,ProductApiDtos.MenuCategory> menus=new java.util.LinkedHashMap<>();
         ProductApiDtos.MenuCategory other = null;
@@ -227,6 +230,8 @@ public class StoreProductService {
             mp.setPrice(SalesMenuService.price(menu,vo.getEffectivePrice(),custom));
             mp.setMemberDiscount(Boolean.TRUE.equals(vo.getJoinMemberDiscount()));
             int stock = vo.getStock() == null ? 0 : Math.max(vo.getStock(), 0);
+            int limit = capacity.getOrDefault(vo.getProductId(),Integer.MAX_VALUE);
+            stock = Math.min(stock,limit);
             mp.setStock(stock);
             mp.setSoldOut(stock <= 0);
             for (ProductDtos.Variant v : vo.getVariants()) {
@@ -235,7 +240,7 @@ public class StoreProductService {
                 ms.setName(v.getName());
                 ms.setPrice(v.getPrice() == null ? SalesMenuService.price(menu,v.getBasePrice(),custom) : v.getPrice());
                 if(mp.getSkus().isEmpty() || ms.getPrice().compareTo(mp.getPrice())<0) mp.setPrice(ms.getPrice());
-                ms.setStock(v.getStock() == null ? stock : v.getStock());
+                ms.setStock(v.getStock() == null ? stock : Math.min(limit,v.getStock()));
                 ms.setIndependent(v.getStock() != null);
                 ms.setSort(mp.getSkus().size() + 1);
                 mp.getSkus().add(ms);
@@ -412,6 +417,11 @@ public class StoreProductService {
             if (!variants.adjust(tenant, store, e.getKey(), e.getValue(), false)) {
                 return unavailable(Long.valueOf(e.getKey().split(":")[0]));
             }
+        }
+        Long shortage = supply.reserve(req, allocations);
+        if (shortage != null) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return new InternalDtos.StockOpVO(false, Collections.singletonList(new ProductDtos.FailedItem(shortage, "配方原料不足")));
         }
         variants.finish(req, allocations);
         productCache.evictStore(tenant, store);

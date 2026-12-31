@@ -123,6 +123,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '商品分类', permission: 'product:category:write' }
       },
       {
+        path: 'product/supply',
+        name: 'supply',
+        component: () => import('@/views/product/SupplyView.vue'),
+        meta: { title: '供应链与库存中心', permission: 'product:store:write' }
+      },
+      {
         path: 'product/store-products',
         name: 'store-products',
         component: () => import('@/views/product/StoreProductsView.vue'),
@@ -260,6 +266,7 @@ router.beforeEach(async (to) => {
   if (to.name === 'finance' && !auth.can('pay:payment:list')) return HOME_PATH
   if ((to.name === 'pos' || to.name === 'kitchen') && !auth.can('trade:order:list')) return HOME_PATH
   if (to.name === 'pos' && !auth.can('trade:table:list')) return HOME_PATH
+  if (to.name === 'supply' && !auth.can('product:store:list')) return HOME_PATH
   if (to.name === 'sales-menus' && auth.profile?.dataScope !== 'ALL') return HOME_PATH
   if (to.name === 'chain-releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return HOME_PATH
   if (auth.profile?.tenantMode === 'SINGLE' && to.path === '/org/stores') return HOME_PATH

@@ -51,6 +51,99 @@ import static org.mockito.Mockito.when;
 class StoreProductServiceTest {
 
     @Autowired private SalesMenuService salesMenus;
+    @Autowired private SupplyService supply;
+
+    private SupplyService.Movement prepareMaterial() {
+        SupplyService.Catalog r=new SupplyService.Catalog();
+        r.name="采购商";
+        supply.catalog(all(),true,r);
+        r.name="牛肉";
+        r.unit="千克";
+        supply.catalog(all(),false,r);
+        SupplyService.Movement m=new SupplyService.Movement();
+        m.material=jdbc.queryForObject("SELECT id FROM prod_material",Long.class);
+        m.supplier=jdbc.queryForObject("SELECT id FROM prod_supplier",Long.class);
+        m.kind="BUY";
+        m.qty=new BigDecimal("5");
+        m.price=new BigDecimal("40");
+        m.ref="BUY-001";
+        supply.move(all(),101,m);
+        return m;
+    }
+
+    private BigDecimal materialBalance(long store){
+        return jdbc.queryForObject("SELECT qty FROM prod_material_stock WHERE store_id=?",BigDecimal.class,store);
+    }
+
+    @Test
+    void purchaseAndTransferAreAtomic(){
+        SupplyService.Movement m=prepareMaterial();
+        assertThat(catchThrowableOfType(()->supply.move(all(),101,m),BizException.class)).isNotNull();
+        assertThat(materialBalance(101)).isEqualByComparingTo("5");
+        m.ref="BUY-002";
+        m.price=new BigDecimal("60");
+        supply.move(all(),101,m);
+        assertThat(supply.overview(all(),101).get("materials").toString()).contains("50.000000");
+        m.kind="TRANSFER";
+        m.ref="TRANSFER-001";
+        m.target=102L;
+        m.qty=new BigDecimal("2.5");
+        UserContext local=ctx("STORE",null,Collections.singletonList(101L));
+        assertThat(catchThrowableOfType(()->supply.move(local,101,m),BizException.class)).isNotNull();
+        supply.move(all(),101,m);
+        assertThat(materialBalance(101)).isEqualByComparingTo("7.5");
+        assertThat(materialBalance(102)).isEqualByComparingTo("2.5");
+        assertThat(supply.flows(all(),102,null,m.material)).hasSize(1);
+        assertThat(catchThrowableOfType(()->supply.move(all(),101,m),BizException.class)).isNotNull();
+        assertThat(materialBalance(102)).isEqualByComparingTo("2.5");
+    }
+
+    @Test
+    void staleCountAndWasteCannotOverwriteStock(){
+        SupplyService.Movement m=prepareMaterial();
+        m.kind="COUNT";
+        m.qty=new BigDecimal("2.25");
+        m.ref="COUNT-001";
+        m.note="月末盘点";
+        m.revision=0L;
+        assertThat(catchThrowableOfType(()->supply.move(all(),101,m),BizException.class)).isNotNull();
+        m.revision=1L;
+        supply.move(all(),101,m);
+        m.kind="WASTE";
+        m.qty=new BigDecimal("3");
+        assertThat(catchThrowableOfType(()->supply.move(all(),101,m),BizException.class)).isNotNull();
+        assertThat(materialBalance(101)).isEqualByComparingTo("2.25");
+        assertThat(catchThrowableOfType(()->supply.overview(ctx("STORE",null,Collections.singletonList(102L)),101),BizException.class)).isNotNull();
+    }
+
+    @Test
+    void recipeReservationAndRestoreUseOriginalConsumption(){
+        SupplyService.Movement m=prepareMaterial();
+        SupplyService.Recipe recipe=new SupplyService.Recipe();
+        recipe.product=501L;
+        recipe.version=0L;
+        SupplyService.Part part=new SupplyService.Part();
+        part.material=m.material;
+        part.qty=new BigDecimal("0.25");
+        recipe.parts=Collections.singletonList(part);
+        supply.recipe(all(),101,recipe);
+        assertThat(storeProductService.menu(1L,101L).getCategories().get(0).getProducts().get(0).getStock()).isEqualTo(20);
+        assertThat(productService.resolveBatchItem(1L,101L,item(501L,1)).getCostPrice()).isEqualByComparingTo("10");
+        assertThat(storeProductService.reserve(stockOp(1L,101L,item(501L,21))).getSuccess()).isFalse();
+        assertThat(stockOf(101,501)).isEqualTo(100);
+        InternalDtos.StockOpReq req=stockOp(1L,101L,item(501L,4));
+        assertThat(storeProductService.reserve(req).getSuccess()).isTrue();
+        assertThat(storeProductService.reserve(req).getSuccess()).isTrue();
+        assertThat(materialBalance(101)).isEqualByComparingTo("4");
+        recipe.version=1L;
+        assertThat(supply.capacity(1,101)).containsEntry(501L,16);
+        part.qty=new BigDecimal("0.5");
+        supply.recipe(all(),101,recipe);
+        assertThat(storeProductService.release(req).getSuccess()).isTrue();
+        assertThat(storeProductService.release(req).getSuccess()).isTrue();
+        assertThat(materialBalance(101)).isEqualByComparingTo("5");
+        assertThat(supply.flows(all(),101,null,null)).hasSize(3);
+    }
 
     @Test
     void scheduledMenuUsesOnePriceAcrossDisplayAndQuote() {
@@ -117,6 +210,11 @@ class StoreProductServiceTest {
 
     @BeforeEach
     void resetFixtures() {
+        jdbc.update("DELETE FROM prod_material_flow");
+        jdbc.update("DELETE FROM prod_recipe");
+        jdbc.update("DELETE FROM prod_material_stock");
+        jdbc.update("DELETE FROM prod_supplier");
+        jdbc.update("DELETE FROM prod_material");
         jdbc.update("DELETE FROM prod_store_variant");
         jdbc.update("DELETE FROM prod_stock_booking");
         jdbc.update("DELETE FROM prod_sales_menu");
