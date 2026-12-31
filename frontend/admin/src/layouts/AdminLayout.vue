@@ -137,6 +137,15 @@ const MENU_GROUPS: MenuGroup[] = [
     ]
   },
   {
+    title: 'AI 助手', icon: MagicStick,
+    items: [
+      { path: '/ai/center', label: 'AI 智能经营中心', icon: markRaw(TrendCharts) },
+      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
+      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
+      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
+    ]
+  },
+  {
     title: '交易中心', icon: ShoppingCart,
     items: [
       { path: '/trade/pos', label: '堂食收银台', icon: markRaw(Wallet) },
@@ -191,15 +200,6 @@ const MENU_GROUPS: MenuGroup[] = [
         label: '奖励与充值',
         icon: markRaw(Coin)
       }
-    ]
-  },
-  {
-    title: 'AI 助手', icon: MagicStick,
-    items: [
-      { path: '/ai/center', label: 'AI 智能经营中心', icon: markRaw(TrendCharts) },
-      { path: '/ai/order', label: 'AI 智能客服', icon: markRaw(ChatDotRound) },
-      { path: '/ai/campaign', label: 'AI 营销助手', icon: markRaw(MagicStick) },
-      { path: '/ai/insight', label: '经营参谋', icon: markRaw(Odometer) }
     ]
   },
   {
