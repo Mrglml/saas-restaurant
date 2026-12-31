@@ -51,14 +51,14 @@
 - **权限与数据范围**：JWT HS256；接口级 RBAC 注解 `@RequiresPermission`；`tenantId` 仅来自 `UserContext`；数据范围贯穿列表、详情、写路径与报表
 - **核心链路**：会员规则继承与下发 → 商品与门店铺货 → 统一活动表配置营销 → 8 步试算 → `Idempotency-Key` 幂等下单与失败补偿 → 模拟支付回调 → 部分 / 多次退款与奖励追回 → 数据报表
 - **AI 助手与 Agent**：可选接入 OpenAI 兼容模型，用于点餐推荐、客服 Agent、活动草案与营销 Agent；未配置时走内置规则；执行记录落 `ai_agent_run`
-- **商家后台**：Vue 3.4 + Vite 5.2 + TypeScript 5.4 + Element Plus 2.7 + Pinia 2.1，35 个页面；Ember Noir 暗夜鎏金深色主题，令牌统一在 `frontend/admin/src/styles/tokens.css`，token 存 `sessionStorage`，适配移动端布局
+- **商家后台**：Vue 3.4 + Vite 5.2 + TypeScript 5.4 + Element Plus 2.7 + Pinia 2.1，36 个页面；Ember Noir 暗夜鎏金深色主题，令牌统一在 `frontend/admin/src/styles/tokens.css`，token 存 `sessionStorage`，适配移动端布局
 
 ## 工程结构
 
 | 路径 | 说明 |
 |---|---|
 | `frontend/h5` | 扫码点餐，`npm test` 检查下单重试和支付提示，构建输出到 `frontend/admin/dist/h5` |
-| `frontend/admin` | 商家运营后台（Vue 3 + Vite），35 个页面（登录 + 34 个业务路由）；`npm run build` 含 `vue-tsc --noEmit` 类型检查 |
+| `frontend/admin` | 商家运营后台（Vue 3 + Vite），36 个页面（登录 + 35 个业务路由）；`npm run build` 含 `vue-tsc --noEmit` 类型检查 |
 | `deploy/` | 通用 `Dockerfile`、`docker-compose.yml`、`docker-compose.mysql.yml`、`nginx/admin.conf`（静态托管 + `/api` 反代 + SPA fallback）与 `k8s/` 清单 |
 | `scripts/seed_demo_data.py` | 经网关真实接口生成演示数据（100 会员 / 100 订单 / 10 充值），固定幂等键，重复运行不重复创建 |
 | `scripts/e2e_smoke_test.py` | 经网关的端到端冒烟：登录、会员、商品、营销、交易、支付、越权 |
@@ -73,6 +73,7 @@
 | 功能 | 说明 |
 |---|---|
 | 租户管理 | 多租户隔离（`weiduoduo`、`xiaochen`）；租户停用或不存在时登录拦截 |
+| 平台运营与订阅 | /billing 平台运营账号由 sys_operator 单独绑定，商户通配权限无权跨租户。平台可开通连锁和单店、启停商户后台、发布套餐、录入线下凭证并查看确认金额。商户负责人可申请订阅。旧商户首次签约前保留权益，新商户和过期商户使用基础版。可选增值模块为 AI 经营与经营财务。到期日当天零点失效，有效期内仅可续原套餐。停用后台不关闭顾客端。 |
 | 供应链与库存中心 | /product/supply 统一维护原料和供应商，门店采购入库、盘点、预警、报损和调拨。按移动加权均价计算原料成本。门店按商品配置配方，各规格共用，套餐子品单独扣料。已配置的商品按原料余量限制可售份数，订单释放时按原始消耗回补。 |
 | AI 智能经营中心 | /ai/center 按授权范围和门店查看等长周期趋势、异常证据、商品建议和快捷问数。单店仅查询交易指标，全范围深度分析沿用经营参谋。上期至少 5 单且净营收下降至少 20% 标记门店；两期至少 10 单且客单价下降至少 15%、退款不少于 50 元且占原支付额至少 10% 时分别触发预警。 |
 | 经营与财务 | /finance 需要交易统计与支付单查看权限，开班交班另需支付写权限。查询最长 90 天，每侧最多一万条，按付款日归属累计退款。内部订单与支付单对账，跨日请扩大查询窗口。交班按班次发生额计算，余额净支付不计外部收款。 |
@@ -101,7 +102,7 @@
 | 健康检查 | 各服务提供 `GET /actuator/health`、`/actuator/health/liveness`、`/actuator/health/readiness`；网关不暴露 `/actuator/**` |
 | 数据迁移与种子 | Flyway 管理 9 个服务 schema 的表结构（`db/migration`）与 MySQL 演示种子（`db/seed/mysql`）；生产可设 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 跳过种子 |
 | 演示数据 | `scripts/seed_demo_data.py` 生成会员、订单、支付、退款与充值数据 |
-| 测试与 CI | 64 个测试类、524 个用例（MySQL 8 测试库 + Flyway）；GitHub Actions 运行后端测试与前端构建 |
+| 测试与 CI | 64 个测试类、528 个用例（MySQL 8 测试库 + Flyway）；GitHub Actions 运行后端测试与前端构建 |
 | 部署清单 | Docker Compose（默认与 MySQL overlay）、K8s 清单、通用 Dockerfile |
 
 ### 会员中心
@@ -321,7 +322,7 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 - 订单退款指定 `amount` 时，以及调用 `/api/pay/refunds` 退充值款时，JSON 请求体必须带 `requestId`，格式为 `[a-zA-Z0-9._:-]{1,64}`。每笔新退款使用新编号，超时重试沿用原编号和金额。订单退款省略金额时退剩余可退金额，也建议传编号。
 - 订单退款结果不明时保留处理中状态，后台按分钟重试。充值退款结果不明时使用原编号重试。升级前处于 `INIT` 且无请求号的历史退款会阻止该支付单继续退款，需人工对账后处理。
 
-### 自动化测试（524 例 / 64 个测试类）
+### 自动化测试（528 例 / 64 个测试类）
 
 | 模块 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -330,20 +331,20 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 | `saas-trade` | 74 | 订单幂等、补偿、退款追回、购物车、秒杀、拼团、核销码、订单统计、交易写范围、数据范围 API |
 | `saas-product` | 60 | 分类、连锁商品与 SKU、铺货、门店商品、改价、库存、AI 点餐助手、AI 客服 Agent、缓存 |
 | `saas-pay` | 35 | 支付单、回调、退款、充值、幂等与金额校验、范围校验、RBAC |
-| `saas-gateway` | 26 | 路由鉴权、身份与权限头注入和剥离、操作日志脱敏审计 |
+| `saas-gateway` | 27 | 路由鉴权、身份与权限头注入和剥离、操作日志脱敏审计 |
 | `saas-framework` | 31 | 分布式锁（本地与 Redis 降级）、RBAC 拦截器、内部令牌 |
-| `saas-system` | 18 | 鉴权聚合（角色、权限点、数据范围）、登录回写、租户解析、接口权限 |
-| `saas-org` | 12 | 数据范围、门店与品牌查询、内部接口、RBAC |
+| `saas-system` | 20 | 鉴权聚合（角色、权限点、数据范围）、登录回写、租户解析、接口权限 |
+| `saas-org` | 13 | 数据范围、门店与品牌查询、内部接口、RBAC |
 | `saas-auth` | 8 | 登录成功与失败、登录日志、JWT 权限 claim |
 | `saas-infra` | 8 | 登录与操作日志写入截断、租户隔离筛选、接口权限 |
 | `saas-insight` | 25 | 经营参谋 Agent、闭环复盘、诊断规则与统计周期 |
-| **合计** | **524** | **64 个测试类**（0 失败 / 0 错误 / 0 跳过） |
+| **合计** | **528** | **64 个测试类**（0 失败 / 0 错误 / 0 跳过） |
 
 ### 运行验证
 
 | 项目 | 结果 |
 |---|---|
-| 后端 `mvn test` | 524/524 通过（64 个测试类；MySQL 8 测试库 + Flyway + MockMvc，每个测试类 clean+migrate 隔离） |
+| 后端 `mvn test` | 528/528 通过（64 个测试类；MySQL 8 测试库 + Flyway + MockMvc，每个测试类 clean+migrate 隔离） |
 | 前端 | admin 和 h5 均通过 `npm ci`、类型检查和构建，H5 的 2 个测试通过 |
 | 端到端冒烟 | `scripts/e2e_smoke_test.py` 经网关覆盖登录、会员、商品、营销、交易、支付与越权检查 |
 | 公网环境 | 26 个页面在 360 / 390px 宽度下无横向溢出；RBAC、AI 推荐加购、支付退款与积分商城流程可用 |

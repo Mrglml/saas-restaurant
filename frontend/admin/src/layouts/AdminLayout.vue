@@ -6,7 +6,7 @@
         <img src="/mark.svg" alt="" width="38" />
         <div>
           <div class="brand-name">食刻云</div>
-          <div class="brand-sub">商家工作台</div>
+          <div class="brand-sub">{{ auth.operator ? '平台运营工作台' : '商家工作台' }}</div>
         </div>
       </div>
       <el-input v-model="filter" class="filter" :prefix-icon="Search" placeholder="查找功能" clearable aria-label="查找功能" />
@@ -208,6 +208,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     title: '组织与系统',
     items: [
+      { path: '/billing', label: '套餐与订阅', icon: markRaw(Wallet) },
       { path: '/product/releases', label: '连锁运营中心', icon: markRaw(OfficeBuilding) },
       { path: '/org/stores', label: '门店与品牌', icon: markRaw(OfficeBuilding) },
       {
@@ -231,6 +232,7 @@ const visibleGroups = computed(() =>
   MENU_GROUPS.map((g) => ({
     title: g.title,
     items: g.items.filter((item) => {
+      if (!auth.available(item.path)) return false
       if (item.path === '/finance' && !auth.can('pay:payment:list')) return false
       if (['/trade/pos','/trade/kitchen'].includes(item.path) && !auth.can('trade:order:list')) return false
       if (item.path === '/trade/pos' && !auth.can('trade:table:list')) return false

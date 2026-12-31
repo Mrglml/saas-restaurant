@@ -15,6 +15,14 @@ export const useAuthStore = defineStore('auth', () => {
   const profile = ref<UserProfile | null>(getProfile())
   const isLoggedIn = computed(() => !!token.value)
   const permissions = computed(() => profile.value?.permissions || [])
+  const operator = computed(() => permissions.value.includes('billing:operator'))
+  function available(path: string) {
+    if (operator.value) return path === '/billing'
+    if (path === '/billing') return profile.value?.dataScope === 'ALL' && profile.value.roleCodes.includes('CHAIN_ADMIN')
+    if (['/ai/center','/ai/insight'].includes(path)) return !permissions.value.includes('billing:no-ai')
+    if (path === '/finance') return !permissions.value.includes('billing:no-finance')
+    return true
+  }
 
   /** 是否拥有权限点：`*` 拥有全部；数组为任一满足（OR） */
   function can(permission?: string | string[]): boolean {
@@ -74,5 +82,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearSession()
   }
 
-  return { token, profile, isLoggedIn, permissions, can, login, refreshMe, logout }
+  return { token, profile, isLoggedIn, permissions, operator, available, can, login, refreshMe, logout }
 })

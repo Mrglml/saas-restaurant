@@ -53,6 +53,28 @@ public class ChainController {
         return R.ok(brand.getId());
     }
 
+    @PostMapping("/single-store")
+    @RequiresPermission("org:store:write")
+    public R<Long> initialize(@RequestBody OrgStore input) {
+        UserContext user=UserContextHolder.require();
+        if(!"SINGLE".equals(user.getTenantMode()) || !"ALL".equals(user.getDataScope())
+                || !user.getRoleCodes().contains("CHAIN_ADMIN"))
+            throw new BizException(ErrorCode.FORBIDDEN,"仅单店负责人可初始化");
+        if(stores.selectCount(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<OrgStore>()
+                .eq(OrgStore::getTenantId,user.getTenantId()))>0)
+            throw new BizException(ErrorCode.BAD_REQUEST,"已存在门店");
+        OrgStore store=new OrgStore();
+        store.setTenantId(user.getTenantId());
+        store.setName(text(input.getName(),64,"门店名"));
+        // 固定编码依靠租户内唯一索引防止并发创建第二家门店。
+        store.setCode("MAIN");
+        store.setBusinessStatus(1);
+        store.setBrandId(0L);
+        try { stores.insert(store); }
+        catch(DuplicateKeyException e){throw new BizException(ErrorCode.BAD_REQUEST,"门店已经初始化");}
+        return R.ok(store.getId());
+    }
+
     @PostMapping("/stores")
     @RequiresPermission("org:store:write")
     public R<Long> store(@RequestBody OrgStore input) {

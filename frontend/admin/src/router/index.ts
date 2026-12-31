@@ -19,6 +19,12 @@ const routes: RouteRecordRaw[] = [
     redirect: HOME_PATH,
     children: [
       {
+        path: 'billing',
+        name: 'billing',
+        component: () => import('@/views/system/BillingView.vue'),
+        meta: { title: '套餐与订阅' }
+      },
+      {
         path: 'dashboard',
         name: 'dashboard',
         component: () => import('@/views/dashboard/DashboardView.vue'),
@@ -263,6 +269,7 @@ router.beforeEach(async (to) => {
     await auth.refreshMe()
     if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   }
+  if (!auth.available(to.path)) return auth.operator ? '/billing' : HOME_PATH
   if (to.name === 'finance' && !auth.can('pay:payment:list')) return HOME_PATH
   if ((to.name === 'pos' || to.name === 'kitchen') && !auth.can('trade:order:list')) return HOME_PATH
   if (to.name === 'pos' && !auth.can('trade:table:list')) return HOME_PATH

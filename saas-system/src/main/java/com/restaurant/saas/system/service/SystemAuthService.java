@@ -21,7 +21,10 @@ public class SystemAuthService {
     private final SysTenantMapper tenantMapper;
     private final SysUserMapper userMapper;
 
-    public SystemAuthService(SysTenantMapper tenantMapper, SysUserMapper userMapper) {
+    private final SubscriptionService billing;
+
+    public SystemAuthService(SysTenantMapper tenantMapper, SysUserMapper userMapper, SubscriptionService billing) {
+        this.billing = billing;
         this.tenantMapper = tenantMapper;
         this.userMapper = userMapper;
     }
@@ -107,6 +110,7 @@ public class SystemAuthService {
             if (roleCodes.contains("STORE_MANAGER") && "STORE".equals(dataScope)
                     && !dto.getStoreIds().isEmpty()) permissions.add("system:staff:local");
         }
+        billing.decorate(tenant.getId(), user.getId(), permissions);
         dto.setPermissions(permissions);
         return dto;
     }

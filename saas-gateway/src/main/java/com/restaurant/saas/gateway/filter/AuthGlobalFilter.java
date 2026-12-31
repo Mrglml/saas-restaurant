@@ -93,6 +93,18 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                             || current.getRoleCodes().isEmpty()) {
                         return reject(exchange, ErrorCode.UNAUTHORIZED, "账号权限已失效");
                     }
+                    java.util.List<String> rights = current.getPermissions();
+                    String route = path.replaceAll(";[^/]*","").replaceAll("/+","/");
+                    if (rights.contains("billing:operator") && !route.equals("/api/auth/me")
+                            && !route.equals("/api/auth/logout") && !route.equals("/api/system/billing")
+                            && !route.startsWith("/api/system/billing/")) {
+                        return reject(exchange, ErrorCode.FORBIDDEN);
+                    }
+                    if ((rights.contains("billing:no-ai") && route.startsWith("/api/insight/ai"))
+                            || (rights.contains("billing:no-finance") && (route.startsWith("/api/trade/finance")
+                            || route.startsWith("/api/pay/finance")))) {
+                        return reject(exchange, ErrorCode.FORBIDDEN, "当前订阅未包含此模块，请联系商户负责人");
+                    }
                     return forward(exchange,chain,current);
                 });
     }

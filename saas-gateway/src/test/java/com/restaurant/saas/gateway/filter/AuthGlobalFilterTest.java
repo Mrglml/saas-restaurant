@@ -18,6 +18,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** 网关鉴权：校验 JWT 后透传 X-Permissions，并剥离客户端伪造的身份头与权限头。 */
 class AuthGlobalFilterTest {
+    @Test
+    void subscriptionRestrictionsOverrideWildcard() {
+        UserContext current=JwtUtil.parse(SECRET,token());
+        current.setPermissions(Arrays.asList("*","billing:no-ai","billing:no-finance"));
+        org.mockito.Mockito.doReturn(Mono.just(current)).when(access).load(org.mockito.Mockito.any());
+        for(String path:Arrays.asList("/api/insight/ai/center","/api/trade/finance","/api/pay/finance/shifts/101","/api/trade;v=2/finance")){
+            MockServerWebExchange req=MockServerWebExchange.from(MockServerHttpRequest.get(path)
+                    .header(HeaderNames.AUTHORIZATION,"Bearer "+token()).build());
+            filter.filter(req,ignored->{throw new AssertionError("unexpected forward");}).block();
+            assertThat(req.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+        ServerWebExchange[] output=new ServerWebExchange[1];
+        captured(MockServerHttpRequest.get("/api/trade/orders").header(HeaderNames.AUTHORIZATION,"Bearer "+token()).build(),output);
+        assertThat(output[0]).isNotNull();
+    }
 
     private static final String SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
 

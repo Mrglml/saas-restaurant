@@ -239,6 +239,17 @@ class OrgDataScopeApiTest {
                 .andExpect(jsonPath("$.data.id").value(301));
     }
 
+    @Test
+    void singleOwnerCanInitializeOnlyOnce() throws Exception {
+        for(int i=0;i<2;i++){
+            mockMvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/org/single-store"),
+                    900,"ALL",null,null).header("X-Tenant-Mode","SINGLE").header("X-Role-Codes","CHAIN_ADMIN")
+                    .contentType("application/json").content("{\"name\":\"首店\",\"brandId\":33}"))
+                    .andExpect(jsonPath("$.code").value(i==0?org.hamcrest.Matchers.is(0):org.hamcrest.Matchers.not(0)));
+        }
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM org_store WHERE tenant_id=900 AND brand_id=0",Integer.class)).isEqualTo(1);
+    }
+
     private MockHttpServletRequestBuilder newStore(String mode, String scope, long brand) {
         return as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/org/stores"),
                 1,scope,1L,null).header("X-Tenant-Mode", mode).contentType("application/json")

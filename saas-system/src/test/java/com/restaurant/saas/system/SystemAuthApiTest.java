@@ -43,6 +43,56 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 class SystemAuthApiTest {
+    @Autowired private com.restaurant.saas.system.service.SubscriptionService billing;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void platformIsSeparateFromMerchantWildcard() throws Exception {
+        mockMvc.perform(hdr(post("/api/system/billing/plan"),1).contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(hdr(get("/api/system/billing"),1).header("X-Data-Scope","ALL").header("X-Role-Codes","CHAIN_ADMIN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.tenants",hasSize(1)));
+        jdbc.update("INSERT INTO sys_operator VALUES(2,5)");
+        assertThat(authService.current(2L,5L).getPermissions()).containsExactly("billing:operator");
+        com.restaurant.saas.system.service.SubscriptionService.Form f=new com.restaurant.saas.system.service.SubscriptionService.Form();
+        f.code="newchain";f.name="新商户";f.password="sample-only-123";f.mode="CHAIN";
+        billing.onboard(authService.current(2L,5L),f);
+        SystemUserAuthDTO owner=authService.getAuthUser("newchain","admin");
+        assertThat(owner.getPermissions()).contains("*","billing:no-ai","billing:no-finance");
+        assertThat(owner.getPasswordHash()).doesNotContain(f.password);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void contractRenewalAndExpiry() {
+        jdbc.update("INSERT INTO sys_operator VALUES(2,5)");
+        com.restaurant.saas.common.context.UserContext op=authService.current(2L,5L), merchant=authService.current(1L,1L);
+        com.restaurant.saas.system.service.SubscriptionService.Form f=new com.restaurant.saas.system.service.SubscriptionService.Form();
+        f.name="财务版";f.price=new java.math.BigDecimal("99.99");f.finance=true;f.enabled=true;
+        billing.manage(op,"plan",f);
+        f.plan=jdbc.queryForObject("SELECT id FROM sys_plan WHERE name='财务版'",Long.class);
+        f.months=2;f.tenant=2L;
+        billing.request(merchant,f);
+        assertThat(jdbc.queryForObject("SELECT amount FROM sys_contract WHERE tenant_id=1",java.math.BigDecimal.class)).isEqualByComparingTo("199.98");
+        assertThat(catchThrowableOfType(()->billing.request(merchant,f),BizException.class)).isNotNull();
+        f.id=jdbc.queryForObject("SELECT MAX(id) FROM sys_contract",Long.class);
+        f.receipt="receipt001";
+        billing.decide(op,f);
+        assertThat(catchThrowableOfType(()->billing.decide(op,f),BizException.class)).isNotNull();
+        assertThat(authService.current(1L,1L).getPermissions()).contains("*","billing:no-ai").doesNotContain("billing:no-finance");
+        java.sql.Date end=jdbc.queryForObject("SELECT ends FROM sys_subscription WHERE tenant_id=1",java.sql.Date.class);
+        billing.request(merchant,f);
+        f.id=jdbc.queryForObject("SELECT MAX(id) FROM sys_contract",Long.class);
+        assertThat(catchThrowableOfType(()->billing.decide(op,f),BizException.class)).isNotNull();
+        f.receipt="receipt002";
+        billing.decide(op,f);
+        assertThat(jdbc.queryForObject("SELECT ends FROM sys_subscription WHERE tenant_id=1",java.sql.Date.class).toLocalDate()).isEqualTo(end.toLocalDate().plusMonths(2));
+        jdbc.update("UPDATE sys_subscription SET ends=CURRENT_DATE WHERE tenant_id=1");
+        assertThat(authService.current(1L,1L).getPermissions()).contains("billing:no-ai","billing:no-finance");
+        f.id=1L;f.enabled=false;
+        billing.manage(op,"tenant",f);
+        assertThat(catchThrowableOfType(()->authService.current(1L,1L),BizException.class)).isNotNull();
+    }
 
     @Autowired
     private MockMvc mockMvc;
