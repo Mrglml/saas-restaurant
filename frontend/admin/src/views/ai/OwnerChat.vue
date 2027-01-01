@@ -37,6 +37,7 @@
           <p v-for="(line,i) in answer.evidence" :key="i">{{ line }}</p>
         </details>
         <footer>
+          <router-link v-if="canSupply && isStock" :to="{path:'/product/supply',query:{store:storeId}}">核对补货与采购 →</router-link>
           <button @click="copy(handoverText(answer))"><el-icon><CopyDocument/></el-icon> 复制回答</button>
           <button v-if="canSave && task" @click="saved(task) ? emit('note') : emit('add',task)">
             <el-icon><Document/></el-icon>{{ saved(task) ? '查看交班单' : '加入交班单' }}
@@ -72,6 +73,9 @@
 
     <section v-if="!turns.length && !pending" class="examples">
       <h2>从店里的一件事开始</h2>
+      <button v-if="canSupply" class="stock-idea" @click="ask('明天要买什么原料，大概要花多少钱？哪些已经在路上？')">
+        <el-icon><Box/></el-icon> 明天买什么原料，大概要花多少钱？ <el-icon><Right/></el-icon>
+      </button>
       <div class="ideas">
         <button v-for="idea in ideas" :key="idea.title" @click="ask(idea.question)">
           <span class="tile"><el-icon><component :is="idea.icon"/></el-icon></span>
@@ -86,7 +90,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, Coin, CopyDocument, Document, Loading, MagicStick, Plus, Right, User, Bowl, Timer, Present } from '@element-plus/icons-vue'
+import {useAuthStore} from '@/stores/auth'
+import { ArrowRight, Box, Coin, CopyDocument, Document, Loading, MagicStick, Plus, Right, User, Bowl, Timer, Present } from '@element-plus/icons-vue'
 import { post, errMsg } from '@/api/request'
 import { contextFor, giftPlan, handoverText, type OwnerAdvice, type OwnerTurn } from './owner'
 import type { Task } from './shift'
@@ -106,6 +111,9 @@ const box = ref<HTMLTextAreaElement>(), questionBox = ref<HTMLElement>()
 const turns = ref<OwnerTurn[]>([])
 const latest = computed(() => turns.value[turns.value.length-1])
 const answer = computed(() => latest.value?.reply)
+const auth = useAuthStore()
+const canSupply = computed(() => props.storeId > 0 && auth.can('product:store:list') && auth.can('product:store:write'))
+const isStock = computed(() => /补货|买什么|采购|原料|备货|库存|食材/.test(latest.value?.question || ''))
 const task = computed<Task | undefined>(() => latest.value && ({
   code: 'owner-'+latest.value.question, title: latest.value.question, detail: handoverText(latest.value.reply)
 }))
@@ -208,6 +216,8 @@ small{font-size:12px;color:var(--app-text-muted)}
 .error,.offline{color:#a83411}
 .examples{width:90%;max-width:none;margin-top:28px}
 h2{font-size:18px;line-height:1.65}
+.stock-idea{margin-top:12px;background:#fff2e6;padding:12px 16px;border-radius:13px;font-size:14px;text-align:left}
+.stock-idea .el-icon:last-child{margin-left:auto}
 .ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
 .ideas button{padding:20px;border-radius:16px;gap:14px;text-align:left;color:var(--app-text-secondary);font-weight:400;transition:box-shadow .2s,border-color .2s}
 .ideas button:hover{box-shadow:0 8px 23px #56260e0e;border-color:#f4b28b}

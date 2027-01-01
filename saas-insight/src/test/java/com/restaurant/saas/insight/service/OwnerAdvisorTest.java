@@ -5,6 +5,7 @@ import com.restaurant.saas.api.insight.InsightApiDtos.*;
 import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.member.MemberFeignClient;
 import com.restaurant.saas.api.org.OrgFeignClient;
+import com.restaurant.saas.api.product.ProductFeignClient;
 import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
@@ -25,7 +26,8 @@ class OwnerAdvisorTest {
     private final MarketingFeignClient marketing = mock(MarketingFeignClient.class);
     private final OrgFeignClient org = mock(OrgFeignClient.class);
     private final LlmClient llm = mock(LlmClient.class);
-    private final InsightDataGateway gateway = new InsightDataGateway(trade, member, marketing, null, org, new InsightProperties());
+    private final ProductFeignClient product = mock(ProductFeignClient.class);
+    private final InsightDataGateway gateway = new InsightDataGateway(trade, member, marketing, product, org, new InsightProperties());
     private final OwnerAdvisor advisor = new OwnerAdvisor(gateway, llm);
     private final UserContext user = new UserContext();
     private final Ask request = new Ask();
@@ -80,6 +82,20 @@ class OwnerAdvisorTest {
         }
         assertFalse(text.contains("13800000000"));
         assertFalse(text.contains("13900000001"));
+    }
+
+    @Test void procurementUsesOnlyAuthorizedSingleStoreAggregates() {
+        request.setQuestion("明天要采购什么？");
+        request.setStoreId(3L);
+        when(org.listStores(Collections.singletonList(3L), null)).thenReturn(Collections.singletonList(store));
+        assertTrue(advisor.ask(user,request).getAnswer().contains("无权"));
+        verifyNoInteractions(product);
+        user.setPermissions(Collections.singletonList("product:store:*"));
+        when(product.restock(12L,3L)).thenReturn(Collections.singletonList("明日补货缺口约 48 元"));
+        assertTrue(advisor.ask(user,request).getAnswer().contains("48 元"));
+        request.setStoreId(null);
+        assertTrue(advisor.ask(user,request).getAnswer().contains("选择具体门店"));
+        verify(product,times(1)).restock(12L,3L);
     }
 
     @Test void invalidOrExcessiveHistoryRejectedBeforeIo() {

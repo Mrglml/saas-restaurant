@@ -8,6 +8,7 @@ import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.product.ProductFeignClient;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
+import com.restaurant.saas.framework.security.PermissionMatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -168,6 +169,22 @@ public class InsightDataGateway {
             log.warn("老板问答优惠券汇总不可用 tenant={}", tenant);
         }
         return s;
+    }
+
+    /** 单店已由 loadForOwner 校验。库存权限与管理端供应链保持一致。 */
+    public List<String> restock(UserContext c, Long store, InsightSnapshot snapshot) {
+        if (!PermissionMatcher.has(c.getPermissions(), "product:store:list")
+                || !PermissionMatcher.has(c.getPermissions(), "product:store:write"))
+            return Collections.singletonList("当前账号无权查询原料库存，无法给出采购数量。");
+        if (store == null || !snapshot.getStoreNames().containsKey(store))
+            return Collections.singletonList("请在顶部选择具体门店后再问，不能跨门店合并估算采购。");
+        try {
+            List<String> result = productFeignClient.restock(c.getTenantId(),store);
+            if (result != null && !result.isEmpty()) return result;
+        } catch (RuntimeException ex) {
+            log.warn("单店补货试算暂不可用 tenant={}", c.getTenantId());
+        }
+        return Collections.singletonList("当前库存数据未取到，不能估算采购量。");
     }
 
     private InsightApiDtos.TradeReport zeroTrade(InsightPeriod p) {

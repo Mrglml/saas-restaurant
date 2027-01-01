@@ -14,14 +14,15 @@ import org.springframework.web.bind.annotation.*;
 @RequiresPermission(value={"product:store:list","product:store:write"},logical=Logical.AND)
 public class SupplyController {
     private final SupplyService supply;
+    private final SupplyJson json;
     private UserContext user(){return UserContextHolder.require();}
 
     @GetMapping("/{store}")
-    public R<?> overview(@PathVariable long store){return R.ok(supply.overview(user(),store));}
+    public R<?> overview(@PathVariable long store){return R.ok(json.of(supply.overview(user(),store)));}
 
     @GetMapping("/{store}/flows")
     public R<?> flows(@PathVariable long store,@RequestParam(required=false) Long before,@RequestParam(required=false) Long material){
-        return R.ok(supply.flows(user(),store,before,material));
+        return R.ok(json.of(supply.flows(user(),store,before,material)));
     }
 
     @PostMapping("/materials")

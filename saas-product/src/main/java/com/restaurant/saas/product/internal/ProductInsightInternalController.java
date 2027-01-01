@@ -2,6 +2,7 @@ package com.restaurant.saas.product.internal;
 
 import com.restaurant.saas.api.insight.InsightApiDtos;
 import com.restaurant.saas.product.service.ProductInsightService;
+import com.restaurant.saas.product.service.RestockService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -16,8 +17,16 @@ public class ProductInsightInternalController {
 
     private final ProductInsightService insightService;
 
-    public ProductInsightInternalController(ProductInsightService insightService) {
+    private final RestockService restock;
+
+    public ProductInsightInternalController(ProductInsightService insightService, RestockService restock) {
         this.insightService = insightService;
+        this.restock = restock;
+    }
+
+    @GetMapping("/restock")
+    public List<String> restock(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId) {
+        return restock.tomorrow(tenantId, storeId);
     }
 
     @GetMapping("/catalog")

@@ -30,6 +30,7 @@ public class OwnerAdvisor {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final Pattern CONTACT = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)|[\\w.+-]+@[\\w.-]+\\.\\w+");
     private static final Pattern CLAIM = Pattern.compile("(已(经)?|我这就|我马上)(帮你|为您|替你)?(发券|发放|群发|发送|联系|创建活动|上线活动|改价|下单|退款)|稳赚不赔|保证盈利");
+    private static final Pattern PROCUREMENT = Pattern.compile("补货|采购|进货|备货|备料|库存|买什么|买多少|买点啥|买啥|缺料|缺什么|缺哪些|原料|食材");
     private static final Pattern LINE_REQUEST = Pattern.compile(
             "给我一句|帮我写一句|就一句|一句.{0,6}话术|怎么(跟.{1,6})?说|说什么|怎么开口|怎么招呼");
     private static final Pattern UNVERIFIED = Pattern.compile(
@@ -47,6 +48,7 @@ public class OwnerAdvisor {
             "只用一两个相关数字说明为什么。订单≠人数，注册会员≠到店人数，券发放和使用不是同批，不能直接相减。少量订单不推断原因，数据缺失时说清未知，给低成本试验。不要编造利润、库存、服务能力或顾客偏好。",
             "留客先分清第一次来、常客、久未到店。说清谁在什么时机对谁做什么、顾客下次为什么回来。优先当面服务，主动联系只限已同意接收的顾客，不索要名单。话术自然、能直接念，不乱承诺优惠。",
             COPY_RULES,
+            "涉及进货，只能引用本轮库存试算中的缺口和参考金额。缺资料时先说明缺什么，别编造采购量和价格，提醒核对预计到货。不要替老板发单。",
             "请区分滚动近7天和本周。没有同批追踪时说‘期间发了多少张，期间用了多少张’，不能说这批券无人用。"
                     + "具体说明用多少人试几天，总共多少人，别把每天数量和整个试验总数混在一起。复盘优先数真正再次下单的人，不把口头意愿算成回头客。",
             "促销要能在当班执行，建议一个小范围试验。遵守老板不打折、不送东西等限制。无预算先给不额外花钱的方案。有预算也不用花光。花钱须给单份成本或上限×份数、总上限，不超过预算。成本未知须先核成本，不能拿售价当成本。期间发券但无人用券时先排查门槛和使用流程，不建议再发。",
@@ -72,6 +74,10 @@ public class OwnerAdvisor {
         payload.put("老板这次问", question);
         InsightSnapshot snapshot = gateway.loadForOwner(user, period, request.getStoreId());
         List<String> facts = evidence(snapshot, request.getStoreId());
+        boolean purchase = PROCUREMENT.matcher(question).find() || request.getHistory().stream()
+                .anyMatch(turn -> PROCUREMENT.matcher(turn.getQuestion()).find());
+        List<String> plan = purchase ? gateway.restock(user,request.getStoreId(),snapshot) : Collections.emptyList();
+        for (String line : plan) facts.add(CONTACT.matcher(line).replaceAll("***"));
         payload.set("本轮核对结果", JSON.valueToTree(facts));
         ArrayNode messages = JSON.createArrayNode();
         messages.addObject().put("role", "user").put("content", payload.toString());
@@ -89,6 +95,12 @@ public class OwnerAdvisor {
                 // 不记录问题、模型正文或下游异常中的敏感内容。
                 log.warn("经营问答未生成可用回答 {}", ex.getClass().getSimpleName());
             }
+        }
+        if (reply == null && purchase) {
+            reply = new Advice();
+            reply.setSource("LOCAL");
+            reply.setAnswer(plan.get(0));
+            reply.setSteps(plan.subList(1,plan.size()));
         }
         if (reply == null) reply = offline(question, snapshot.getCouponEffect(), lineOnly);
         reply.setEvidence(facts);

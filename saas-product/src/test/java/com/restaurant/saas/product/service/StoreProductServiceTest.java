@@ -7,6 +7,7 @@ import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 import com.restaurant.saas.product.dto.InternalDtos;
+import com.restaurant.saas.product.controller.SupplyJson;
 import com.restaurant.saas.product.dto.ProductDtos;
 import com.restaurant.saas.product.entity.ProdProduct;
 import feign.FeignException;
@@ -52,6 +53,138 @@ class StoreProductServiceTest {
 
     @Autowired private SalesMenuService salesMenus;
     @Autowired private SupplyService supply;
+    @Autowired private PurchaseService purchases;
+    @Autowired private SupplyJson supplyJson;
+    @Autowired private RestockService restock;
+
+    @Test
+    void inventoryJsonRetainsFractionsInsteadOfRoundingToCents() {
+        PurchaseService.Item item=new PurchaseService.Item();
+        item.qty=new BigDecimal("0.125");
+        item.price=new BigDecimal("2.123456");
+        com.fasterxml.jackson.databind.JsonNode line=supplyJson.of(Collections.singletonList(item)).get(0);
+        assertThat(line.get("qty").isNumber()).isTrue();
+        assertThat(line.get("qty").decimalValue()).isEqualByComparingTo("0.125");
+        assertThat(line.get("price").decimalValue()).isEqualByComparingTo("2.123456");
+    }
+
+    private PurchaseService.Request order(SupplyService.Movement m) {
+        PurchaseService.Request r = new PurchaseService.Request();
+        r.ref="TEST0001";
+        r.supplier=m.supplier;
+        r.due=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1);
+        r.version=0;
+        PurchaseService.Item line = new PurchaseService.Item();
+        line.material=m.material;
+        line.price=new BigDecimal("55");
+        line.qty=new BigDecimal("10");
+        r.items=Collections.singletonList(line);
+        return r;
+    }
+
+    private long submit(PurchaseService.Request r) {
+        purchases.create(all(),101,r);
+        return ((Number)purchases.orders(all(),101,null,"PENDING").get(0).get("id")).longValue();
+    }
+
+    @Test
+    void purchaseOnlyAddsActualReceiptsAtAgreedCost() {
+        SupplyService.Movement m=prepareMaterial();
+        PurchaseService.Request r=order(m);
+        m.kind="MIN"; m.qty=new BigDecimal("18"); m.revision=1L;
+        supply.move(all(),101,m);
+        long id=submit(r);
+        assertThat(catchThrowableOfType(()->submit(r),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        RestockService.Row plan=restock.plan(1,101,1).get(0);
+        assertThat(plan.pending).isEqualByComparingTo("10");
+        assertThat(plan.gap).isEqualByComparingTo("13");
+        purchases.decide(all(),101,id,"approve",r);
+        assertThat(restock.plan(1,101,1).get(0).gap).isEqualByComparingTo("3");
+        assertThat(materialBalance(101)).isEqualByComparingTo("5");
+        r.items.get(0).qty=new BigDecimal("5");
+        r.items.get(0).price=BigDecimal.ONE;
+        r.version=1;
+        purchases.receive(all(),101,id,r);
+        assertThat(materialBalance(101)).isEqualByComparingTo("10");
+        assertThat(restock.plan(1,101,1).get(0).avgCost).isEqualByComparingTo("47.5");
+        assertThat(purchases.orders(all(),101,null,"PARTIAL")).hasSize(1);
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        r.version=2;
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        r.ref="BATCH002";
+        purchases.receive(all(),101,id,r);
+        assertThat(materialBalance(101)).isEqualByComparingTo("15");
+        assertThat(purchases.orders(all(),101,null,"RECEIVED")).hasSize(1);
+        assertThat(purchases.receipts(all(),101,id)).hasSize(2);
+        assertThat(restock.plan(1,101,1).get(0).quotes.get(0).price).isEqualByComparingTo("55");
+        assertThat(restock.tomorrow(1,101).toString()).contains("165.00");
+    }
+
+    @Test
+    void purchaseCannotCrossScopeOrBypassReview() {
+        SupplyService.Movement m=prepareMaterial();
+        PurchaseService.Request r=order(m);
+        long id=submit(r);
+        UserContext local=ctx("STORE",null,Collections.singletonList(101L));
+        assertThat(catchThrowableOfType(()->purchases.decide(local,101,id,"approve",r),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->purchases.orders(local,102,null,null),BizException.class)).isNotNull();
+        assertThat(catchThrowableOfType(()->purchases.decide(all(),102,id,"approve",r),BizException.class)).isNotNull();
+        assertThat(purchases.orders(all(),102,null,null)).isEmpty();
+        UserContext other=all(); other.setTenantId(2L);
+        assertThat(catchThrowableOfType(()->purchases.orders(other,101,null,null),BizException.class)).isNotNull();
+        assertThat(restock.plan(2,101,1)).isEmpty();
+        r.note="核对供应商";
+        purchases.decide(all(),101,id,"reject",r);
+        assertThat(purchases.orders(all(),101,null,"REJECTED")).hasSize(1);
+        r.version=1;
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        assertThat(materialBalance(101)).isEqualByComparingTo("5");
+    }
+
+    @Test
+    void overReceiptRollsBackEntireBatchAndCanCloseOutstanding() {
+        SupplyService.Movement m=prepareMaterial();
+        PurchaseService.Request r=order(m);
+        long id=submit(r);
+        purchases.decide(all(),101,id,"approve",r);
+        r.version=1;
+        PurchaseService.Item wrong=new PurchaseService.Item();
+        wrong.material=m.material+1; wrong.qty=BigDecimal.ONE;
+        r.items=Arrays.asList(r.items.get(0),wrong);
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        assertThat(materialBalance(101)).isEqualByComparingTo("5");
+        assertThat(purchases.receipts(all(),101,id)).isEmpty();
+        r.items=Collections.singletonList(r.items.get(0));
+        r.items.get(0).qty=new BigDecimal("11");
+        assertThat(catchThrowableOfType(()->purchases.receive(all(),101,id,r),BizException.class)).isNotNull();
+        r.items.get(0).qty=BigDecimal.ONE;
+        purchases.receive(all(),101,id,r);
+        r.version=2; r.note="供应商余货无法配送";
+        purchases.decide(all(),101,id,"close",r);
+        assertThat(materialBalance(101)).isEqualByComparingTo("6");
+        assertThat(restock.plan(1,101,1).get(0).incoming).isEqualByComparingTo("0");
+        assertThat(purchases.orders(all(),101,null,"CLOSED")).hasSize(1);
+    }
+
+    @Test
+    void concurrentReceiptsUseSameVersionOnlyOnce() throws Exception {
+        PurchaseService.Request r=order(prepareMaterial());
+        long id=submit(r);
+        purchases.decide(all(),101,id,"approve",r);
+        r.version=1;
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> receive=()->{
+                try { purchases.receive(all(),101,id,r); return 1; }
+                catch (BizException e) { return 0; }
+            };
+            java.util.concurrent.Future<Integer> first=pool.submit(receive), second=pool.submit(receive);
+            assertThat(first.get()+second.get()).isEqualTo(1);
+            assertThat(materialBalance(101)).isEqualByComparingTo("15");
+            assertThat(purchases.receipts(all(),101,id)).hasSize(1);
+        } finally { pool.shutdownNow(); }
+    }
 
     private SupplyService.Movement prepareMaterial() {
         SupplyService.Catalog r=new SupplyService.Catalog();
@@ -135,6 +268,7 @@ class StoreProductServiceTest {
         assertThat(storeProductService.reserve(req).getSuccess()).isTrue();
         assertThat(storeProductService.reserve(req).getSuccess()).isTrue();
         assertThat(materialBalance(101)).isEqualByComparingTo("4");
+        assertThat(restock.plan(1,101,1).get(0).demand).isEqualByComparingTo("0.143");
         recipe.version=1L;
         assertThat(supply.capacity(1,101)).containsEntry(501L,16);
         part.qty=new BigDecimal("0.5");
@@ -142,6 +276,7 @@ class StoreProductServiceTest {
         assertThat(storeProductService.release(req).getSuccess()).isTrue();
         assertThat(storeProductService.release(req).getSuccess()).isTrue();
         assertThat(materialBalance(101)).isEqualByComparingTo("5");
+        assertThat(restock.plan(1,101,1).get(0).demand).isEqualByComparingTo("0");
         assertThat(supply.flows(all(),101,null,null)).hasSize(3);
     }
 
@@ -210,6 +345,9 @@ class StoreProductServiceTest {
 
     @BeforeEach
     void resetFixtures() {
+        jdbc.update("DELETE FROM prod_purchase_receipt");
+        jdbc.update("DELETE FROM prod_purchase_line");
+        jdbc.update("DELETE FROM prod_purchase");
         jdbc.update("DELETE FROM prod_material_flow");
         jdbc.update("DELETE FROM prod_recipe");
         jdbc.update("DELETE FROM prod_material_stock");

@@ -55,7 +55,7 @@ public class SupplyService {
         public List<Part> parts;
     }
 
-    private void access(UserContext c,long store) {
+    public void access(UserContext c,long store) {
         check(store>0,"请选择门店");
         if(!Arrays.asList("ALL","BRAND","STORE","CUSTOM").contains(c.getDataScope()))
             throw new BizException(ErrorCode.FORBIDDEN,"无库存权限");
@@ -107,7 +107,7 @@ public class SupplyService {
         } catch(DuplicateKeyException e){throw new BizException(ErrorCode.BAD_REQUEST,"档案已存在");}
     }
 
-    private static boolean valid(BigDecimal n,int scale) {
+    static boolean valid(BigDecimal n,int scale) {
         return n!=null && n.scale()<=scale && n.signum()>=0 && n.compareTo(BigDecimal.valueOf(100000000))<0;
     }
     private void material(long tenant,Long id) {
@@ -173,6 +173,7 @@ public class SupplyService {
         check(valid(r.qty,3) && r.ref!=null && r.ref.matches("[A-Za-z0-9_-]{6,64}"),"请检查单号和数量");
         String note=r.note==null?"":r.note.trim();
         check(note.length()<=160,"备注最多 160 字");
+        check(!r.ref.toUpperCase(Locale.ROOT).startsWith("RC_"), "该单号仅用于采购验收");
         boolean transfer="TRANSFER".equals(r.kind);
         if(transfer){
             check(r.target!=null && r.target!=store,"请选择不同的调入门店");
@@ -206,6 +207,13 @@ public class SupplyService {
             check("WASTE".equals(r.kind) && !note.isEmpty(),"报损必须填写原因");
             apply(s,"WASTE",r.ref,r.qty.negate(),s.cost,null,null,c.getUserId(),note);
         }
+    }
+
+    // 仅由已校验权限且持有采购单行锁的验收事务调用，单价来自已审批明细。
+    void receive(UserContext user, long store, long material, long supplier, String ref,
+                 BigDecimal qty, BigDecimal price, String note) {
+        apply(lock(user.getTenantId(), store, material), "BUY", ref, qty, price,
+                supplier, null, user.getUserId(), note);
     }
 
     /** 配方按门店商品计量，各规格共用。套餐主品和子品分别计算。 */

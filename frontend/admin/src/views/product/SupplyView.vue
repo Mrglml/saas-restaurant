@@ -5,8 +5,8 @@
       <el-select v-model="store" filterable placeholder="选择门店" :disabled="saving" @change="switchStore">
         <el-option v-for="s in shops" :key="s.id" :label="s.name" :value="s.id"/>
       </el-select>
-      <el-button @click="load">刷新</el-button>
-      <el-button type="primary" :disabled="!ready || !materials.length || !enabled.length" @click="move('BUY')">采购入库</el-button>
+      <el-button :disabled="saving" @click="load">刷新</el-button>
+      <el-button type="primary" :disabled="!ready || !materials.length || !enabled.length" @click="move('BUY')">零星入库</el-button>
     </header>
     <el-alert v-if="failed" title="加载失败，请刷新后再操作" type="error" :closable="false"/>
     <el-empty v-else-if="!store" description="暂无授权门店"/>
@@ -19,9 +19,12 @@
       </div>
       <section class="page-card">
         <el-tabs v-model="tab" @tab-change="query=''">
-          <el-tab-pane v-for="k in ['原料库存','供应商','菜品配方','出入库流水']" :key="k" :name="k" :label="k"/>
+          <el-tab-pane v-for="k in ['采购工作台','原料库存','供应商','菜品配方','出入库流水']" :key="k" :name="k" :label="k"/>
         </el-tabs>
-        <header class="tools">
+        <PurchaseDesk v-if="store" v-show="tab==='采购工作台'" :key="store" :store="store" :store-name="storeName"
+          :suppliers="enabled" :configured="configured" :manage="manage" :revision="revision"
+          @setup="setup" @refresh="load" @saving="saving=$event"/>
+        <header v-if="tab!=='采购工作台'" class="tools">
           <el-input v-if="tab!=='出入库流水'" v-model="query" placeholder="搜索名称" clearable/>
           <el-select v-else v-model="materialFilter" filterable clearable placeholder="全部原料" @change="loadFlows(false)">
             <el-option v-for="m in materials" :key="m.id" :value="m.id" :label="m.name+' / '+m.unit"/>
@@ -93,6 +96,7 @@
       <template #footer><el-button type="primary" :loading="saving" @click="saveCatalog">保存档案</el-button></template>
     </el-dialog>
     <el-dialog v-model="showMove" :title="names[form.kind]+' · '+storeName" width="min(490px,94%)" :close-on-click-modal="false">
+      <p v-if="form.kind==='BUY'">仅用于没有采购单的现货。已有采购单请从采购工作台验收，避免重复入库。</p>
       <label>原料<el-select v-model="form.material" filterable :disabled="form.kind!=='BUY'">
         <el-option v-for="m in materials" :key="m.id" :value="m.id" :label="m.name+' / '+m.unit"/>
       </el-select></label>
@@ -124,6 +128,7 @@
 <script setup lang="ts">
 import {ref,computed,onMounted} from 'vue'
 import {useRoute} from 'vue-router'
+import PurchaseDesk from './PurchaseDesk.vue'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {useAuthStore} from '@/stores/auth'
 import {get,post} from '@/api/request'
@@ -142,7 +147,7 @@ const initialStore=Number(useRoute().query.store)
 const names:Record<string,string>={BUY:'采购入库',COUNT:'库存盘点',MIN:'安全库存',TRANSFER:'门店调拨',OUT:'调出',IN:'调入',SALE:'订单预扣',RETURN:'订单回补',WASTE:'报损'}
 const store=ref<number>(),shops=ref<StoreVO[]>([]),data=ref<Snapshot>()
 const storeName=computed(()=>shops.value.find(s=>s.id===store.value)?.name||'')
-const query=ref(''),only=ref(false),tab=ref('原料库存')
+const query=ref(''),only=ref(false),tab=ref('采购工作台'),revision=ref(0)
 const ready=computed(()=>!!data.value&&!failed.value)
 const loading=ref(false),saving=ref(false),failed=ref(false),fetching=ref(false)
 const materials=computed(()=>data.value?.materials||[]),suppliers=computed(()=>data.value?.suppliers||[])
@@ -163,7 +168,18 @@ const form=ref<Form>({kind:'BUY',ref:'',note:''})
 const current=computed(()=>byId(form.value.material||0))
 const dish=ref<Product>(),editor=ref<Part[]>([])
 let seq=0,flowSeq=0
-function switchStore(){materialFilter.value=undefined;query.value='';only.value=false;load()}
+function switchStore(){
+  data.value=undefined
+  materialFilter.value=undefined
+  query.value=''
+  only.value=false
+  load()
+}
+function setup(key:string){
+  if(key==='supplier'||key==='material')catalog(key==='supplier')
+  else if(key==='stock')move('BUY')
+  else tab.value='菜品配方'
+}
 async function load(){
   const id=++seq
   loading.value=true
@@ -176,6 +192,7 @@ async function load(){
     const result=await get<Snapshot>(base+'/'+store.value)
     if(id!==seq)return
     data.value=result
+    revision.value++
     await loadFlows(false)
     failed.value=false
   }catch{if(id===seq)failed.value=true}
