@@ -65,7 +65,7 @@ class OwnerAdvisorTest {
         turn.setQuestion("预算100元，老客怎么留？");
         turn.setAnswer("先当面问口味");
         request.getHistory().add(turn);
-        request.setQuestion("不打折怎么说？13800000000");
+        request.setQuestion("不打折怎么做，前台怎么说？13800000000");
         model("{\"answer\":\"问问口味\",\"steps\":[\"结账时问\",null],\"script\":\"今天还合口吗？\",\"source\":\"fake\"}");
         Advice reply = advisor.ask(user, request);
         assertEquals("INSIGHT_LLM", reply.getSource());
@@ -134,5 +134,27 @@ class OwnerAdvisorTest {
             assertNull(reply.getModel());
             assertTrue(reply.getAnswer().contains("别加发"));
         }
+    }
+
+    @Test void shortCopyDoesNotBringBackTheWholePlan() {
+        request.setQuestion("不打折，给我一句自然点的话。");
+        model("{\"answer\":\"先说一句\",\"script\":\"今天口味合适吗？\",\"steps\":[\"一周试十桌\"],\"cost\":\"0元\"}");
+        Advice reply = advisor.ask(user, request);
+        assertEquals("今天口味合适吗？", reply.getAnswer());
+        assertTrue(reply.getSteps().isEmpty());
+        assertNull(reply.getCost());
+        assertNull(reply.getScript());
+    }
+
+    @Test void retriesUnverifiedWaitOrSeatingPromisesOnlyOnce() {
+        request.setQuestion("第一次来怎么说？");
+        when(llm.isLlmAvailable()).thenReturn(true);
+        when(llm.chatWithTools(anyString(), any(ArrayNode.class), isNull()))
+                .thenReturn(new LlmClient.ChatResult("{\"answer\":\"中午来不用等太久\"}", Collections.emptyList()))
+                .thenReturn(new LlmClient.ChatResult("{\"answer\":\"下次给您留个位。\"}", Collections.emptyList()));
+        Advice reply = advisor.ask(user, request);
+        verify(llm,times(2)).chatWithTools(anyString(), any(ArrayNode.class), isNull());
+        assertEquals("LOCAL",reply.getSource());
+        assertFalse(reply.getAnswer().contains("留个位"));
     }
 }
