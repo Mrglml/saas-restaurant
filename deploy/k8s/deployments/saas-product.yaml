@@ -42,6 +42,8 @@ spec:
                 name: saas-common-config
             - secretRef:
                 name: saas-secret
+            - secretRef:
+                name: saas-db-product
           env:
             - name: JAVA_OPTS
               value: "-Xms512m -Xmx1024m -XX:MaxMetaspaceSize=256m -Duser.timezone=Asia/Shanghai"

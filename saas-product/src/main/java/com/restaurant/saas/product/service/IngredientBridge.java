@@ -134,6 +134,12 @@ class IngredientBridge {
         return b;
     }
 
+    @Scheduled(fixedDelay=60000,initialDelay=60000)
+    public void reportBacklog() {
+        Integer count=db.queryForObject("SELECT COUNT(*) FROM prod_supply_sync WHERE due_at<=NOW()",Integer.class);
+        if(count>0)log.warn("alert=supply_release_due count={}",count);
+    }
+
     @Scheduled(fixedDelay=2000,initialDelay=2000)
     public void retry() {
         db.queryForList("SELECT id FROM prod_supply_sync WHERE due_at<=NOW() ORDER BY due_at,id LIMIT 50",Long.class)

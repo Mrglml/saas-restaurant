@@ -40,12 +40,14 @@ import static org.mockito.Mockito.when;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "saas.member.outbox-initial-ms=3600000",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",
         "saas.member.tag-auto-initial-delay-ms=3600000",
         "logging.level.root=WARN"
 })
 class MemberEventEntryTest {
+    @Autowired private MemberOutbox outbox;
 
     private static final Long TENANT = 1L;
 
@@ -61,6 +63,8 @@ class MemberEventEntryTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM mem_event_outbox");
+        when(marketingFeignClient.dispatchRewards(any())).thenReturn(new MarketingApiDtos.DispatchResp());
         jdbc.update("DELETE FROM mem_invite");
         jdbc.update("DELETE FROM mem_member WHERE id >= 2000");
         jdbc.update("UPDATE mem_member SET inviter_id = 0 WHERE id IN (1001, 1002)");
@@ -99,6 +103,7 @@ class MemberEventEntryTest {
     private List<MarketingApiDtos.DispatchReq> dispatches(int expectedTimes) {
         ArgumentCaptor<MarketingApiDtos.DispatchReq> cap =
                 ArgumentCaptor.forClass(MarketingApiDtos.DispatchReq.class);
+        outbox.drain();
         verify(marketingFeignClient, times(expectedTimes)).dispatchRewards(cap.capture());
         return cap.getAllValues();
     }
@@ -139,7 +144,7 @@ class MemberEventEntryTest {
     }
 
     @Test
-    @DisplayName("开卡入口幂等：已存在会员不重复建号，重发同一 bizKey（营销侧去重），等级取会员当前等级")
+    @DisplayName("开卡入口幂等：已存在会员不重复建号，同一 bizKey 仅入队一次，等级取会员当前等级")
     void openCardExistingMemberIsIdempotentWithSameBizKey() {
         MemberDtos.MemberDetailVO first = memberService.openCard(ctx(), req("13800000001", "张伟", 101L));
         MemberDtos.MemberDetailVO second = memberService.openCard(ctx(), req("13800000001", "张伟", 101L));
@@ -148,7 +153,7 @@ class MemberEventEntryTest {
         assertThat(second.getId()).isEqualTo(1001L);
         assertThat(countMembers("13800000001")).isEqualTo(1);
 
-        List<MarketingApiDtos.DispatchReq> list = dispatches(2);
+        List<MarketingApiDtos.DispatchReq> list = dispatches(1);
         assertThat(list).allSatisfy(d -> {
             assertThat(d.getEventType()).isEqualTo("OPEN_CARD");
             assertThat(d.getMemberId()).isEqualTo(1001L);
@@ -166,7 +171,14 @@ class MemberEventEntryTest {
 
         assertThat(vo.getId()).isGreaterThanOrEqualTo(2000L);
         assertThat(countMembers("13900000109")).isEqualTo(1);
+        outbox.drain();
         verify(marketingFeignClient, times(1)).dispatchRewards(any());
+        assertThat(jdbc.update("UPDATE mem_event_outbox SET due_at=NOW() WHERE sent_at IS NULL")).isOne();
+        org.mockito.Mockito.doReturn(new MarketingApiDtos.DispatchResp()).when(marketingFeignClient).dispatchRewards(any());
+        outbox.drain();
+        outbox.drain();
+        verify(marketingFeignClient,times(2)).dispatchRewards(any());
+        assertThat(jdbc.queryForObject("SELECT attempts FROM mem_event_outbox WHERE sent_at IS NOT NULL",Integer.class)).isEqualTo(2);
     }
 
     // ===================== 入会 JOIN_MEMBER =====================
@@ -226,6 +238,7 @@ class MemberEventEntryTest {
         assertThat(ex.getMessage()).contains("邀请码无效");
         assertThat(countMembers("13900000104")).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mem_invite", Integer.class)).isZero();
+        outbox.drain();
         verify(marketingFeignClient, never()).dispatchRewards(any());
     }
 
@@ -240,6 +253,7 @@ class MemberEventEntryTest {
         assertThat(ex).isNotNull();
         assertThat(ex.getMessage()).contains("不能使用自己的邀请码");
         assertThat(jdbc.queryForObject("SELECT inviter_id FROM mem_member WHERE id = 1001", Long.class)).isZero();
+        outbox.drain();
         verify(marketingFeignClient, never()).dispatchRewards(any());
     }
 
@@ -267,13 +281,13 @@ class MemberEventEntryTest {
         assertThat(jdbc.queryForObject("SELECT inviter_member_id FROM mem_invite WHERE invitee_member_id = ?",
                 Long.class, id)).isEqualTo(1001L);
 
-        List<MarketingApiDtos.DispatchReq> list = dispatches(4);
+        List<MarketingApiDtos.DispatchReq> list = dispatches(3);
         assertThat(only(list, "REGISTER").getBizKey()).isEqualTo("REG-" + id);
         assertThat(only(list, "INVITE_REGISTER").getMemberId()).isEqualTo(1001L);
         assertThat(only(list, "INVITE_REGISTER").getBizKey()).isEqualTo("INVITE-" + id);
         List<MarketingApiDtos.DispatchReq> joins = list.stream()
                 .filter(d -> "JOIN_MEMBER".equals(d.getEventType())).collect(Collectors.toList());
-        assertThat(joins).hasSize(2);
+        assertThat(joins).hasSize(1);
         assertThat(joins).allSatisfy(d -> assertThat(d.getBizKey()).isEqualTo("JOIN-" + id));
     }
 
@@ -300,6 +314,7 @@ class MemberEventEntryTest {
         assertThat(ex.getCode()).isEqualTo(ErrorCode.BAD_REQUEST.getCode());
         assertThat(ex.getMessage()).contains("手机号已注册");
         assertThat(countMembers("13900000106")).isEqualTo(1);
+        outbox.drain();
         verify(marketingFeignClient, times(1)).dispatchRewards(any());
     }
 
@@ -351,6 +366,7 @@ class MemberEventEntryTest {
 
         assertThat(countMembers("13900000110")).isZero();
         assertThat(countMembers("13900000111")).isZero();
+        outbox.drain();
         verify(marketingFeignClient, never()).dispatchRewards(any());
     }
 
@@ -371,7 +387,7 @@ class MemberEventEntryTest {
 
         assertThat(first.getId()).isEqualTo(second.getId());
         assertThat(countMembers("13900000112")).isEqualTo(1);
-        List<MarketingApiDtos.DispatchReq> list = dispatches(2);
+        List<MarketingApiDtos.DispatchReq> list = dispatches(1);
         assertThat(list).allSatisfy(d -> {
             assertThat(d.getEventType()).isEqualTo("OPEN_CARD");
             assertThat(d.getBizKey()).isEqualTo("CARD-" + first.getId());
@@ -395,5 +411,19 @@ class MemberEventEntryTest {
         assertThat(MemberService.memberBizKey("OPEN_CARD", 88L)).isEqualTo("CARD-88");
         assertThat(MemberService.memberBizKey("JOIN_MEMBER", 88L)).isEqualTo("JOIN-88");
         assertThat(MemberService.memberBizKey("OTHER", 88L)).isEqualTo("REG-88");
+    }
+
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactions;
+
+    @Test void rolledBackRegistrationNeverEmitsEvent() {
+        new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx->{
+            memberService.openCard(ctx(),req("13900000118","rollback",101L));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mem_event_outbox",Integer.class)).isOne();
+            tx.setRollbackOnly();
+            return null;
+        });
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mem_event_outbox",Integer.class)).isZero();
+        outbox.drain();
+        verify(marketingFeignClient,never()).dispatchRewards(any());
     }
 }

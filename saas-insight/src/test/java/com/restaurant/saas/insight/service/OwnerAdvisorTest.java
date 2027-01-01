@@ -175,4 +175,35 @@ class OwnerAdvisorTest {
         assertEquals("LOCAL",reply.getSource());
         assertFalse(reply.getAnswer().contains("留个位"));
     }
+
+    @Test void parallelSourcesShareTraceAndIsolateFailures() {
+        java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.atomic.AtomicReference<String> child=new java.util.concurrent.atomic.AtomicReference<>();
+        doAnswer(call->{
+            child.set(com.restaurant.saas.common.context.TraceIdHolder.get());
+            entered.countDown();
+            if(!entered.await(2,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("serial");
+            return new TradeReport();
+        }).when(trade).insightReport(eq(12L),anyString(),anyString(),eq("ALL"),isNull(),isNull());
+        doAnswer(call->{
+            entered.countDown();
+            if(!entered.await(2,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("serial");
+            return new MemberHealth();
+        }).when(member).insightHealth(eq(12L),anyString(),anyString(),eq("ALL"),isNull(),isNull(),anyInt());
+        doThrow(new IllegalStateException("offline")).when(marketing).insightCouponEffect(
+                eq(12L),anyString(),anyString(),eq("ALL"),isNull(),isNull());
+        com.restaurant.saas.common.context.TraceIdHolder.set("test-parallel");
+        try {
+            InsightSnapshot snapshot=gateway.loadForOwner(user,InsightPeriod.resolve("last_7_days"),null);
+            assertNotNull(snapshot.getTrade());
+            assertNotNull(snapshot.getMemberHealth());
+            assertNull(snapshot.getCouponEffect());
+            assertEquals("test-parallel",child.get());
+            assertTrue(snapshot.getWarnings().contains("营销数据暂不可用"));
+        } finally {
+            com.restaurant.saas.common.context.TraceIdHolder.clear();
+        }
+    }
+
+    @org.junit.jupiter.api.AfterEach void stopReaders(){gateway.shutdown();}
 }

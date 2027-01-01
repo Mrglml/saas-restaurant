@@ -30,7 +30,7 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
     private static final Logger log = LoggerFactory.getLogger(MemberEventRelayPublisher.class);
 
     /** 需要触发营销事件型发奖的事件类型（LEVEL_UP 仅记录日志，当前无对应奖励活动）。 */
-    private static final Set<String> DISPATCH_EVENTS = new HashSet<>(Arrays.asList(
+    static final Set<String> DISPATCH_EVENTS = new HashSet<>(Arrays.asList(
             "REGISTER", "OPEN_CARD", "JOIN_MEMBER", "SIGN_IN", "INVITE_REGISTER"));
 
     private final MarketingFeignClient marketingFeignClient;
@@ -63,7 +63,7 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
         }
     }
 
-    private void dispatchQuietly(MemberEventMessage message) {
+    boolean dispatchQuietly(MemberEventMessage message) {
         String bizKey = bizKeyOf(message);
         if (mqEnabled && mqProducer != null) {
             boolean sent;
@@ -77,15 +77,15 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
             if (sent) {
                 log.info("[MEMBER_EVENT] MQ 已发送 topic={} tag={} key={} memberId={}",
                         MqTopics.MEMBER_EVENT, message.getEventType(), bizKey, message.getMemberId());
-                return;
+                return true;
             }
             log.warn("[MEMBER_EVENT] MQ 未发送成功，降级同步发奖 event={} key={}", message.getEventType(), bizKey);
         }
-        dispatchSync(message);
+        return dispatchSync(message);
     }
 
     /** 同步降级路径：直接调用营销内部发奖接口。 */
-    private void dispatchSync(MemberEventMessage message) {
+    private boolean dispatchSync(MemberEventMessage message) {
         try {
             MarketingApiDtos.DispatchReq req = new MarketingApiDtos.DispatchReq();
             req.setTenantId(message.getTenantId());
@@ -98,9 +98,11 @@ public class MemberEventRelayPublisher implements MemberEventPublisher {
             int applied = resp == null || resp.getApplied() == null ? 0 : resp.getApplied().size();
             log.info("[MEMBER_EVENT] dispatch event={} memberId={} bizKey={} applied={}",
                     message.getEventType(), message.getMemberId(), req.getBizKey(), applied);
+            return resp!=null;
         } catch (Exception e) {
             log.warn("[MEMBER_EVENT] dispatch failed event={} memberId={} err={}",
                     message.getEventType(), message.getMemberId(), e.getMessage());
+            return false;
         }
     }
 

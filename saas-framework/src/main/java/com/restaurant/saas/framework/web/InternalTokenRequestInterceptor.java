@@ -15,6 +15,11 @@ public class InternalTokenRequestInterceptor implements RequestInterceptor {
 
     @Override
     public void apply(RequestTemplate template) {
+        String trace=com.restaurant.saas.common.context.TraceIdHolder.get();
+        if(trace!=null) {
+            template.removeHeader(HeaderNames.TRACE_ID);
+            template.header(HeaderNames.TRACE_ID,trace);
+        }
         if (!template.headers().containsKey(HeaderNames.INTERNAL_TOKEN)) {
             template.header(HeaderNames.INTERNAL_TOKEN, token);
         }

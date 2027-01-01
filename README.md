@@ -35,7 +35,7 @@
 |---|---|---|
 | 本地开发 / 测试 | 可用 | 本机 MySQL 8 + Flyway（初始化见「快速开始」）；Redis / RocketMQ / Nacos 默认关闭；11 个服务端口 `8100~8110`，前端 dev `5173` |
 | 阿里云轻量 4核8G | 已实测 | Ubuntu 22.04 + JDK 8 + MySQL 8.0.46 + Redis 6.0.16 + RocketMQ 5.1.4 + Nacos 2.2.3 + Nginx；systemd 托管 10 个服务，健康检查通过 |
-| Docker Compose | 清单就绪，未实跑 | `deploy/docker-compose.yml`（MySQL 8 + 11 个服务 + web） |
+| Docker Compose | 清单就绪，未实跑 | `deploy/docker-compose.yml`（MySQL 8 + 12 个服务 + web） |
 | Kubernetes | 清单就绪，未 apply | `deploy/k8s/`：Deployment、Service、Ingress、ConfigMap、Secret、HPA、PDB、`kustomization.yaml` |
 
 ## 平台简介
@@ -370,3 +370,5 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 网关将 /api/supply/** 转给 saas-supply。商品服务批量读取门店配方成本，订单预扣按租户、门店和业务号去重。原料服务不可用时预扣失败，商品事务回滚。商品库 prod_supply_sync 保存未确认的任务，后台每 2 秒检查到期任务。持续积压时检查供应链服务、内部鉴权和连接池。经营参谋直接读取补货建议。
 
 参见[供应链拆分后的架构评审](docs/architecture-review.md)。
+
+部署前请按[账号初始化和运行检查](docs/architecture-review.md)生成各服务的数据库凭据。

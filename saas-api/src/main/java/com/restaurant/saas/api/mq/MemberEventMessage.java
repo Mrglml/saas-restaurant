@@ -4,6 +4,9 @@ import java.io.Serializable;
 
 /** 会员事件（Topic: MEMBER_EVENT）：REGISTER / OPEN_CARD / JOIN_MEMBER / LEVEL_UP / INVITE_REGISTER。 */
 public class MemberEventMessage implements Serializable {
+    private String traceId;
+    public String getTraceId(){return traceId;}
+    public void setTraceId(String value){this.traceId=value;}
     private Long tenantId;
     private Long memberId;
     private String eventType;

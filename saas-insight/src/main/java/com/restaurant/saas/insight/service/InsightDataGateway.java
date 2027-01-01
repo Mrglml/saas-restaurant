@@ -16,18 +16,65 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.concurrent.*;
+import com.restaurant.saas.common.context.TraceIdHolder;
 import java.util.List;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
 
 /**
- * 跨服务经营数据聚合网关：按 UserContext 数据范围并行调用（顺序发起的只读 Feign）trade / member / marketing / product / org，
+ * 跨服务经营数据聚合网关：按 UserContext 数据范围并行调用只读接口 trade / member / marketing / product / org，
  * 组装 {@link InsightSnapshot}。
  * 容错策略：单个数据源失败不阻断整体——对应区块置空并写入 warnings，诊断规则自动跳过依赖该区块的规则，
  * 报告仍基于其余可用数据生成（部分降级）；门店名称失败仅回退为「门店#id」。
  */
 @Component
 public class InsightDataGateway {
+    private final ThreadPoolExecutor readers=new ThreadPoolExecutor(8,8,30,TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(32),r->{
+                Thread t=new Thread(r,"insight-reader");
+                t.setDaemon(true);
+                return t;
+            });
+
+    @javax.annotation.PreDestroy
+    public void shutdown(){readers.shutdownNow();}
+
+    private <T> Future<T> submit(Callable<T> call) {
+        String trace=TraceIdHolder.get();
+        try {
+            return readers.submit(()->{
+                try {
+                    if(trace!=null) {
+                        TraceIdHolder.set(trace);
+                        org.slf4j.MDC.put("traceId",trace);
+                    }
+                    T value=call.call();
+                    if(value==null)throw new IllegalStateException("数据源未返回结果");
+                    return value;
+                } finally {
+                    TraceIdHolder.clear();
+                    org.slf4j.MDC.remove("traceId");
+                }
+            });
+        } catch(RejectedExecutionException busy) {
+            CompletableFuture<T> failed=new CompletableFuture<>();
+            failed.completeExceptionally(busy);
+            return failed;
+        }
+    }
+
+    private static <T> T read(Future<T> source,long deadline) throws Exception {
+        try {
+            return source.get(Math.max(0L,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } finally {
+            if(!source.isDone())source.cancel(true);
+        }
+    }
+
 
     private static final Logger log = LoggerFactory.getLogger(InsightDataGateway.class);
 
@@ -78,8 +125,15 @@ public class InsightDataGateway {
         String from = period.getFrom().toString();
         String to = period.getTo().toString();
 
+        long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(3500);
+        Future<InsightApiDtos.TradeReport> sales=submit(()->tradeFeignClient.insightReport(tenantId, from, to, scope, brandId, storeIds));
+        Future<InsightApiDtos.MemberHealth> health=submit(()->memberFeignClient.insightHealth(tenantId, from, to, scope, brandId, storeIds,
+                    props.getDormantDays()));
+        Future<InsightApiDtos.CouponEffect> coupons=submit(()->marketingFeignClient.insightCouponEffect(tenantId, from, to, scope, brandId, storeIds));
+        Future<InsightApiDtos.ProductCatalog> catalog=submit(()->productFeignClient.insightCatalog(tenantId, storeIds));
+        Future<List<OrgStoreDTO>> storesTask=submit(()->orgFeignClient.listStores(storeIds, brandId));
         try {
-            InsightApiDtos.TradeReport r = tradeFeignClient.insightReport(tenantId, from, to, scope, brandId, storeIds);
+            InsightApiDtos.TradeReport r = read(sales,deadline);
             if (storeScope && r != null) restrictRanking(r,storeIds);
             s.setTrade(r == null ? zeroTrade(period) : r);
         } catch (Exception e) {
@@ -87,29 +141,28 @@ public class InsightDataGateway {
             s.addWarning("交易数据暂不可用（" + brief(e) + "）");
         }
         try {
-            InsightApiDtos.MemberHealth h = memberFeignClient.insightHealth(tenantId, from, to, scope, brandId, storeIds,
-                    props.getDormantDays());
+            InsightApiDtos.MemberHealth h = read(health,deadline);
             s.setMemberHealth(h == null ? zeroHealth(period) : h);
         } catch (Exception e) {
             log.warn("[洞察] 会员健康度获取失败 tenantId={} period={}: {}", tenantId, period.getKey(), e.getMessage());
             s.addWarning("会员数据暂不可用（" + brief(e) + "）");
         }
         try {
-            InsightApiDtos.CouponEffect c = marketingFeignClient.insightCouponEffect(tenantId, from, to, scope, brandId, storeIds);
+            InsightApiDtos.CouponEffect c = read(coupons,deadline);
             s.setCouponEffect(c == null ? zeroCoupon(period) : c);
         } catch (Exception e) {
             log.warn("[洞察] 券效果获取失败 tenantId={} period={}: {}", tenantId, period.getKey(), e.getMessage());
             s.addWarning("营销数据暂不可用（" + brief(e) + "）");
         }
         try {
-            InsightApiDtos.ProductCatalog cat = productFeignClient.insightCatalog(tenantId, storeIds);
+            InsightApiDtos.ProductCatalog cat = read(catalog,deadline);
             s.setCatalog(cat == null ? new InsightApiDtos.ProductCatalog() : cat);
         } catch (Exception e) {
             log.warn("[洞察] 商品目录获取失败 tenantId={} period={}: {}", tenantId, period.getKey(), e.getMessage());
             s.addWarning("商品数据暂不可用（" + brief(e) + "）");
         }
         try {
-            List<OrgStoreDTO> stores = orgFeignClient.listStores(storeIds, brandId);
+            List<OrgStoreDTO> stores = read(storesTask,deadline);
             if (stores != null) {
                 for (OrgStoreDTO st : stores) {
                     if (st == null || st.getId() == null || !tenantId.equals(st.getTenantId())) continue;
@@ -155,22 +208,27 @@ public class InsightDataGateway {
             if (brand == null) scope = "STORE";
         }
         String from = period.getFrom().toString(), to = period.getTo().toString();
+        final String authorizedScope=scope;
+        final List<Long> stores=ids==null?null:new java.util.ArrayList<>(ids);
+        boolean restricted=brand!=null && selected!=null;
+        long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(3500);
+        Future<InsightApiDtos.TradeReport> sales=submit(()->tradeFeignClient.insightReport(tenant,from,to,authorizedScope,brand,stores));
+        Future<InsightApiDtos.MemberHealth> health=restricted?null:submit(()->memberFeignClient.insightHealth(
+                tenant,from,to,authorizedScope,brand,stores,props.getDormantDays()));
+        Future<InsightApiDtos.CouponEffect> coupons=restricted?null:submit(()->marketingFeignClient.insightCouponEffect(
+                tenant,from,to,authorizedScope,brand,stores));
         try {
-            s.setTrade(tradeFeignClient.insightReport(tenant, from, to, scope, brand, ids));
-        } catch (RuntimeException ex) {
-            log.warn("老板问答交易汇总不可用 tenant={}", tenant);
+            s.setTrade(read(sales,deadline));
+            if(stores!=null)restrictRanking(s.getTrade(),stores);
+        } catch(Exception ex) {
+            s.addWarning("交易数据暂不可用");
+            log.warn("老板问答交易汇总不可用 tenant={}",tenant);
         }
-        if (brand != null && selected != null) return s;
-        try {
-            s.setMemberHealth(memberFeignClient.insightHealth(tenant, from, to, scope, brand, ids, props.getDormantDays()));
-        } catch (RuntimeException ex) {
-            log.warn("老板问答会员汇总不可用 tenant={}", tenant);
-        }
-        try {
-            s.setCouponEffect(marketingFeignClient.insightCouponEffect(tenant, from, to, scope, brand, ids));
-        } catch (RuntimeException ex) {
-            log.warn("老板问答优惠券汇总不可用 tenant={}", tenant);
-        }
+        if(restricted)return s;
+        try {s.setMemberHealth(read(health,deadline));}
+        catch(Exception ex){s.addWarning("会员数据暂不可用");}
+        try {s.setCouponEffect(read(coupons,deadline));}
+        catch(Exception ex){s.addWarning("营销数据暂不可用");}
         return s;
     }
 

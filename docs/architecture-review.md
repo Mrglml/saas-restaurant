@@ -51,8 +51,8 @@ FROM trade_order WHERE recovery_at IS NOT NULL ORDER BY recovery_at LIMIT 50;
 | --- | --- | --- |
 | 1 | 菜单和批量计价同步依赖供应链，服务短暂不可用也会影响无配方门店 | 现已加入版本快照和免校验策略。后续监控快照命中率、冷启动与超过 60 秒的停机。 |
 | 2 | 交易服务还要协调锁券、积分、商品库存和支付，单个服务超时后难以确认最终状态 | 现已按订单持久化各步骤和补偿进度。后续将积压监控接入值班告警，扩展到秒杀、拼团下单流程。 |
-| 3 | 经营参谋分次读取交易、会员、营销和商品，任一慢请求都会增加等待时间 | 独立查询使用有界并发和统一截止时间，按租户、权限范围、门店、日期隔离缓存。故障时明确缺失来源。用相同门店、时段的第 95 百分位响应时间和数据完整率验证。 |
-| 4 | 演示站单机运行多套 JVM，数据库仍使用同一应用账号 | 按服务分配最小权限账号和连接预算，跟踪内存、连接等待和慢查询。完成高峰期压测后再决定是否扩容。 |
+| 3 | 经营参谋仍受最慢数据源和模型延迟影响 | 独立查询已使用有界并发和统一截止时间，故障时标记缺失来源。用相同门店、时段的第 95 百分位响应时间和数据完整率验证。 |
+| 4 | 演示站单机运行多套 JVM，单机故障仍会影响全部服务 | 已拆分数据库账号。继续跟踪内存、连接等待和慢查询。完成高峰期压测后再决定是否扩容。 |
 
 暂不继续拆分采购、仓库和配方。收货单、库存、成本与流水需要同时提交，保留同库事务可减少补偿路径。
 
@@ -66,3 +66,22 @@ FROM prod_supply_sync WHERE due_at <= NOW();
 ```
 
 本次演示环境允许重建供应链数据。商品库 V12 清理旧表，不能直接用于需要保留原料历史的部署。
+
+## P1 事件、聚合与追踪
+
+会员库 V4 的 mem_event_outbox 与注册、开卡、入会、签到、邀请业务一同提交。租户、会员、事件类型、业务号组成唯一键。后台每 1.5 秒认领最多 32 条，优先发往 RocketMQ，发送失败时由后台通过 Feign 补发。确认为已发送后保留 30 天。处理异常或进程中止后约 60 秒再次可认领。投递语义为至少一次，营销发奖仍按业务号去重。sent_at 仅代表下游或消息中间件确认接收，核对发奖结果还需检查营销流水和 RocketMQ 消费重试。
+
+经营参谋先验证门店权限，再并行取数。每实例 8 个工作线程、32 个排队位置，每批等待上限 3.5 秒，不含权限查询和大模型耗时。失败的数据源标记缺失，不跨用户缓存。网关、Servlet、Feign、经营参谋工作线程、会员消息支持 X-Trace-Id。按 trace= 检索应用日志，检查路由、HTTP 状态和耗时。订单补偿可按订单号关联新的追踪记录。告警日志关键词为 order_recovery_backlog、supply_release_due 和 MEMBER_EVENT pending。
+
+```sql
+SELECT event_type, COUNT(*) AS pending, MAX(attempts) AS max_attempts, MIN(created_at) AS oldest
+FROM mem_event_outbox WHERE sent_at IS NULL GROUP BY event_type;
+```
+
+## P2 数据库权限
+
+10 个数据库服务各使用一个 svc_ 开头的账号。权限仅限对应库的业务读写和 Flyway 建表、索引及结构迁移，不授予全局或转授权限。网关与认证服务不需要业务库密码。要求 MySQL 8 的 partial_revokes 关闭，以反斜杠转义库名下划线。该边界不隔离主机管理员。
+
+* 本地 Compose 首次使用运行 `python deploy/provision_db.py`，在 deploy/.env 配置 MYSQL_ROOT_PASSWORD。MySQL 首次建卷时加载生成的脚本。已有数据卷不会自动加载，先备份，再由数据库管理员在对应实例上导入 deploy/db-private/init.sql。不要重建已有卷。容器版账号允许从容器网络连接，应限制 MySQL 的网络入口。
+* Kubernetes 在独立环境运行同一生成器。初始化数据库后，先创建 saas 命名空间，再为每个服务运行 `kubectl -n saas create secret generic saas-db-member --from-env-file=deploy/db-private/member.env`，将两处 member 替换为对应服务名。完成后应用 kustomization。升级旧环境须从共享 Secret 移除 DB_USERNAME 和 DB_PASSWORD。
+* 单机 systemd 使用 `python3 deploy/provision_db.py --local --target /受控目录/db-private` 生成仅限回环的账号。将每份 env 作为对应实例的 EnvironmentFile，在公共文件之后加载。切换后检查 MySQL 实际会话与授权，确保共用凭据已从运行环境移除。保管好私密目录与回滚备份，不要重复生成覆盖凭据。

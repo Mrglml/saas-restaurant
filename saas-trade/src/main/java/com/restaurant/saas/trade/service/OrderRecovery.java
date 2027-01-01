@@ -51,6 +51,8 @@ public class OrderRecovery {
 
     @Scheduled(initialDelay=15000,fixedDelay=10000)
     public void sweep() {
+        Integer stalled=db.queryForObject("SELECT COUNT(*) FROM trade_order WHERE recovery_at IS NOT NULL AND recovery_attempts>=3",Integer.class);
+        if(stalled>0)log.warn("alert=order_recovery_backlog attempts_min=3 count={}",stalled);
         List<Long> due=db.queryForList("SELECT id FROM trade_order WHERE recovery_at<=NOW() ORDER BY recovery_at,id LIMIT 50",Long.class);
         for(Long id:due) {
             try { retry(id); }
@@ -59,12 +61,31 @@ public class OrderRecovery {
     }
 
     private void retry(long id) {
+        String previous=com.restaurant.saas.common.context.TraceIdHolder.get();
+        try {
+            String trace=com.restaurant.saas.common.context.TraceIdHolder.normalize(previous);
+            com.restaurant.saas.common.context.TraceIdHolder.set(trace);
+            org.slf4j.MDC.put("traceId",trace);
+            recover(id,trace);
+        } finally {
+            if(previous==null) {
+                com.restaurant.saas.common.context.TraceIdHolder.clear();
+                org.slf4j.MDC.remove("traceId");
+            } else {
+                com.restaurant.saas.common.context.TraceIdHolder.set(previous);
+                org.slf4j.MDC.put("traceId",previous);
+            }
+        }
+    }
+
+    private void recover(long id,String trace) {
         if(db.update("UPDATE trade_order SET aborting=IF(calc_hash='',1,aborting),recovery_attempts=recovery_attempts+1,"
                 +"recovery_at=TIMESTAMPADD(SECOND,30,NOW()) WHERE id=? AND recovery_at<=NOW()",id)!=1)return;
         TradeOrder o=orders.selectById(id);
         if(o==null)return;
         Map<String,Object> row=db.queryForMap("SELECT recovery_steps,recovery_stock,aborting+0 AS should_abort FROM trade_order WHERE id=?",id);
         int steps=((Number)row.get("recovery_steps")).intValue();
+        log.info("event=ORDER_RECOVERY trace={} tenant={} order={} steps={}",trace,o.getTenantId(),o.getOrderNo(),steps);
         if(((Number)row.get("should_abort")).intValue()==1 && "".equals(o.getCalcHash()) && "CREATED".equals(o.getStatus())) {
             if((steps&STOCK)!=0)attempt(o,STOCK,()->{
                 ProductApiDtos.StockOpReq req=json.readValue((String)row.get("recovery_stock"),ProductApiDtos.StockOpReq.class);

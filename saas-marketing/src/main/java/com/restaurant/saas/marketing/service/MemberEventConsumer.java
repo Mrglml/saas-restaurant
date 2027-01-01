@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.restaurant.saas.api.marketing.MarketingApiDtos;
 import com.restaurant.saas.api.mq.MemberEventMessage;
+import com.restaurant.saas.common.context.TraceIdHolder;
 import com.restaurant.saas.api.mq.MqTopics;
 import com.restaurant.saas.framework.mq.RocketMqConsumers;
 import org.slf4j.Logger;
@@ -59,17 +60,26 @@ public class MemberEventConsumer {
             log.warn("[MEMBER_EVENT] 消息缺少 tenantId/memberId/eventType，忽略");
             return;
         }
-        MarketingApiDtos.DispatchReq req = new MarketingApiDtos.DispatchReq();
-        req.setTenantId(message.getTenantId());
-        req.setMemberId(message.getMemberId());
-        req.setEventType(message.getEventType());
-        req.setBizKey(bizKeyOf(message));
-        req.setStoreId(message.getStoreId());
-        req.setLevelNo(message.getLevelNo());
-        MarketingApiDtos.DispatchResp resp = rewardService.dispatch(req);
-        int applied = resp == null || resp.getApplied() == null ? 0 : resp.getApplied().size();
-        log.info("[MEMBER_EVENT] consumed event={} memberId={} bizKey={} applied={}",
-                message.getEventType(), message.getMemberId(), req.getBizKey(), applied);
+        String trace=TraceIdHolder.normalize(message.getTraceId());
+        try {
+            TraceIdHolder.set(trace);
+            org.slf4j.MDC.put("traceId",trace);
+            log.info("event=MEMBER_EVENT trace={} type={} tenant={}",trace,message.getEventType(),message.getTenantId());
+            MarketingApiDtos.DispatchReq req = new MarketingApiDtos.DispatchReq();
+            req.setTenantId(message.getTenantId());
+            req.setMemberId(message.getMemberId());
+            req.setEventType(message.getEventType());
+            req.setBizKey(bizKeyOf(message));
+            req.setStoreId(message.getStoreId());
+            req.setLevelNo(message.getLevelNo());
+            MarketingApiDtos.DispatchResp resp = rewardService.dispatch(req);
+            int applied = resp == null || resp.getApplied() == null ? 0 : resp.getApplied().size();
+            log.info("[MEMBER_EVENT] consumed event={} memberId={} bizKey={} applied={}",
+                    message.getEventType(), message.getMemberId(), req.getBizKey(), applied);
+        } finally {
+            TraceIdHolder.clear();
+            org.slf4j.MDC.remove("traceId");
+        }
     }
 
     static String bizKeyOf(MemberEventMessage message) {

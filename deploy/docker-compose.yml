@@ -1,6 +1,7 @@
-# 本地编排：MySQL 8 + 11 个后端微服务 + 前端 Nginx 静态站点
+# 本地编排：MySQL 8 + 12 个后端微服务 + 前端 Nginx 静态站点
 #
 # 前置：本机已安装 Docker / Docker Compose v2，并已在仓库根目录执行过 `mvn -DskipTests package`
+# 首次使用先执行 python deploy/provision_db.py，并在 deploy/.env 设置 MYSQL_ROOT_PASSWORD
 # 启动：docker compose -f deploy/docker-compose.yml up -d --build
 # 访问：商家后台 http://localhost:8080   网关 http://localhost:8100
 # 说明：数据库为 MySQL 8（mysql 服务，首次启动自动建库 + Flyway 迁移表结构与种子数据）；
@@ -37,8 +38,6 @@ x-service-env: &common-env
   JAVA_OPTS: "${JAVA_OPTS:--Xms96m -Xmx192m -XX:MaxMetaspaceSize=160m}"
   # MySQL 8（唯一数据库，容器内 mysql:3306）；各服务 DB_URL 见下方环境变量
   DB_DRIVER: "com.mysql.cj.jdbc.Driver"
-  DB_USERNAME: "root"
-  DB_PASSWORD: "${MYSQL_ROOT_PASSWORD:-saas-demo-pass}"
   SAAS_AUTH_URL: http://saas-auth:8101
   SAAS_SYSTEM_URL: http://saas-system:8102
   SAAS_INFRA_URL: http://saas-infra:8103
@@ -67,15 +66,16 @@ services:
     container_name: saas-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-saas-demo-pass}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in deploy/.env}"
       TZ: Asia/Shanghai
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+08:00"]
     ports:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+      - ./db-private/init.sql:/docker-entrypoint-initdb.d/01-accounts.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-psaas-demo-pass"]
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot -h 127.0.0.1 -e "SELECT 1"']
       interval: 5s
       timeout: 3s
       retries: 30
@@ -90,6 +90,7 @@ services:
         JAR_FILE: saas-system/target/saas-system-2.0.0-SNAPSHOT.jar
     image: saas/saas-system:2.0.0-SNAPSHOT
     container_name: saas-system
+    env_file: ./db-private/system.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_system?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -105,6 +106,7 @@ services:
         JAR_FILE: saas-infra/target/saas-infra-2.0.0-SNAPSHOT.jar
     image: saas/saas-infra:2.0.0-SNAPSHOT
     container_name: saas-infra
+    env_file: ./db-private/infra.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_infra?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -122,6 +124,7 @@ services:
         JAR_FILE: saas-org/target/saas-org-2.0.0-SNAPSHOT.jar
     image: saas/saas-org:2.0.0-SNAPSHOT
     container_name: saas-org
+    env_file: ./db-private/org.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_org?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -137,6 +140,7 @@ services:
         JAR_FILE: saas-member/target/saas-member-2.0.0-SNAPSHOT.jar
     image: saas/saas-member:2.0.0-SNAPSHOT
     container_name: saas-member
+    env_file: ./db-private/member.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -154,6 +158,7 @@ services:
         JAR_FILE: saas-product/target/saas-product-2.0.0-SNAPSHOT.jar
     image: saas/saas-product:2.0.0-SNAPSHOT
     container_name: saas-product
+    env_file: ./db-private/product.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -171,6 +176,7 @@ services:
         JAR_FILE: saas-supply/target/saas-supply-2.0.0-SNAPSHOT.jar
     image: saas/saas-supply:2.0.0-SNAPSHOT
     container_name: saas-supply
+    env_file: ./db-private/supply.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_supply?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -188,6 +194,7 @@ services:
         JAR_FILE: saas-marketing/target/saas-marketing-2.0.0-SNAPSHOT.jar
     image: saas/saas-marketing:2.0.0-SNAPSHOT
     container_name: saas-marketing
+    env_file: ./db-private/marketing.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -209,6 +216,7 @@ services:
         JAR_FILE: saas-trade/target/saas-trade-2.0.0-SNAPSHOT.jar
     image: saas/saas-trade:2.0.0-SNAPSHOT
     container_name: saas-trade
+    env_file: ./db-private/trade.env
     environment:
       <<: *common-env
       C_DEMO_LOGIN_ENABLED: "${C_DEMO_LOGIN_ENABLED:-false}"
@@ -237,6 +245,7 @@ services:
         JAR_FILE: saas-pay/target/saas-pay-2.0.0-SNAPSHOT.jar
     image: saas/saas-pay:2.0.0-SNAPSHOT
     container_name: saas-pay
+    env_file: ./db-private/pay.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_pay?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
@@ -256,6 +265,7 @@ services:
         JAR_FILE: saas-insight/target/saas-insight-2.0.0-SNAPSHOT.jar
     image: saas/saas-insight:2.0.0-SNAPSHOT
     container_name: saas-insight
+    env_file: ./db-private/insight.env
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_insight?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
