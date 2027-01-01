@@ -13,7 +13,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.List;
+import com.restaurant.saas.common.exception.BizException;
+import com.restaurant.saas.common.result.ErrorCode;
 
 /**
  * 跨服务经营数据聚合网关：按 UserContext 数据范围并行调用（顺序发起的只读 Feign）trade / member / marketing / product / org，
@@ -114,6 +117,55 @@ public class InsightDataGateway {
         } catch (Exception e) {
             // 门店名称仅用于展示，失败不影响指标；storeName() 会自动回退为 门店#id
             log.warn("[洞察] 门店名称获取失败 tenantId={}: {}", tenantId, e.getMessage());
+        }
+        return s;
+    }
+
+    /**
+     * 老板问答只取需要的三类汇总。先校验所选门店，按订单品牌快照和门店交集查询。
+     * 会员和券按注册归属统计，下游不支持品牌与门店交集时不以整品牌数字代替。
+     * 数据缺失保留 null，不能让模型把取数失败当作零生意。
+     */
+    public InsightSnapshot loadForOwner(UserContext ctx, InsightPeriod period, Long selected) {
+        String scope = ctx.getDataScope();
+        Long tenant = ctx.getTenantId();
+        Long brand = "BRAND".equals(scope) ? ctx.getBrandId() : null;
+        List<Long> ids = "STORE".equals(scope) || "CUSTOM".equals(scope) ? ctx.getStoreIds() : null;
+        if (tenant == null || (!"ALL".equals(scope) && brand == null && (ids == null || ids.isEmpty()))) {
+            throw new BizException(ErrorCode.FORBIDDEN, "未授权经营范围");
+        }
+
+        InsightSnapshot s = new InsightSnapshot(period);
+        if (selected != null) {
+            if (ids != null && !ids.contains(selected)) throw new BizException(ErrorCode.FORBIDDEN, "无此门店经营权限");
+            ids = Collections.singletonList(selected);
+            List<OrgStoreDTO> stores = orgFeignClient.listStores(ids, brand);
+            if (stores == null) throw new BizException(ErrorCode.SERVICE_BUSY, "门店范围暂不可用");
+            for (OrgStoreDTO store : stores) {
+                if (selected.equals(store.getId()) && tenant.equals(store.getTenantId())
+                        && (brand == null || brand.equals(store.getBrandId()))) {
+                    s.getStoreNames().put(selected, store.getName());
+                }
+            }
+            if (!s.getStoreNames().containsKey(selected)) throw new BizException(ErrorCode.FORBIDDEN, "无此门店经营权限");
+            if (brand == null) scope = "STORE";
+        }
+        String from = period.getFrom().toString(), to = period.getTo().toString();
+        try {
+            s.setTrade(tradeFeignClient.insightReport(tenant, from, to, scope, brand, ids));
+        } catch (RuntimeException ex) {
+            log.warn("老板问答交易汇总不可用 tenant={}", tenant);
+        }
+        if (brand != null && selected != null) return s;
+        try {
+            s.setMemberHealth(memberFeignClient.insightHealth(tenant, from, to, scope, brand, ids, props.getDormantDays()));
+        } catch (RuntimeException ex) {
+            log.warn("老板问答会员汇总不可用 tenant={}", tenant);
+        }
+        try {
+            s.setCouponEffect(marketingFeignClient.insightCouponEffect(tenant, from, to, scope, brand, ids));
+        } catch (RuntimeException ex) {
+            log.warn("老板问答优惠券汇总不可用 tenant={}", tenant);
         }
         return s;
     }

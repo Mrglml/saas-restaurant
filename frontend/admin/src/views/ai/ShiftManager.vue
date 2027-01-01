@@ -2,6 +2,10 @@
   <main class="page manager">
     <header class="tools">
       <div class="identity"><el-icon><MagicStick/></el-icon>AI 值班店长</div>
+      <div class="switcher" role="group" aria-label="值班模式">
+        <button :aria-pressed="chat" @click="chat=true">问店长</button>
+        <button :aria-pressed="!chat" @click="chat=false">巡店看数据</button>
+      </div>
       <el-select aria-label="巡查范围" :model-value="store" filterable :disabled="busy" @change="changeStore">
         <el-option label="全部授权门店" :value="0"/>
         <el-option v-for="(name,id) in stores" :key="id" :label="name" :value="Number(id)"/>
@@ -12,6 +16,9 @@
       <el-button :icon="Refresh" :disabled="busy" aria-label="刷新值班数据" @click="refresh">刷新</el-button>
     </header>
 
+    <OwnerChat v-show="chat" :key="store+'-'+period" :store-id="store" :period="period" :scope="scope"
+      :can-save="!!data && !busy" :saved="saved" @add="saveTask" @note="showNote=true" @pending="asking=$event"/>
+    <template v-if="!chat">
     <section class="stage">
       <img src="./cloche.svg" alt=""/>
       <div class="greet"><i/> 食刻云　/　{{ store ? '单店值班' : '经营分析' }}　·　{{ scope }}</div>
@@ -121,6 +128,7 @@
       <footer><span>根据交易{{ line?'、堂食单':'' }}{{ supply?'、库存与配方':'' }}生成 · 仅供核对</span>
         <router-link to="/ai/insight">定时巡检与效果复盘 →</router-link></footer>
     </template>
+    </template>
     <el-dialog v-model="showNote" title="交班单" width="min(540px, 94vw)" append-to-body>
       <textarea ref="noteBox" :value="note" readonly aria-label="交班内容" class="note"/>
       <template #footer><el-button @click="download">下载文本</el-button><el-button type="primary" @click="copy">复制交班单</el-button></template>
@@ -141,11 +149,14 @@ import { kitchen, patrol, prepare, defaultOrders, priorities, prepTarget, sugges
 import InvestigationPanel from './InvestigationPanel.vue'
 import { investigate, followUp, type Investigation } from './investigation'
 import PrepPlan from './PrepPlan.vue'
+import OwnerChat from './OwnerChat.vue'
+
+const chat = ref(true), asking = ref(false)
 
 const auth = useAuthStore()
 const store = ref(0), period = ref('last_7_days'), stores = ref<Record<string,string>>({})
 const data = ref<Snapshot>(), supply = ref<Supply>(), line = ref<ReturnType<typeof kitchen>>()
-const loading = ref(false), analyzing = ref(false), busy = computed(() => loading.value || analyzing.value)
+const loading = ref(false), analyzing = ref(false), busy = computed(() => loading.value || analyzing.value || asking.value)
 const stamp = ref(''), warnings = ref<string[]>([]), error = ref('')
 const result = ref<InsightAgentRunVO>(), goal = ref(''), lastGoal = ref(''), reply = ref('')
 const prep = ref<InstanceType<typeof PrepPlan>>(), orders = ref(0), done = ref<number[]>([])

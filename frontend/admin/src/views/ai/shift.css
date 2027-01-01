@@ -3,6 +3,9 @@ header,.identity,.greet,.command,.shortcuts,.rowline,footer,h2,.notice,.steps,bu
 header,.rowline,footer{justify-content:space-between}
 header,.rowline,footer,.steps,.shortcuts{flex-wrap:wrap}
 .tools{justify-content:flex-start}
+.switcher{display:flex;background:#eae7e1;border-radius:12px;padding:4px;gap:3px}
+.switcher button{font-weight:600;font-size:13px;padding:7px 13px;border-radius:9px;color:var(--app-text-muted)}
+.switcher [aria-pressed=true]{background:white;color:var(--app-primary-strong);box-shadow:0 1px 4px #3f27141a}
 .identity{font-size:21px;font-weight:700;letter-spacing:-.5px;margin-right:auto}
 .identity .el-icon,h2 .el-icon,.command>.el-icon{color:var(--app-primary)}
 .tools .el-select{width:190px}
@@ -85,7 +88,10 @@ p{line-height:1.65;font-size:13px;color:var(--app-text-secondary);margin:10px 0}
 @media(max-width:720px){
   .manager{gap:12px}
   .tools{gap:6px}
-  .identity{flex-basis:100%;margin-bottom:6px;font-size:18px}
+  .identity{font-size:18px;gap:5px}
+  .switcher button{font-size:12px;padding:6px 8px}
+  .tools::after{content:"";width:100%;order:1}
+  .tools .el-select,.tools .el-button{order:2}
   .tools .el-select{flex:1;width:auto;min-width:0}
   .tools .el-select+.el-select{flex:none;width:100px}
   .tools .el-button{padding-inline:9px}
