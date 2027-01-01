@@ -13,8 +13,8 @@ import java.util.List;
 @FeignClient(name = "saas-product", url = "${saas.product.url:http://localhost:8106}", path = "/internal/product")
 public interface ProductFeignClient {
 
-    @GetMapping("/insight/restock")
-    List<String> restock(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId);
+    @GetMapping("/insight/recipe-products")
+    List<java.util.Map<String,Object>> recipeProducts(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId);
 
     @PostMapping("/price-batch")
     List<ProductApiDtos.PriceItem> priceBatch(@RequestBody ProductApiDtos.PriceBatchReq req);

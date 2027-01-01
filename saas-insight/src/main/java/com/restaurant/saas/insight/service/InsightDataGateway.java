@@ -6,6 +6,7 @@ import com.restaurant.saas.api.member.MemberFeignClient;
 import com.restaurant.saas.api.org.OrgFeignClient;
 import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.product.ProductFeignClient;
+import com.restaurant.saas.api.supply.SupplyFeignClient;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.framework.security.PermissionMatcher;
@@ -35,11 +36,13 @@ public class InsightDataGateway {
     private final MarketingFeignClient marketingFeignClient;
     private final ProductFeignClient productFeignClient;
     private final OrgFeignClient orgFeignClient;
+    private final SupplyFeignClient supply;
     private final InsightProperties props;
 
     public InsightDataGateway(TradeFeignClient tradeFeignClient, MemberFeignClient memberFeignClient,
                               MarketingFeignClient marketingFeignClient, ProductFeignClient productFeignClient,
-                              OrgFeignClient orgFeignClient, InsightProperties props) {
+                              OrgFeignClient orgFeignClient, SupplyFeignClient supply, InsightProperties props) {
+        this.supply = supply;
         this.tradeFeignClient = tradeFeignClient;
         this.memberFeignClient = memberFeignClient;
         this.marketingFeignClient = marketingFeignClient;
@@ -179,7 +182,7 @@ public class InsightDataGateway {
         if (store == null || !snapshot.getStoreNames().containsKey(store))
             return Collections.singletonList("请在顶部选择具体门店后再问，不能跨门店合并估算采购。");
         try {
-            List<String> result = productFeignClient.restock(c.getTenantId(),store);
+            List<String> result = supply.restock(c.getTenantId(),store);
             if (result != null && !result.isEmpty()) return result;
         } catch (RuntimeException ex) {
             log.warn("单店补货试算暂不可用 tenant={}", c.getTenantId());

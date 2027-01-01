@@ -17,9 +17,9 @@ class VariantStock {
     private final JdbcTemplate jdbc;
     private final ProdProductStoreMapper stores;
     private final ObjectMapper json;
-    private final SupplyService supply;
+    private final IngredientBridge supply;
 
-    VariantStock(JdbcTemplate jdbc, ProdProductStoreMapper stores, ObjectMapper json, SupplyService supply) {
+    VariantStock(JdbcTemplate jdbc, ProdProductStoreMapper stores, ObjectMapper json, IngredientBridge supply) {
         this.supply = supply;
         this.jdbc = jdbc;
         this.stores = stores;

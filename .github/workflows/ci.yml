@@ -34,7 +34,7 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
-      - name: mvn test（13 模块，MySQL 8 测试库 + Flyway）
+      - name: mvn test（MySQL 8 测试库 + Flyway）
         run: mvn -B test
         env:
           DB_USERNAME: root

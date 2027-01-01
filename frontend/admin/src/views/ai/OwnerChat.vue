@@ -37,7 +37,7 @@
           <p v-for="(line,i) in answer.evidence" :key="i">{{ line }}</p>
         </details>
         <footer>
-          <router-link v-if="canSupply && isStock" :to="{path:'/product/supply',query:{store:storeId}}">核对补货与采购 →</router-link>
+          <router-link v-if="canSupply && isStock" :to="{path:'/supply',query:{store:storeId}}">核对补货与采购 →</router-link>
           <button @click="copy(handoverText(answer))"><el-icon><CopyDocument/></el-icon> 复制回答</button>
           <button v-if="canSave && task" @click="saved(task) ? emit('note') : emit('add',task)">
             <el-icon><Document/></el-icon>{{ saved(task) ? '查看交班单' : '加入交班单' }}

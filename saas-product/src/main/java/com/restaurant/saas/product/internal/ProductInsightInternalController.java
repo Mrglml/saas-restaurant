@@ -2,7 +2,7 @@ package com.restaurant.saas.product.internal;
 
 import com.restaurant.saas.api.insight.InsightApiDtos;
 import com.restaurant.saas.product.service.ProductInsightService;
-import com.restaurant.saas.product.service.RestockService;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -17,16 +17,18 @@ public class ProductInsightInternalController {
 
     private final ProductInsightService insightService;
 
-    private final RestockService restock;
+    private final JdbcTemplate db;
 
-    public ProductInsightInternalController(ProductInsightService insightService, RestockService restock) {
+    public ProductInsightInternalController(ProductInsightService insightService, JdbcTemplate db) {
         this.insightService = insightService;
-        this.restock = restock;
+        this.db = db;
     }
 
-    @GetMapping("/restock")
-    public List<String> restock(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId) {
-        return restock.tomorrow(tenantId, storeId);
+    @GetMapping("/recipe-products")
+    public List<java.util.Map<String,Object>> recipeProducts(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId) {
+        return db.queryForList("SELECT p.id,COALESCE(NULLIF(s.local_name,''),p.name) name"
+                +" FROM prod_product_store s JOIN prod_product p ON p.id=s.product_id AND p.tenant_id=s.tenant_id"
+                +" WHERE s.tenant_id=? AND s.store_id=? ORDER BY p.id",tenantId,storeId);
     }
 
     @GetMapping("/catalog")

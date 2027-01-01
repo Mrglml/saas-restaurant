@@ -1,4 +1,4 @@
-package com.restaurant.saas.product.controller;
+package com.restaurant.saas.supply.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

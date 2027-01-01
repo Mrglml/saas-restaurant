@@ -135,9 +135,9 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '商品分类', permission: 'product:category:write' }
       },
       {
-        path: 'product/supply',
+        path: 'supply',
         name: 'supply',
-        component: () => import('@/views/product/SupplyView.vue'),
+        component: () => import('@/views/supply/SupplyView.vue'),
         meta: { title: '供应链与库存中心', permission: 'product:store:write' }
       },
       {

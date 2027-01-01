@@ -1,4 +1,4 @@
-package com.restaurant.saas.product.service;
+package com.restaurant.saas.supply.service;
 
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
@@ -15,7 +15,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
 
-import static com.restaurant.saas.product.service.MenuPolicy.check;
+import static com.restaurant.saas.supply.service.ChainConfigGuard.check;
 
 /** 单据在门店内流转，审批只改变在途数量，不向外部供应商发单。 */
 @Service

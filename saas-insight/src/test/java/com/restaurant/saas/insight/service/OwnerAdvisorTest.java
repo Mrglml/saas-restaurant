@@ -6,6 +6,7 @@ import com.restaurant.saas.api.marketing.MarketingFeignClient;
 import com.restaurant.saas.api.member.MemberFeignClient;
 import com.restaurant.saas.api.org.OrgFeignClient;
 import com.restaurant.saas.api.product.ProductFeignClient;
+import com.restaurant.saas.api.supply.SupplyFeignClient;
 import com.restaurant.saas.api.org.OrgStoreDTO;
 import com.restaurant.saas.api.trade.TradeFeignClient;
 import com.restaurant.saas.common.context.UserContext;
@@ -27,7 +28,8 @@ class OwnerAdvisorTest {
     private final OrgFeignClient org = mock(OrgFeignClient.class);
     private final LlmClient llm = mock(LlmClient.class);
     private final ProductFeignClient product = mock(ProductFeignClient.class);
-    private final InsightDataGateway gateway = new InsightDataGateway(trade, member, marketing, product, org, new InsightProperties());
+    private final SupplyFeignClient supply = mock(SupplyFeignClient.class);
+    private final InsightDataGateway gateway = new InsightDataGateway(trade, member, marketing, product, org, supply, new InsightProperties());
     private final OwnerAdvisor advisor = new OwnerAdvisor(gateway, llm);
     private final UserContext user = new UserContext();
     private final Ask request = new Ask();
@@ -91,11 +93,11 @@ class OwnerAdvisorTest {
         assertTrue(advisor.ask(user,request).getAnswer().contains("无权"));
         verifyNoInteractions(product);
         user.setPermissions(Collections.singletonList("product:store:*"));
-        when(product.restock(12L,3L)).thenReturn(Collections.singletonList("明日补货缺口约 48 元"));
+        when(supply.restock(12L,3L)).thenReturn(Collections.singletonList("明日补货缺口约 48 元"));
         assertTrue(advisor.ask(user,request).getAnswer().contains("48 元"));
         request.setStoreId(null);
         assertTrue(advisor.ask(user,request).getAnswer().contains("选择具体门店"));
-        verify(product,times(1)).restock(12L,3L);
+        verify(supply,times(1)).restock(12L,3L);
     }
 
     @Test void invalidOrExcessiveHistoryRejectedBeforeIo() {

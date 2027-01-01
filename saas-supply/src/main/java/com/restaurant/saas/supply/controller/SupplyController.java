@@ -1,15 +1,15 @@
-package com.restaurant.saas.product.controller;
+package com.restaurant.saas.supply.controller;
 
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.result.R;
 import com.restaurant.saas.framework.security.*;
-import com.restaurant.saas.product.service.SupplyService;
+import com.restaurant.saas.supply.service.SupplyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/product/supply")
+@RequestMapping("/api/supply")
 @RequiredArgsConstructor
 @RequiresPermission(value={"product:store:list","product:store:write"},logical=Logical.AND)
 public class SupplyController {

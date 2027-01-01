@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { draftFor, dueDate, totals, outstanding } from '../src/views/product/purchase.ts'
+import { draftFor, dueDate, totals, outstanding } from '../src/views/supply/purchase.ts'
 
 const beef = { id:1, gap:3, quotes:[{ supplier:8, price:40 },{ supplier:9, price:50 }], avgCost:42, wasteCost:8 }
 const vegetable = { id:2, gap:2, quotes:[], avgCost:null, wasteCost:2, pending:3 }

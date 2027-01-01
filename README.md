@@ -74,7 +74,7 @@
 |---|---|
 | 租户管理 | 多租户隔离（`weiduoduo`、`xiaochen`）；租户停用或不存在时登录拦截 |
 | 平台运营与订阅 | /billing 平台运营账号由 sys_operator 单独绑定，商户通配权限无权跨租户。平台可开通连锁和单店、启停商户后台、发布套餐、录入线下凭证并查看确认金额。商户负责人可申请订阅。演示环境在 saas-system 设置 `PAY_MOCK_ENABLED=true` 后，可在订阅台账确认模拟支付，立即开通或续期。模拟凭证以 SIM- 开头，状态为 MOCK_PAID，单独统计，不计入线下实收。关闭开关不会撤销已开通的权益。旧商户首次签约前保留权益，新商户和过期商户使用基础版。可选增值模块为 AI 经营与经营财务。到期日当天零点失效，有效期内仅可续原套餐。停用后台不关闭顾客端。 |
-| 供应链与库存中心 | /product/supply 统一维护原料和供应商，门店采购入库、盘点、预警、报损和调拨。按移动加权均价计算原料成本。门店按商品配置配方，各规格共用，套餐子品单独扣料。已配置的商品按原料余量限制可售份数，订单释放时按原始消耗回补。 |
+| 供应链与库存中心 | /supply 统一维护原料和供应商，门店采购入库、盘点、预警、报损和调拨。按移动加权均价计算原料成本。门店按商品配置配方，各规格共用，套餐子品单独扣料。已配置的商品按原料余量限制可售份数，订单释放时按原始消耗回补。 |
 | AI 智能经营中心 | /ai/center 按授权范围和门店查看等长周期趋势、异常证据、商品建议和快捷问数。单店仅查询交易指标，全范围深度分析沿用经营参谋。上期至少 5 单且净营收下降至少 20% 标记门店；两期至少 10 单且客单价下降至少 15%、退款不少于 50 元且占原支付额至少 10% 时分别触发预警。 |
 | 经营与财务 | /finance 需要交易统计与支付单查看权限，开班交班另需支付写权限。查询最长 90 天，每侧最多一万条，按付款日归属累计退款。内部订单与支付单对账，跨日请扩大查询窗口。交班按班次发生额计算，余额净支付不计外部收款。 |
 | 会员资产中心 | /member/assets 查看余额、积分与成长流水，跳转充值。订单详情中的余额支付要求支付写、订单写和会员列表权限，收银员取得会员同意后核对手机尾号。仅可使用本租户订单绑定的会员余额，门店按订单范围收款，会员档案仍受数据范围约束。超时沿原订单重试，部分或全额退款走订单退款。 |
@@ -223,6 +223,7 @@
 | `saas-infra` | 8103 | 登录日志、操作日志（脱敏摘要）写入与分页筛选 |
 | `saas-org` | 8104 | 品牌与门店；数据范围服务；内部门店查询（含地址、电话） |
 | `saas-member` | 8105 | 会员规则（7 key 继承、覆盖、强制下发、审计）、等级、会员、标签（AUTO 打标）、分群 DSL、签到、积分 / 成长 / 余额内部接口；会员事件发布 |
+| `saas-supply` | 8111 | 采购、收货、原料库存、配方、补货建议和订单耗料 |
 | `saas-product` | 8106 | 分类树、连锁商品与 SKU、铺货、门店商品、改价、上下架、库存；AI 点餐助手与客服 Agent（7 个只读工具） |
 | `saas-marketing` | 8107 | 统一活动表、券与券包、8 步试算、活动发奖、精准营销、积分商城、秒杀与拼团活动快照、充值、报表；AI 活动助手与营销 Agent；MQ 消费 |
 | `saas-trade` | 8108 | 试算、幂等下单与逆序补偿、购物车、订单、退款、评价、秒杀单、拼团、核销码、订单统计；内部只读订单摘要 |
@@ -278,13 +279,14 @@ FLUSH PRIVILEGES;
 # 1. 编译打包（根目录）
 mvn -DskipTests package
 
-# 2. 启动后端（建议顺序：system → org → infra → member → product → marketing → trade → pay → auth → gateway）
+# 2. 启动后端（建议顺序：system → org → infra → member → supply → product → marketing → trade → pay → auth → gateway）
 # 仅在隔离演示环境开启模拟支付，启动 trade 和 pay 的终端都需设置
 export PAY_MOCK_ENABLED=true
 java -jar saas-system/target/saas-system-2.0.0-SNAPSHOT.jar       # 8102
 java -jar saas-org/target/saas-org-2.0.0-SNAPSHOT.jar             # 8104
 java -jar saas-infra/target/saas-infra-2.0.0-SNAPSHOT.jar         # 8103
 java -jar saas-member/target/saas-member-2.0.0-SNAPSHOT.jar       # 8105
+java -jar saas-supply/target/saas-supply-2.0.0-SNAPSHOT.jar        # 8111
 java -jar saas-product/target/saas-product-2.0.0-SNAPSHOT.jar     # 8106
 java -jar saas-marketing/target/saas-marketing-2.0.0-SNAPSHOT.jar # 8107
 java -jar saas-trade/target/saas-trade-2.0.0-SNAPSHOT.jar         # 8108
@@ -359,3 +361,12 @@ python scripts/seed_demo_data.py --base http://127.0.0.1:8100
 - 演示账号口令统一为 `123456`，仅用于公网演示；正式部署请替换 `JWT_SECRET`、`INTERNAL_TOKEN` 与数据库口令，并关闭 `PAY_MOCK_ENABLED`。
 - 项目未声明开源许可证；如参考或复用代码，请注明来源，并遵守 Spring、Vue、Element Plus 等第三方框架各自的开源协议。
 - 当前技术栈为 Spring Boot 2.7.18 / Spring Cloud 2021.0.9（JDK 8），生产使用建议规划升级至 Boot 3.x + JDK 17。
+
+
+### 供应链独立部署
+
+本次预生产切换从空库开始。先备份 saas_product，创建 saas_supply 并授予应用账号该库权限。商品服务 V12 会删除旧采购、原料、供应商、配方表及配方版本列，保留商品和订单预扣记录。有业务数据的环境须先另行迁移。回滚时停止写入，恢复商品库备份和配套服务版本。
+
+网关将 /api/supply/** 转给 saas-supply。商品服务批量读取门店配方成本，订单预扣按租户、门店和业务号去重。原料服务不可用时预扣失败，商品事务回滚。商品库 prod_supply_sync 保存未确认的任务，后台每 2 秒检查到期任务。持续积压时检查供应链服务、内部鉴权和连接池。经营参谋直接读取补货建议。
+
+参见[供应链拆分后的架构评审](docs/architecture-review.md)。

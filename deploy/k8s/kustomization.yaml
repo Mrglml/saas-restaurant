@@ -19,6 +19,7 @@ resources:
   - deployments/saas-org.yaml
   - deployments/saas-pay.yaml
   - deployments/saas-product.yaml
+  - deployments/saas-supply.yaml
   - deployments/saas-system.yaml
   - deployments/saas-trade.yaml
   - deployments/web.yaml
@@ -31,6 +32,7 @@ resources:
   - services/saas-org.yaml
   - services/saas-pay.yaml
   - services/saas-product.yaml
+  - services/saas-supply.yaml
   - services/saas-system.yaml
   - services/saas-trade.yaml
   - services/web.yaml
@@ -43,6 +45,7 @@ resources:
   - pdb/saas-org.yaml
   - pdb/saas-pay.yaml
   - pdb/saas-product.yaml
+  - pdb/saas-supply.yaml
   - pdb/saas-system.yaml
   - pdb/saas-trade.yaml
   - hpa/saas-auth.yaml
@@ -54,6 +57,7 @@ resources:
   - hpa/saas-org.yaml
   - hpa/saas-pay.yaml
   - hpa/saas-product.yaml
+  - hpa/saas-supply.yaml
   - hpa/saas-system.yaml
   - hpa/saas-trade.yaml
   - ingress.yaml

@@ -1,9 +1,11 @@
-package com.restaurant.saas.product.service;
+package com.restaurant.saas.supply.service;
 
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.exception.BizException;
 import com.restaurant.saas.common.result.ErrorCode;
-import com.restaurant.saas.product.dto.InternalDtos;
+import com.restaurant.saas.api.supply.SupplyFeignClient.Booking;
+import com.restaurant.saas.api.product.ProductFeignClient;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -14,12 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
-import static com.restaurant.saas.product.service.MenuPolicy.check;
+import static com.restaurant.saas.supply.service.ChainConfigGuard.check;
 
 @Service
 @RequiredArgsConstructor
 public class SupplyService {
     private final JdbcTemplate db;
+    private final ProductFeignClient catalog;
+    private static final String KEY=" WHERE tenant_id=? AND store_id=? AND biz_no=?";
     private final OrgStoreLookupService org;
 
     Map<Long,Integer> capacity(long tenant, long store) {
@@ -73,9 +77,16 @@ public class SupplyService {
                 +" LEFT JOIN prod_material_stock s ON s.material_id=m.id AND s.tenant_id=m.tenant_id AND s.store_id=?"
                 +" WHERE m.tenant_id=? ORDER BY m.id DESC",store,t));
         out.put("suppliers",db.queryForList("SELECT id,name,contact,enabled FROM prod_supplier WHERE tenant_id=? ORDER BY id DESC",t));
-        out.put("products",db.queryForList("SELECT p.id,COALESCE(NULLIF(s.local_name,''),p.name) name,s.recipe_version"
-                +" FROM prod_product_store s JOIN prod_product p ON p.id=s.product_id AND p.tenant_id=s.tenant_id"
-                +" WHERE s.tenant_id=? AND s.store_id=? ORDER BY p.id",t,store));
+        Map<Long,Long> versions=new HashMap<>();
+        db.query("SELECT product_id,version FROM supply_recipe_version WHERE tenant_id=? AND store_id=?",
+                rs->{versions.put(rs.getLong(1),rs.getLong(2));},t,store);
+        List<Map<String,Object>> products=new ArrayList<>();
+        for(Map<String,Object> row:catalog.recipeProducts(t,store)) {
+            Map<String,Object> item=new HashMap<>(row);
+            item.put("recipe_version",versions.getOrDefault(((Number)row.get("id")).longValue(),0L));
+            products.add(item);
+        }
+        out.put("products",products);
         out.put("parts",db.queryForList("SELECT product_id,material_id,usage_qty FROM prod_recipe WHERE tenant_id=? AND store_id=?",t,store));
         return out;
     }
@@ -120,7 +131,10 @@ public class SupplyService {
         access(c,store);
         Long t=c.getTenantId();
         check(r.parts!=null && r.parts.size()<=80,"每份配方最多 80 项");
-        check(db.update("UPDATE prod_product_store SET recipe_version=recipe_version+1 WHERE tenant_id=? AND store_id=? AND product_id=? AND recipe_version=?",
+        check(r.product!=null && catalog.recipeProducts(t,store).stream()
+                .anyMatch(row->((Number)row.get("id")).longValue()==r.product.longValue()),"门店商品不存在");
+        db.update("INSERT IGNORE INTO supply_recipe_version(tenant_id,store_id,product_id) VALUES(?,?,?)",t,store,r.product);
+        check(db.update("UPDATE supply_recipe_version SET version=version+1 WHERE tenant_id=? AND store_id=? AND product_id=? AND version=?",
                 t,store,r.product,r.version)==1,"门店商品或配方已变化，请刷新");
         db.update("DELETE FROM prod_recipe WHERE tenant_id=? AND store_id=? AND product_id=?",t,store,r.product);
         Set<Long> seen=new HashSet<>();
@@ -217,15 +231,29 @@ public class SupplyService {
     }
 
     /** 配方按门店商品计量，各规格共用。套餐主品和子品分别计算。 */
-    BigDecimal cost(long tenant,long store,long product,BigDecimal fallback) {
-        return db.queryForObject("SELECT COUNT(*),COUNT(s.avg_cost),SUM(r.usage_qty*s.avg_cost) FROM prod_recipe r"
+    Map<Long,String> costs(long tenant,long store) {
+        Map<Long,String> costs=new HashMap<>();
+        db.query("SELECT r.product_id,COUNT(*),COUNT(s.avg_cost),SUM(r.usage_qty*s.avg_cost) FROM prod_recipe r"
                 +" LEFT JOIN prod_material_stock s ON s.tenant_id=r.tenant_id AND s.store_id=r.store_id AND s.material_id=r.material_id"
-                +" WHERE r.tenant_id=? AND r.store_id=? AND r.product_id=?",
-                (rs,n)->rs.getInt(1)==0?fallback:rs.getInt(1)!=rs.getInt(2)?null:rs.getBigDecimal(3).setScale(2,RoundingMode.HALF_UP),
-                tenant,store,product);
+                +" WHERE r.tenant_id=? AND r.store_id=? GROUP BY r.product_id",
+                rs->{costs.put(rs.getLong(1),rs.getInt(2)!=rs.getInt(3)?"unknown":
+                        rs.getBigDecimal(4).setScale(2,RoundingMode.HALF_UP).toPlainString());},tenant,store);
+        return costs;
     }
 
-    Long reserve(InternalDtos.StockOpReq req,Map<String,Integer> allocations) {
+    @Transactional
+    public Long reserve(Booking req) {
+        Map<String,Integer> allocations=req.getAllocations();
+        String payload=new TreeMap<>(allocations).toString();
+        Object[] key={req.getTenantId(),req.getStoreId(),req.getBizNo()};
+        db.update("INSERT INTO supply_booking(tenant_id,store_id,biz_no,allocations) VALUES(?,?,?,'') ON DUPLICATE KEY UPDATE biz_no=biz_no",key);
+        Map<String,Object> row=db.queryForMap("SELECT allocations,released+0 AS done FROM supply_booking"+KEY+" FOR UPDATE",key);
+        check(((Number)row.get("done")).intValue()==0,"订单已释放");
+        if(!"".equals(row.get("allocations"))) {
+            check(payload.equals(row.get("allocations")),"重复订单内容不一致");
+            return 0L;
+        }
+        db.update("UPDATE supply_booking SET allocations=?"+KEY,payload,key[0],key[1],key[2]);
         long t=req.getTenantId(),store=req.getStoreId();
         Map<Long,BigDecimal> need=new TreeMap<>();
         Map<Long,Long> owner=new HashMap<>();
@@ -239,13 +267,21 @@ public class SupplyService {
         }
         for(Map.Entry<Long,BigDecimal> e:need.entrySet()){
             Stock s=lock(t,store,e.getKey());
-            if(s.qty.compareTo(e.getValue())<0) return owner.get(e.getKey());
+            if(s.qty.compareTo(e.getValue())<0) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return owner.get(e.getKey());
+            }
             apply(s,"SALE",req.getBizNo(),e.getValue().negate(),s.cost,null,null,null,"订单预扣");
         }
-        return null;
+        return 0L;
     }
 
-    void restore(InternalDtos.StockOpReq req) {
+    @Transactional
+    public void restore(Booking req) {
+        Object[] key={req.getTenantId(),req.getStoreId(),req.getBizNo()};
+        // 先到的取消也要留记录，阻止超时预扣随后生效。
+        db.update("INSERT INTO supply_booking(tenant_id,store_id,biz_no,allocations,released) VALUES(?,?,?,'',1) ON DUPLICATE KEY UPDATE biz_no=biz_no",key);
+        if(db.update("UPDATE supply_booking SET released=1"+KEY+" AND released=0",key)==0)return;
         long t=req.getTenantId(),store=req.getStoreId();
         db.query("SELECT material_id,delta,unit_cost FROM prod_material_flow WHERE tenant_id=? AND store_id=? AND kind='SALE' AND ref_no=? ORDER BY material_id",
                 rs->{

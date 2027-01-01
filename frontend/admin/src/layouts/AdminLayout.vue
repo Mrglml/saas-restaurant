@@ -168,9 +168,14 @@ const MENU_GROUPS: MenuGroup[] = [
       { path: '/product/products', label: '商品库', icon: markRaw(Goods) },
       { path: '/product/menus', label: '菜单管理', icon: markRaw(Goods) },
       { path: '/product/categories', label: '商品分类', icon: markRaw(FolderOpened) },
-      { path: '/product/supply', label: '供应链与库存', icon: markRaw(Goods) },
       { path: '/product/store-products', label: '门店商品', icon: markRaw(Shop) },
       { path: '/product/analysis', label: '商品分析', icon: markRaw(TrendCharts) }
+    ]
+  },
+  {
+    title: '供应链中心', icon: Shop,
+    items: [
+      { path: '/supply', label: '采购与库存', icon: markRaw(Goods) }
     ]
   },
   {
@@ -234,7 +239,7 @@ const visibleGroups = computed(() =>
       if (item.path === '/finance' && !auth.can('pay:payment:list')) return false
       if (['/trade/pos','/trade/kitchen'].includes(item.path) && !auth.can('trade:order:list')) return false
       if (item.path === '/trade/pos' && !auth.can('trade:table:list')) return false
-      if (item.path === '/product/supply' && !auth.can('product:store:list')) return false
+      if (item.path === '/supply' && !auth.can('product:store:list')) return false
       if (item.path === '/product/menus' && auth.profile?.dataScope !== 'ALL') return false
       if (item.path === '/product/releases' && (auth.profile?.tenantMode !== 'CHAIN' || auth.profile?.dataScope !== 'ALL')) return false
       if (item.path === '/org/stores' && auth.profile?.tenantMode === 'SINGLE') return false

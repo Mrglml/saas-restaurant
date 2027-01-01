@@ -1,0 +1,70 @@
+server:
+  port: 8111
+
+spring:
+  application:
+    name: saas-supply
+  datasource:
+    # 本机默认直连 MySQL（本机账号/库初始化见 README）；生产通过 DB_DRIVER/DB_URL/DB_USERNAME/DB_PASSWORD 覆盖
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/saas_supply?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:saas}
+    password: ${DB_PASSWORD:saas123456}
+  flyway:
+    enabled: true
+    # db/migration 为表结构迁移，db/seed/mysql 为演示种子；生产可设 SPRING_FLYWAY_LOCATIONS=classpath:db/migration 跳过种子
+    locations: "classpath:db/migration,classpath:db/seed/mysql"
+    encoding: UTF-8
+  redis:
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+    timeout: 1500ms
+    connect-timeout: 1500ms
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 1500
+            read-timeout: 3000
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+saas:
+  product:
+    url: ${SAAS_PRODUCT_URL:http://localhost:8106}
+  redis:
+    enabled: ${SAAS_REDIS_ENABLED:false}
+  org:
+    url: ${SAAS_ORG_URL:http://localhost:8104}
+logging:
+  level:
+    root: INFO
+    com.restaurant.saas: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,ai-runtime
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

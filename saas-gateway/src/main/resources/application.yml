@@ -45,6 +45,10 @@ spring:
           uri: ${SAAS_MEMBER_URL:http://localhost:8105}
           predicates:
             - Path=/api/member/**
+        - id: saas-supply
+          uri: ${SAAS_SUPPLY_URL:http://localhost:8111}
+          predicates:
+            - Path=/api/supply/**
         - id: saas-product
           uri: ${SAAS_PRODUCT_URL:http://localhost:8106}
           predicates:

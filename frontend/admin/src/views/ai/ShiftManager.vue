@@ -119,7 +119,7 @@
             <button v-if="task.action==='prep'" @click="focusPrep">调整备料 →</button>
             <button v-if="task.code" @click="removeTask(task.code,i)">移出交班单</button>
             <router-link v-if="task.action==='kitchen'" :to="{path:'/trade/kitchen',query:{store}}">查看后厨 →</router-link>
-            <router-link v-if="task.action==='supply'" :to="{path:'/product/supply',query:{store}}">核对库存 →</router-link>
+            <router-link v-if="task.action==='supply'" :to="{path:'/supply',query:{store}}">核对库存 →</router-link>
           </div>
           <small>勾选仅用于本次交班。刷新、切店或调整试算会重置。</small>
           <button class="handoff" @click="showNote=true"><el-icon><Document/></el-icon>生成交班单</button>
@@ -235,7 +235,7 @@ async function refresh() {
       const canRead = (prefix:string) => auth.can(prefix+':list') && auth.can(prefix+':write')
       const [tickets,stock] = await Promise.allSettled([
         canRead('trade:order') ? get<TicketRow[]>('/trade/counter/'+id+'/tickets',{}, {silent:true}) : undefined,
-        canRead('product:store') ? get<Supply>('/product/supply/'+id,{}, {silent:true}) : undefined
+        canRead('product:store') ? get<Supply>('/supply/'+id,{}, {silent:true}) : undefined
       ])
       if (tickets.status==='fulfilled' && tickets.value) line.value = kitchen(tickets.value)
       else warnings.value.push(tickets.status==='rejected'?'本店后厨取数失败，请刷新重试。':'当前角色没有后厨看板权限。')

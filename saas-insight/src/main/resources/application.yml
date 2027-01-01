@@ -39,6 +39,8 @@ mybatis-plus:
     banner: false
 
 saas:
+  supply:
+    url: ${SAAS_SUPPLY_URL:http://localhost:8111}
   org:
     url: ${SAAS_ORG_URL:http://localhost:8104}
   member:

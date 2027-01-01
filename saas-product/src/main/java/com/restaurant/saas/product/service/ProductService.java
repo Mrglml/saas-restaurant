@@ -43,11 +43,11 @@ public class ProductService {
     private final ProductCache productCache;
     private final VariantStock variants;
     private final SalesMenuService menus;
-    private final SupplyService supply;
+    private final IngredientBridge supply;
 
     public ProductService(ProdProductMapper productMapper, ProdSkuMapper skuMapper,
                           ProdProductStoreMapper storeMapper, ProdCategoryMapper categoryMapper,
-                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants, SalesMenuService menus, SupplyService supply) {
+                          OrgStoreLookupService orgLookup, ProductCache productCache, VariantStock variants, SalesMenuService menus, IngredientBridge supply) {
         this.supply = supply;
         this.menus = menus;
         this.variants = variants;
@@ -307,18 +307,19 @@ public class ProductService {
             throw new BizException(ErrorCode.BAD_REQUEST, "tenantId/storeId/items 不能为空");
         }
         List<InternalDtos.PriceBatchItemVO> out = new ArrayList<>();
+        Map<Long,String> costs=supply.costs(req.getTenantId(),req.getStoreId());
         Map<Long,SalesMenuService.Menu> active=menus.current(req.getTenantId(),req.getStoreId(),req.isDineIn());
         for (InternalDtos.ItemReq item : req.getItems()) {
-            out.add(resolveBatchItem(req.getTenantId(), req.getStoreId(), item, item==null?null:active.get(item.getProductId())));
+            out.add(resolveBatchItem(req.getTenantId(), req.getStoreId(), item, item==null?null:active.get(item.getProductId()),costs));
         }
         return out;
     }
 
     InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item) {
-        return resolveBatchItem(tenantId,storeId,item,null);
+        return resolveBatchItem(tenantId,storeId,item,null,java.util.Collections.emptyMap());
     }
 
-    private InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item, SalesMenuService.Menu menu) {
+    private InternalDtos.PriceBatchItemVO resolveBatchItem(Long tenantId, Long storeId, InternalDtos.ItemReq item, SalesMenuService.Menu menu, Map<Long,String> costs) {
         if (item == null || item.getProductId() == null || item.getQty() == null
                 || item.getQty() <= 0 || item.getQty() > 999) {
             throw new BizException(ErrorCode.BAD_REQUEST, "items 中 productId/qty 非法");
@@ -336,7 +337,7 @@ public class ProductService {
         }
         vo.setJoinMemberDiscount(product.getJoinMemberDiscount() != null && product.getJoinMemberDiscount() == 1);
         vo.setProductName(product.getName());
-        vo.setCostPrice(supply.cost(tenantId,storeId,product.getId(),product.getCostPrice()));
+        vo.setCostPrice(IngredientBridge.cost(costs,product.getId(),product.getCostPrice()));
         vo.setSpec(product.getSpec());
         vo.setUnit(product.getUnit());
         vo.setCategoryId(product.getCategoryId());
@@ -407,7 +408,7 @@ public class ProductService {
         if (!selected.children.isEmpty()) {
             BigDecimal cost = vo.getCostPrice();
             for (Map.Entry<Long,Integer> child : selected.children.entrySet()) {
-                BigDecimal extra = supply.cost(tenantId,storeId,child.getKey(),BigDecimal.ZERO);
+                BigDecimal extra = IngredientBridge.cost(costs,child.getKey(),BigDecimal.ZERO);
                 if (extra == null) { cost = null; break; }
                 if (extra.signum()>0) cost=(cost==null?BigDecimal.ZERO:cost).add(extra.multiply(BigDecimal.valueOf(child.getValue())));
             }

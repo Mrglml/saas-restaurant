@@ -21,6 +21,7 @@
         <module>saas-org</module>
         <module>saas-infra</module>
         <module>saas-member</module>
+        <module>saas-supply</module>
         <module>saas-product</module>
         <module>saas-marketing</module>
         <module>saas-trade</module>

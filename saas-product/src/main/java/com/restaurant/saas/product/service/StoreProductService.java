@@ -31,7 +31,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.time.LocalTime;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /** 门店铺货视图：商品列表（生效价）、改价、上下架、自建商品、库存；以及内部库存预扣/回补/核销。 */
 @Service
@@ -46,12 +45,12 @@ public class StoreProductService {
     private final ProductService productService;
     private final VariantStock variants;
     private final SalesMenuService menus;
-    private final SupplyService supply;
+    private final IngredientBridge supply;
 
     public StoreProductService(ProdProductMapper productMapper, ProdProductStoreMapper storeMapper,
                                ProdSkuMapper skuMapper, ProdCategoryMapper categoryMapper,
                                OrgStoreLookupService orgLookup,
-                               ProductCache productCache, ProductService productService, VariantStock variants, SalesMenuService menus, SupplyService supply) {
+                               ProductCache productCache, ProductService productService, VariantStock variants, SalesMenuService menus, IngredientBridge supply) {
         this.supply = supply;
         this.menus=menus;
         this.variants = variants;
@@ -400,11 +399,14 @@ public class StoreProductService {
     // ===================== 内部：库存预扣 / 回补 / 核销 =====================
 
     /** 全成功或全失败：任一商品库存不足则回滚本请求已扣减的库存。 */
-    @Transactional
     public InternalDtos.StockOpVO reserve(InternalDtos.StockOpReq req) {
         validateStockOp(req);
         Long tenant = req.getTenantId(), store = req.getStoreId();
         MenuPolicy.check(StringUtils.hasText(req.getBizNo()) && req.getBizNo().length() <= 64, "预扣需要订单号");
+        return supply.withBooking(req,()->reserveInTransaction(req,tenant,store));
+    }
+
+    private InternalDtos.StockOpVO reserveInTransaction(InternalDtos.StockOpReq req,Long tenant,Long store) {
         if (!variants.begin(req)) return new InternalDtos.StockOpVO(true, new ArrayList<>());
         TreeMap<String,Integer> allocations = new TreeMap<>();
         for (InternalDtos.ItemReq item : req.getItems()) {
@@ -420,7 +422,6 @@ public class StoreProductService {
         }
         Long shortage = supply.reserve(req, allocations);
         if (shortage != null) {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return new InternalDtos.StockOpVO(false, Collections.singletonList(new ProductDtos.FailedItem(shortage, "配方原料不足")));
         }
         variants.finish(req, allocations);
@@ -509,7 +510,6 @@ public class StoreProductService {
     }
 
     private InternalDtos.StockOpVO unavailable(Long id) {
-        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
         return new InternalDtos.StockOpVO(false, Collections.singletonList(new ProductDtos.FailedItem(id, "库存不足或未铺货")));
     }
 

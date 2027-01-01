@@ -47,6 +47,7 @@ import static org.mockito.Mockito.doReturn;
 })
 @MockitoSettings(strictness = Strictness.LENIENT)
 class ProductServiceTest {
+    @MockBean private com.restaurant.saas.api.supply.SupplyFeignClient ingredients;
 
     @Autowired
     private ProductService productService;
@@ -603,6 +604,7 @@ class ProductServiceTest {
     @Test
     @DisplayName("批量查价：门店覆盖价优先、SKU 最低价/指定 SKU、停售与下架与未铺货与库存不足原因、会员折扣标记")
     void priceBatchResolution() {
+        org.mockito.Mockito.when(ingredients.costs(1L,101L)).thenReturn(java.util.Collections.emptyMap());
         Long smallSku = addSku(501L, "小份", "26.00", 1, 1);
         Long bigSku = addSku(501L, "大份", "30.00", 1, 2);
         Long offSku = addSku(501L, "停售份", "20.00", 0, 3);

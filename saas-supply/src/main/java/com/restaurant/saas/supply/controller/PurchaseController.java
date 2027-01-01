@@ -1,19 +1,19 @@
-package com.restaurant.saas.product.controller;
+package com.restaurant.saas.supply.controller;
 
 import com.restaurant.saas.common.context.UserContext;
 import com.restaurant.saas.common.context.UserContextHolder;
 import com.restaurant.saas.common.result.R;
 import com.restaurant.saas.framework.security.Logical;
 import com.restaurant.saas.framework.security.RequiresPermission;
-import com.restaurant.saas.product.service.PurchaseService;
-import com.restaurant.saas.product.service.PurchaseService.Request;
-import com.restaurant.saas.product.service.RestockService;
-import com.restaurant.saas.product.service.SupplyService;
+import com.restaurant.saas.supply.service.PurchaseService;
+import com.restaurant.saas.supply.service.PurchaseService.Request;
+import com.restaurant.saas.supply.service.RestockService;
+import com.restaurant.saas.supply.service.SupplyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/product/supply/{store}/purchases")
+@RequestMapping("/api/supply/{store}/purchases")
 @RequiredArgsConstructor
 @RequiresPermission(value={"product:store:list","product:store:write"},logical=Logical.AND)
 public class PurchaseController {

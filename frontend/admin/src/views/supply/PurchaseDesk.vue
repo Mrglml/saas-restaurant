@@ -148,7 +148,7 @@ const props=defineProps<{
 }>()
 const emit=defineEmits<{setup:[key:string];refresh:[];saving:[value:boolean]}>()
 const auth=useAuthStore(), admin=auth.profile?.dataScope==='ALL'
-const base='/product/supply/'+props.store+'/purchases'
+const base='/supply/'+props.store+'/purchases'
 const busy=ref(false),saving=ref(false),failed=ref(false),ready=ref(false),ordersMode=ref(false)
 const plan=ref<Plan[]>([]),orders=ref<Purchase[]>([]),history=ref<Record<number,Receipt[]|null>>({})
 const canCreate=computed(()=>plan.value.length && props.suppliers.length)

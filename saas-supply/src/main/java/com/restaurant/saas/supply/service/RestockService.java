@@ -1,4 +1,4 @@
-package com.restaurant.saas.product.service;
+package com.restaurant.saas.supply.service;
 
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
 
-import static com.restaurant.saas.product.service.MenuPolicy.check;
+import static com.restaurant.saas.supply.service.ChainConfigGuard.check;
 
 /** 从真实原料预扣记录推算备货，排除已释放的订单。未配置的配方不能推算用量。 */
 @Service
@@ -46,7 +46,7 @@ public class RestockService {
                 + " FROM prod_material m LEFT JOIN prod_material_stock s ON s.tenant_id=m.tenant_id AND s.store_id=? AND s.material_id=m.id"
                 + " LEFT JOIN (SELECT f.material_id,SUM(IF(f.kind='SALE' AND b.released=0,-f.delta,0)) used,"
                 + " SUM(IF(f.kind='WASTE',-f.delta,0)) waste,SUM(IF(f.kind='WASTE',-f.delta*f.unit_cost,0)) loss"
-                + " FROM prod_material_flow f LEFT JOIN prod_stock_booking b ON b.tenant_id=f.tenant_id AND b.store_id=f.store_id AND b.biz_no=f.ref_no"
+                + " FROM prod_material_flow f LEFT JOIN supply_booking b ON b.tenant_id=f.tenant_id AND b.store_id=f.store_id AND b.biz_no=f.ref_no"
                 + " WHERE f.tenant_id=? AND f.store_id=? AND f.created_at>=NOW()-INTERVAL 7 DAY AND f.kind IN ('SALE','WASTE') GROUP BY f.material_id"
                 + " ) h ON h.material_id=m.id"
                 + " LEFT JOIN (SELECT l.material_id,"

@@ -40,6 +40,8 @@ mybatis-plus:
     banner: false
 
 saas:
+  supply:
+    url: ${SAAS_SUPPLY_URL:http://localhost:8111}
   redis:
     enabled: ${SAAS_REDIS_ENABLED:false}
   org:

@@ -45,6 +45,7 @@ x-service-env: &common-env
   SAAS_ORG_URL: http://saas-org:8104
   SAAS_MEMBER_URL: http://saas-member:8105
   SAAS_PRODUCT_URL: http://saas-product:8106
+  SAAS_SUPPLY_URL: http://saas-supply:8111
   SAAS_MARKETING_URL: http://saas-marketing:8107
   SAAS_TRADE_URL: http://saas-trade:8108
   SAAS_PAY_URL: http://saas-pay:8109
@@ -156,6 +157,23 @@ services:
     environment:
       <<: *common-env
       DB_URL: "jdbc:mysql://mysql:3306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      saas-org:
+        condition: service_started
+
+  saas-supply:
+    <<: *java-defaults
+    build:
+      <<: *java-build
+      args:
+        JAR_FILE: saas-supply/target/saas-supply-2.0.0-SNAPSHOT.jar
+    image: saas/saas-supply:2.0.0-SNAPSHOT
+    container_name: saas-supply
+    environment:
+      <<: *common-env
+      DB_URL: "jdbc:mysql://mysql:3306/saas_supply?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true"
     depends_on:
       mysql:
         condition: service_healthy
@@ -283,6 +301,7 @@ services:
       - saas-org
       - saas-member
       - saas-product
+      - saas-supply
       - saas-marketing
       - saas-trade
       - saas-pay
