@@ -643,7 +643,7 @@ async function loadHistory(page: number) {
   }
 }
 
-async function viewRunFromHistory(h: InsightRunHistoryVO) {
+async function viewRunFromHistory(h: Pick<InsightRunHistoryVO, 'id'>) {
   try {
     const d = await getInsightRunDetail(h.id)
     const m = newAssistant(d.reply || '分析报告', runFromHistory(d), d.triggerType || 'MANUAL')
@@ -718,6 +718,8 @@ async function toggleExecReview(ex: InsightExecutionVO) {
 const insightRoute = useRoute()
 onMounted(() => {
   resetChat()
+  const id = Number(insightRoute.query.run)
+  if (Number.isSafeInteger(id) && id > 0) viewRunFromHistory({ id })
   if (insightRoute.query.focus === 'products') {
     const days = insightRoute.query.days === '30' ? 30 : 7
     askPeriod.value = 'last_' + days + '_days'

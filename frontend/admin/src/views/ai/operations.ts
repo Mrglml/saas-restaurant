@@ -10,7 +10,10 @@ export type Snapshot={
   warning?:string
 }
 export const money=(v:number)=>'¥'+Number(v).toFixed(2)
-export function change(now:number,before:number){
+export function change(current:number|string,previous:number|string){
+  // 接口里的 BigDecimal 会序列化成 "0.00" 等十进制字符串。
+  const now=Number(current),before=Number(previous)
+  if(!Number.isFinite(now)||!Number.isFinite(before))return '暂无数据'
   if(!before)return now?'上期为零':'两期均为零'
   const delta=(now-before)*100/before
   return Math.abs(delta)<0.05?'持平':(delta>0?'+':'')+delta.toFixed(1)+'%'

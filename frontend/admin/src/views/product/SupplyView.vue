@@ -123,6 +123,7 @@
 </template>
 <script setup lang="ts">
 import {ref,computed,onMounted} from 'vue'
+import {useRoute} from 'vue-router'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {useAuthStore} from '@/stores/auth'
 import {get,post} from '@/api/request'
@@ -137,6 +138,7 @@ type Flow={id:number;supplier_id:number;peer_id:number}
 type Form={kind:string;ref:string;material?:number;revision?:number;qty?:number;price?:number;supplier?:number;target?:number;note:string}
 const auth=useAuthStore(),manage=auth.profile?.dataScope==='ALL'&&auth.can('product:product:write')
 const base='/product/supply'
+const initialStore=Number(useRoute().query.store)
 const names:Record<string,string>={BUY:'采购入库',COUNT:'库存盘点',MIN:'安全库存',TRANSFER:'门店调拨',OUT:'调出',IN:'调入',SALE:'订单预扣',RETURN:'订单回补',WASTE:'报损'}
 const store=ref<number>(),shops=ref<StoreVO[]>([]),data=ref<Snapshot>()
 const storeName=computed(()=>shops.value.find(s=>s.id===store.value)?.name||'')
@@ -168,7 +170,7 @@ async function load(){
   try{
     if(!shops.value.length){
       shops.value=await listStores()
-      store.value=shops.value[0]?.id
+      store.value=initialStore ? shops.value.find(s=>s.id===initialStore)?.id : shops.value[0]?.id
     }
     if(!store.value)return
     const result=await get<Snapshot>(base+'/'+store.value)

@@ -19,7 +19,7 @@ export const useAuthStore = defineStore('auth', () => {
   function available(path: string) {
     if (operator.value) return path === '/billing'
     if (path === '/billing') return profile.value?.dataScope === 'ALL' && profile.value.roleCodes.includes('CHAIN_ADMIN')
-    if (['/ai/center','/ai/insight'].includes(path)) return !permissions.value.includes('billing:no-ai')
+    if (['/ai/manager','/ai/center','/ai/insight'].includes(path)) return !permissions.value.includes('billing:no-ai')
     if (path === '/finance') return !permissions.value.includes('billing:no-finance')
     return true
   }
