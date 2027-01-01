@@ -133,6 +133,7 @@ public class SupplyService {
         check(r.parts!=null && r.parts.size()<=80,"每份配方最多 80 项");
         check(r.product!=null && catalog.recipeProducts(t,store).stream()
                 .anyMatch(row->((Number)row.get("id")).longValue()==r.product.longValue()),"门店商品不存在");
+        if(!r.parts.isEmpty()) check(Boolean.TRUE.equals(catalog.requireSupply(t,store)),"商品服务未确认配方校验，保存失败");
         db.update("INSERT IGNORE INTO supply_recipe_version(tenant_id,store_id,product_id) VALUES(?,?,?)",t,store,r.product);
         check(db.update("UPDATE supply_recipe_version SET version=version+1 WHERE tenant_id=? AND store_id=? AND product_id=? AND version=?",
                 t,store,r.product,r.version)==1,"门店商品或配方已变化，请刷新");

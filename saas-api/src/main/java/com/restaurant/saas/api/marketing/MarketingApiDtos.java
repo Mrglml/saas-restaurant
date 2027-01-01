@@ -94,6 +94,7 @@ public class MarketingApiDtos {
 
     @Data
     public static class CouponOpReq {
+        private boolean compensate;
         private Long tenantId;
         private Long instanceId;
         private String orderNo;

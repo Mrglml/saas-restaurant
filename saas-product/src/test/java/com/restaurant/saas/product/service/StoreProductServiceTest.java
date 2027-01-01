@@ -56,6 +56,7 @@ class StoreProductServiceTest {
 
     @Test
     void timedOutReservationIsCompensatedAfterRollback() {
+        jdbc.update("INSERT INTO prod_supply_policy(tenant_id,store_id,required) VALUES(1,101,1)");
         InternalDtos.StockOpReq req=stockOp(1L,101L,item(501L,4));
         doThrow(new IllegalStateException("timeout")).when(ingredients).reserve(org.mockito.ArgumentMatchers.any());
         assertThat(catchThrowableOfType(()->storeProductService.reserve(req),IllegalStateException.class)).isNotNull();
@@ -132,6 +133,7 @@ class StoreProductServiceTest {
 
     @BeforeEach
     void resetFixtures() {
+        jdbc.update("DELETE FROM prod_supply_policy");
         jdbc.update("DELETE FROM prod_supply_sync");
         doReturn(true).when(ingredients).release(org.mockito.ArgumentMatchers.any());
         jdbc.update("DELETE FROM prod_store_variant");
@@ -770,5 +772,28 @@ class StoreProductServiceTest {
         b.before=new BigDecimal("12");
         salesMenus.adjust(all(),Arrays.asList(a,b));
         assertThat(productService.detail(all(),501L).getProduct().getSuggestPrice()).isEqualByComparingTo("35");
+    }
+
+    @Test
+    void knownEmptyStoreSurvivesOutageUntilFirstRecipe() {
+        assertThat(bridge.capacity(1,101)).isEmpty();
+        org.mockito.Mockito.reset(ingredients);
+        doThrow(new IllegalStateException("offline")).when(ingredients).capacity(1,101);
+        doThrow(new IllegalStateException("offline")).when(ingredients).reserve(org.mockito.ArgumentMatchers.any());
+        assertThat(bridge.capacity(1,101)).isEmpty();
+        assertThat(bridge.costs(1,101)).isEmpty();
+        assertThat(storeProductService.reserve(stockOp(1L,101L,item(501L,2))).getSuccess()).isTrue();
+        jdbc.update("UPDATE prod_supply_policy SET required=1,revision=1 WHERE tenant_id=1 AND store_id=101");
+        assertThat(catchThrowableOfType(()->storeProductService.reserve(stockOp(1L,101L,item(501L,3))),IllegalStateException.class)).isNotNull();
+        assertThat(stockOf(101,501)).isEqualTo(98);
+    }
+
+    @Test
+    void bookingOnlyReleaseDoesNotInventStock() {
+        InternalDtos.StockOpReq req=stockOp(1L,101L,item(501L,2));
+        req.setBookingOnly(true);
+        assertThat(storeProductService.release(req).getSuccess()).isTrue();
+        assertThat(catchThrowableOfType(()->storeProductService.reserve(req),BizException.class)).isNotNull();
+        assertThat(stockOf(101,501)).isEqualTo(100);
     }
 }

@@ -13,14 +13,14 @@ import java.time.LocalDateTime;
 public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
 
     /** 支付成功：仅 CREATED → PAID（条件更新，幂等由调用方判读）。 */
-    @Update("UPDATE trade_order SET status = 'PAID', paid_amount = #{amount}, paid_time = #{time}, updated_at = #{time} "
-            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED'")
+    @Update("UPDATE trade_order SET status = 'PAID', recovery_steps=13,recovery_at=TIMESTAMPADD(SECOND,30,NOW()), paid_amount = #{amount}, paid_time = #{time}, updated_at = #{time} "
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED' AND aborting=0 AND calc_hash<>''")
     int markPaid(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
                  @Param("amount") BigDecimal amount, @Param("time") LocalDateTime time);
 
     /** 取消/超时关单：仅 CREATED → CLOSED。 */
     @Update("UPDATE trade_order SET status = 'CLOSED', closed_time = #{time}, close_reason = #{reason}, updated_at = #{time} "
-            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED'")
+            + "WHERE tenant_id = #{tenantId} AND order_no = #{orderNo} AND status = 'CREATED' AND aborting=0 AND calc_hash<>''")
     int closeIfCreated(@Param("tenantId") Long tenantId, @Param("orderNo") String orderNo,
                        @Param("reason") String reason, @Param("time") LocalDateTime time);
 

@@ -24,6 +24,14 @@ public class ProductInsightInternalController {
         this.db = db;
     }
 
+    // 配方写入之前先取消免校验资格，失败时保持保守状态。
+    @org.springframework.web.bind.annotation.PostMapping("/require-supply")
+    public Boolean requireSupply(@RequestParam("tenantId") long tenantId,@RequestParam("storeId") long storeId) {
+        db.update("INSERT INTO prod_supply_policy(tenant_id,store_id,required,revision) VALUES(?,?,1,1) "
+                +"ON DUPLICATE KEY UPDATE required=1,revision=revision+1",tenantId,storeId);
+        return true;
+    }
+
     @GetMapping("/recipe-products")
     public List<java.util.Map<String,Object>> recipeProducts(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId) {
         return db.queryForList("SELECT p.id,COALESCE(NULLIF(s.local_name,''),p.name) name"

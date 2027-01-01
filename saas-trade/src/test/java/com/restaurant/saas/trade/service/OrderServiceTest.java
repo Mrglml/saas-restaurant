@@ -627,4 +627,50 @@ class OrderServiceTest {
                 req(null,null,null,item(1001L,1))),BizException.class);
         assertThat(failure).hasMessageContaining("打烊");
     }
+
+    @Autowired private OrderRecovery recovery;
+
+    @Test
+    void lostStockResponseAndFailedReleaseRecoverOnlyOutstandingSteps() {
+        when(marketingFeignClient.calculate(any())).thenReturn(calcResp("200.00","0.00","10.00","30.00","160.00",30,"hash-r"));
+        when(productFeignClient.reserve(any())).thenThrow(new RuntimeException("lost response"));
+        when(productFeignClient.release(any())).thenThrow(new RuntimeException("offline")).thenReturn(stockOk());
+        TradeDtos.OrderCreateReq request=req(7L,9001L,30,item(1001L,2));
+        assertThat(catchThrowableOfType(()->orderService.create(ctx(),"recover-order",request),BizException.class)).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT recovery_steps FROM trade_order WHERE idempotent_token='recover-order'",Integer.class)).isEqualTo(1);
+        jdbc.update("UPDATE trade_order SET recovery_at=NOW() WHERE idempotent_token='recover-order'");
+        recovery.sweep();
+        recovery.sweep();
+        verify(memberFeignClient,times(1)).pointsRelease(any());
+        verify(marketingFeignClient,times(1)).releaseCoupon(any());
+        verify(productFeignClient,times(2)).release(org.mockito.ArgumentMatchers.argThat(r->r.isBookingOnly()));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM trade_order WHERE idempotent_token='recover-order'",Integer.class)).isZero();
+    }
+
+    @Test
+    void paidActionsRetryWithoutDoubleRewards() {
+        when(marketingFeignClient.calculate(any())).thenReturn(calcResp("200.00","0.00","10.00","0.00","190.00",0,"hash-paid"));
+        MarketingApiDtos.CouponOpResp used=new MarketingApiDtos.CouponOpResp();
+        used.setStatus("USED");
+        when(marketingFeignClient.useCoupon(any())).thenThrow(new RuntimeException("offline")).thenReturn(used);
+        when(productFeignClient.settle(any())).thenReturn(stockOk());
+        MarketingApiDtos.DispatchResp reward=new MarketingApiDtos.DispatchResp();
+        reward.setOrderRewardApplied(true);
+        when(marketingFeignClient.dispatchRewards(any())).thenThrow(new RuntimeException("lost")).thenReturn(reward);
+        TradeDtos.OrderCreateVO created=orderService.create(ctx(),"paid-retry",req(7L,9001L,0,item(1001L,2)));
+        TradeApiDtos.PaidReq paid=new TradeApiDtos.PaidReq();
+        paid.setTenantId(TENANT);
+        paid.setPayNo(created.getPayNo());
+        paid.setAmount(created.getPayableAmount());
+        orderService.orderPaid(created.getOrderNo(),paid);
+        assertThat(jdbc.queryForObject("SELECT recovery_steps FROM trade_order WHERE idempotent_token='paid-retry'",Integer.class)).isEqualTo(12);
+        jdbc.update("UPDATE trade_order SET recovery_at=NOW() WHERE idempotent_token='paid-retry'");
+        recovery.sweep();
+        recovery.sweep();
+        verify(productFeignClient,times(1)).settle(any());
+        verify(marketingFeignClient,times(2)).useCoupon(any());
+        verify(marketingFeignClient,times(2)).dispatchRewards(any());
+        verify(memberFeignClient,never()).pointsAdd(any());
+        assertThat(jdbc.queryForObject("SELECT recovery_steps FROM trade_order WHERE idempotent_token='paid-retry'",Integer.class)).isZero();
+    }
 }

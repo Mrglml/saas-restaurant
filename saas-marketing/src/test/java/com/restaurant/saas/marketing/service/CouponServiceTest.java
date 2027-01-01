@@ -901,4 +901,16 @@ class CouponServiceTest {
         assertThat(e.getMessage()).contains("会员不存在");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mkt_coupon_instance WHERE member_id = 999999", Integer.class)).isZero();
     }
+
+    @Test
+    void failedOrderCannotRelockOrUnlockAnotherOrder() {
+        Long tpl=enabledFixedTemplate(5,10);
+        Long id=couponService.grantOne(TENANT,tpl,2001L,"MANUAL","guard",0L,1).getInstanceId();
+        MarketingApiDtos.CouponOpReq abandoned=op(TENANT,id,"abandoned",2001L,600);
+        abandoned.setCompensate(true);
+        couponService.release(abandoned);
+        assertThat(catchThrowableOfType(()->couponService.lock(abandoned),BizException.class)).isNotNull();
+        couponService.lock(op(TENANT,id,"current",2001L,600));
+        assertThat(couponService.release(abandoned).getLockedOrderNo()).isEqualTo("current");
+    }
 }

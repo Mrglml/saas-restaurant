@@ -13,6 +13,9 @@ import java.util.List;
 @FeignClient(name = "saas-product", url = "${saas.product.url:http://localhost:8106}", path = "/internal/product")
 public interface ProductFeignClient {
 
+    @org.springframework.web.bind.annotation.PostMapping("/insight/require-supply")
+    Boolean requireSupply(@RequestParam("tenantId") long tenantId,@RequestParam("storeId") long storeId);
+
     @GetMapping("/insight/recipe-products")
     List<java.util.Map<String,Object>> recipeProducts(@RequestParam("tenantId") long tenantId, @RequestParam("storeId") long storeId);
 

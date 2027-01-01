@@ -115,6 +115,11 @@ class VariantStock {
     boolean restore(InternalDtos.StockOpReq req) {
         Object[] key = {req.getTenantId(), req.getStoreId(), req.getBizNo()};
         List<String> rows = jdbc.queryForList("SELECT allocations FROM prod_stock_booking" + KEY + " FOR UPDATE", String.class, key);
+        if(rows.isEmpty() && req.isBookingOnly()) {
+            // 未确认的预扣可能迟到，记录取消但绝不凭请求数量增加库存。
+            jdbc.update("INSERT INTO prod_stock_booking(tenant_id,store_id,biz_no,request_items,allocations,released) VALUES(?,?,?,'[]','{}',1)",key);
+            return true;
+        }
         if (rows.isEmpty()) return false; // 升级前没有预扣记录的订单走原回补逻辑
         if (jdbc.update("UPDATE prod_stock_booking SET released=1" + KEY + " AND released=0", key) == 0) return true;
         supply.restore(req);

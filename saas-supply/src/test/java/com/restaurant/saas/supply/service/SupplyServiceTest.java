@@ -60,6 +60,7 @@ class SupplyServiceTest {
         jdbc.update("DELETE FROM prod_material_stock");
         jdbc.update("DELETE FROM prod_supplier");
         jdbc.update("DELETE FROM prod_material");
+        doReturn(true).when(catalog).requireSupply(1,101);
         mockStore(101,1,1);
         mockStore(102,1,1);
         doReturn(Collections.singletonList(Collections.singletonMap("id",501L))).when(catalog).recipeProducts(1,101);

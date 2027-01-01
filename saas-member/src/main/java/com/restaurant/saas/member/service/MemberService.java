@@ -44,6 +44,23 @@ import java.util.regex.Pattern;
 /** 会员账户：开卡、查询、改资料、手工调积分、流水，以及给其他服务用的积分/成长/储值内部操作。 */
 @Service
 public class MemberService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate guardDb;
+
+    // 同一租户、订单号的扣减和撤销串行化，晚到的扣减不得越过已提交的取消。
+    private void guardDeduction(InternalDtos.InternalPointsReq req,int points,boolean cancel) {
+        Long tenant=req.getTenantId(),member=req.getMemberId();
+        String biz=req.getBizNo();
+        if(tenant==null || member==null || !StringUtils.hasText(biz))
+            throw new BizException(ErrorCode.BAD_REQUEST,"积分抵扣缺少会员或单号");
+        guardDb.update("INSERT INTO mem_deduction_guard(tenant_id,biz_no,member_id,points) VALUES(?,?,?,?) "
+                +"ON DUPLICATE KEY UPDATE biz_no=biz_no",tenant,biz,member,points);
+        Integer state=guardDb.queryForObject("SELECT IF(member_id=? AND points=?,cancelled,-1) FROM mem_deduction_guard "
+                +"WHERE tenant_id=? AND biz_no=? FOR UPDATE",Integer.class,member,points,tenant,biz);
+        if(state<0 || (!cancel && state==1))throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT,"积分操作与原单冲突或已撤销");
+        if(cancel)guardDb.update("UPDATE mem_deduction_guard SET cancelled=1 WHERE tenant_id=? AND biz_no=?",tenant,biz);
+    }
+
 
     private static final Pattern PHONE = Pattern.compile("^1[3-9]\\d{9}$");
 
@@ -271,6 +288,7 @@ public class MemberService {
     @Transactional
     public InternalDtos.PointsResultVO pointsDeduct(InternalDtos.InternalPointsReq req) {
         int points = requirePositivePoints(req);
+        guardDeduction(req,points,false);
         return changePoints(req.getTenantId(), req.getMemberId(), -points, "ORDER_DEDUCT",
                 req.getBizNo(), req.getRemark());
     }
@@ -278,6 +296,12 @@ public class MemberService {
     @Transactional
     public InternalDtos.PointsResultVO pointsRelease(InternalDtos.InternalPointsReq req) {
         int points = requirePositivePoints(req);
+        guardDeduction(req,points,true);
+        MemPointLog debit=findPointLog(req.getTenantId(),req.getBizNo(),"ORDER_DEDUCT");
+        if(debit==null)return new InternalDtos.PointsResultVO(req.getMemberId(),
+                requireMember(req.getTenantId(),req.getMemberId()).getPoints(),req.getBizNo());
+        if(!req.getMemberId().equals(debit.getMemberId()) || debit.getPointsDelta()!=-points)
+            throw new BizException(ErrorCode.IDEMPOTENT_CONFLICT,"返还积分与原单不符");
         return changePoints(req.getTenantId(), req.getMemberId(), points, "ORDER_DEDUCT_RELEASE",
                 req.getBizNo(), req.getRemark());
     }

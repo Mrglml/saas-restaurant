@@ -36,7 +36,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,6 +47,8 @@ import java.util.List;
  */
 @Service
 public class OrderService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrderRecovery recovery;
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     private final TradeOrderMapper orderMapper;
@@ -218,13 +219,8 @@ public class OrderService {
             throw new BizException(ErrorCode.IDEMPOTENT_PROCESSING, "下单冲突，请重试");
         }
 
-        boolean couponLocked = false;
-        boolean pointsDeducted = false;
-        boolean stockReserved = false;
         boolean finalized = false;
-        int usedPointsDeducted = 0;
         Long couponId = req.getCouponInstanceId() != null && req.getCouponInstanceId() > 0 ? req.getCouponInstanceId() : 0L;
-        List<TradeDtos.OrderItemReq> reservedItems = new ArrayList<>();
         try {
             // 2) 试算（带 calcHash 校验，价格/活动变化 → 40904）
             TradeDtos.CalculateReq creq = new TradeDtos.CalculateReq();
@@ -247,11 +243,13 @@ public class OrderService {
                 op.setMemberId(memberId);
                 op.setTtlSeconds(expireMin * 60);
                 try {
-                    marketingFeignClient.lockCoupon(op);
+                    recovery.prepare(order,OrderRecovery.COUPON,couponId,0,null);
+                    java.util.Objects.requireNonNull(marketingFeignClient.lockCoupon(op));
                 } catch (Exception e) {
                     throw FeignErrorUtil.toBiz(e);
                 }
-                couponLocked = true;
+            } else {
+                couponId=0L;
             }
 
             // 4) 扣积分
@@ -264,12 +262,13 @@ public class OrderService {
                 pr.setBizNo(orderNo);
                 pr.setRemark("下单积分抵扣");
                 try {
-                    memberFeignClient.pointsDeduct(pr);
+                    recovery.prepare(order,OrderRecovery.POINTS,couponId,usedPoints,null);
+                    java.util.Objects.requireNonNull(memberFeignClient.pointsDeduct(pr));
                 } catch (Exception e) {
+                    if(e instanceof BizException && ((BizException)e).getCode()==ErrorCode.POINTS_NOT_ENOUGH.getCode())
+                        recovery.confirmed(order.getId(),OrderRecovery.POINTS);
                     throw FeignErrorUtil.toBiz(e);
                 }
-                pointsDeducted = true;
-                usedPointsDeducted = usedPoints;
             }
 
             // 5) 预扣库存（商品 + 赠品）
@@ -291,26 +290,19 @@ public class OrderService {
             sreq.setItems(sitems);
             ProductApiDtos.StockOpResult sres;
             try {
+                recovery.prepare(order,OrderRecovery.STOCK,couponId,usedPoints,sreq);
                 sres = productFeignClient.reserve(sreq);
             } catch (Exception e) {
                 throw FeignErrorUtil.toBiz(e);
             }
             if (sres == null || !Boolean.TRUE.equals(sres.getSuccess())) {
+                if(sres!=null && Boolean.FALSE.equals(sres.getSuccess()))recovery.confirmed(order.getId(),OrderRecovery.STOCK);
                 String detail = "";
                 if (sres != null && sres.getFailed() != null && !sres.getFailed().isEmpty()) {
                     detail = "，商品 " + sres.getFailed().get(0).getId() + " " + sres.getFailed().get(0).getReason();
                 }
                 throw new BizException(ErrorCode.STOCK_NOT_ENOUGH, "库存不足" + detail);
             }
-            stockReserved = true;
-            for (ProductApiDtos.Item si : sitems) {
-                TradeDtos.OrderItemReq r = new TradeDtos.OrderItemReq();
-                r.setProductId(si.getProductId());
-                r.setSkuId(si.getSkuId());
-                r.setQty(si.getQty());
-                reservedItems.add(r);
-            }
-
             // 6) 落单（本地事务）
             LocalDateTime finNow = LocalDateTime.now();
             TradeOrder upd = new TradeOrder();
@@ -342,8 +334,7 @@ public class OrderService {
             return buildCreateVO(saved);
         } catch (Exception e) {
             if (!finalized) {
-                compensate(order, req, reservedItems, couponId, memberId, usedPointsDeducted,
-                        stockReserved, pointsDeducted, couponLocked);
+                recovery.abort(order.getId());
             }
             if (e instanceof BizException) throw (BizException) e;
             log.error("下单失败 orderNo={}", orderNo, e);
@@ -357,7 +348,7 @@ public class OrderService {
         }
         if (order.getCalcHash() == null || order.getCalcHash().trim().isEmpty()) {
             if (order.getCreatedAt() != null && order.getCreatedAt().isBefore(LocalDateTime.now().minusSeconds(60))) {
-                orderMapper.deleteById(order.getId());
+                recovery.abort(order.getId());
                 throw new BizException(ErrorCode.IDEMPOTENT_PROCESSING, "上次请求处理超时，请重试");
             }
             throw new BizException(ErrorCode.IDEMPOTENT_PROCESSING, "相同请求处理中，请稍后重试");
@@ -367,59 +358,6 @@ public class OrderService {
         }
         if ("CREATED".equals(order.getStatus())) support.ensurePayment(order);
         return buildCreateVO(order);
-    }
-
-    private void compensate(TradeOrder order, TradeDtos.OrderCreateReq req, List<TradeDtos.OrderItemReq> reservedItems,
-                            Long couponId, long memberId, int usedPoints, boolean stockReserved,
-                            boolean pointsDeducted, boolean couponLocked) {
-        Long tenantId = order.getTenantId();
-        if (stockReserved && !reservedItems.isEmpty()) {
-            try {
-                ProductApiDtos.StockOpReq sreq = new ProductApiDtos.StockOpReq();
-                sreq.setTenantId(tenantId);
-                sreq.setStoreId(req.getStoreId());
-                sreq.setBizNo(order.getOrderNo());
-                List<ProductApiDtos.Item> its = new ArrayList<>();
-                for (TradeDtos.OrderItemReq it : reservedItems) {
-                    its.add(stockItem(it.getProductId(), it.getSkuId(), it.getQty()));
-                }
-                sreq.setItems(its);
-                productFeignClient.release(sreq);
-            } catch (Exception ex) {
-                log.warn("下单补偿-释放库存失败 orderNo={} err={}", order.getOrderNo(), ex.getMessage());
-            }
-        }
-        if (pointsDeducted) {
-            try {
-                MemberApiDtos.PointsReq pr = new MemberApiDtos.PointsReq();
-                pr.setTenantId(tenantId);
-                pr.setMemberId(memberId);
-                pr.setPoints(usedPoints);
-                pr.setBizNo(order.getOrderNo());
-                pr.setRemark("下单失败返还积分");
-                memberFeignClient.pointsRelease(pr);
-            } catch (Exception ex) {
-                log.warn("下单补偿-返还积分失败 orderNo={} err={}", order.getOrderNo(), ex.getMessage());
-            }
-        }
-        if (couponLocked && couponId > 0) {
-            try {
-                MarketingApiDtos.CouponOpReq op = new MarketingApiDtos.CouponOpReq();
-                op.setTenantId(tenantId);
-                op.setInstanceId(couponId);
-                op.setOrderNo(order.getOrderNo());
-                op.setMemberId(memberId);
-                op.setTtlSeconds(support.expireMinutes() * 60);
-                marketingFeignClient.releaseCoupon(op);
-            } catch (Exception ex) {
-                log.warn("下单补偿-释放券失败 orderNo={} err={}", order.getOrderNo(), ex.getMessage());
-            }
-        }
-        try {
-            orderMapper.deleteById(order.getId());
-        } catch (Exception ex) {
-            log.warn("删除占位订单失败 orderNo={} err={}", order.getOrderNo(), ex.getMessage());
-        }
     }
 
     private String requestHash(TradeDtos.OrderCreateReq req, DineInMeta meta) {
@@ -912,88 +850,7 @@ public class OrderService {
 
     /** 支付成功后置动作：核销券 → 库存结算 → 支付发奖（ORDER_REWARD 等）→ 未命中奖励时按规则补基础积分/成长。 */
     private void afterPaid(TradeOrder o) {
-        Long tenantId = o.getTenantId();
-        if (o.getCouponInstanceId() != null && o.getCouponInstanceId() > 0) {
-            try {
-                marketingFeignClient.useCoupon(support.couponOp(o, o.getCouponInstanceId()));
-            } catch (Exception e) {
-                log.warn("券核销失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
-            }
-        }
-        try {
-            if (!"SECKILL".equals(o.getOrderType()) && o.getStoreId() != null && o.getStoreId() > 0) {
-                List<TradeOrderItem> items = support.itemsOf(o.getId());
-                if (!items.isEmpty()) {
-                    productFeignClient.settle(support.stockReq(tenantId, o.getStoreId(), o.getOrderNo(), items));
-                }
-            }
-            orderMapper.markStockSettled(tenantId, o.getOrderNo());
-        } catch (Exception e) {
-            log.warn("库存结算失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
-        }
-        if (o.getMemberId() == null || o.getMemberId() <= 0) return;
-
-        boolean orderRewardApplied = false;
-        try {
-            MarketingApiDtos.DispatchReq d = new MarketingApiDtos.DispatchReq();
-            d.setTenantId(tenantId);
-            d.setMemberId(o.getMemberId());
-            d.setEventType("PAY_SUCCESS");
-            d.setBizKey(o.getOrderNo());
-            d.setStoreId(o.getStoreId());
-            d.setBrandId(o.getBrandId());
-            d.setOrderNo(o.getOrderNo());
-            d.setAmount(TradeSupport.scale2(o.getPaidAmount()));
-            MarketingApiDtos.DispatchResp dr = marketingFeignClient.dispatchRewards(d);
-            orderRewardApplied = dr != null && Boolean.TRUE.equals(dr.getOrderRewardApplied());
-        } catch (Exception e) {
-            log.warn("支付成功发奖失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
-        }
-        if (!orderRewardApplied) {
-            baseEarn(o);
-        }
-    }
-
-    /** 降级兜底：未命中 ORDER_REWARD 活动时按会员规则 POINT.EARN_PER_YUAN / GROWTH.PER_YUAN 发基础积分与成长值。 */
-    private void baseEarn(TradeOrder o) {
-        try {
-            MemberApiDtos.EffectiveRules rules = memberFeignClient.effectiveRules(o.getTenantId(), o.getStoreId());
-            int earnPerYuan = ruleInt(rules, "POINT.EARN_PER_YUAN");
-            int growthPerYuan = ruleInt(rules, "GROWTH.PER_YUAN");
-            BigDecimal paid = TradeSupport.scale2(o.getPaidAmount());
-            int points = paid.multiply(BigDecimal.valueOf(earnPerYuan)).setScale(0, RoundingMode.FLOOR).intValue();
-            int growth = paid.multiply(BigDecimal.valueOf(growthPerYuan)).setScale(0, RoundingMode.FLOOR).intValue();
-            if (points > 0) {
-                MemberApiDtos.PointsReq pr = new MemberApiDtos.PointsReq();
-                pr.setTenantId(o.getTenantId());
-                pr.setMemberId(o.getMemberId());
-                pr.setPoints(points);
-                pr.setBizNo(o.getOrderNo() + "-EARN");
-                pr.setRemark("支付基础积分");
-                memberFeignClient.pointsAdd(pr);
-            }
-            if (growth > 0) {
-                MemberApiDtos.GrowthReq gr = new MemberApiDtos.GrowthReq();
-                gr.setTenantId(o.getTenantId());
-                gr.setMemberId(o.getMemberId());
-                gr.setGrowth(growth);
-                gr.setBizNo(o.getOrderNo() + "-GROWTH");
-                memberFeignClient.growthAdd(gr);
-            }
-        } catch (Exception e) {
-            log.warn("基础积分/成长补发失败 orderNo={} err={}", o.getOrderNo(), e.getMessage());
-        }
-    }
-
-    private int ruleInt(MemberApiDtos.EffectiveRules rules, String key) {
-        if (rules == null || rules.getRules() == null || !rules.getRules().containsKey(key)) return 0;
-        MemberApiDtos.RuleItem item = rules.getRules().get(key);
-        if (item == null || item.getValue() == null) return 0;
-        try {
-            return new BigDecimal(item.getValue().trim()).intValue();
-        } catch (Exception e) {
-            return 0;
-        }
+        recovery.paid(o,OrderRecovery.COUPON|OrderRecovery.STOCK|OrderRecovery.REWARD);
     }
 
     // ===================== 退款（P1，模拟） / 评价（P1） =====================

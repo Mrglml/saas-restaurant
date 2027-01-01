@@ -52,7 +52,10 @@ public class OrderTxService {
     /** 普通订单落单：回填占位订单 + 写明细 + 写活动/券/积分明细。 */
     @Transactional(rollbackFor = Exception.class)
     public void finalizeOrder(TradeOrder upd, List<TradeOrderItem> items, List<TradeOrderPromo> promos) {
-        orderMapper.updateById(upd);
+        if(db.update("UPDATE trade_order SET recovery_at=NULL,recovery_stock=NULL,recovery_steps=0 "
+                +"WHERE id=? AND aborting=0 AND status='CREATED' AND calc_hash=''",upd.getId())!=1
+                || orderMapper.updateById(upd)!=1)
+            throw new BizException(ErrorCode.STATE_CHANGED,"订单已取消，不能继续落单");
         for (TradeOrderItem it : items) itemMapper.insert(it);
         for (TradeOrderPromo p : promos) promoMapper.insert(p);
     }

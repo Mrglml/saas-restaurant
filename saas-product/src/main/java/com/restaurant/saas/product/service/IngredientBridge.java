@@ -28,12 +28,49 @@ class IngredientBridge {
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    private static final String POLICY="SELECT IF(required=0,-1,revision) FROM prod_supply_policy WHERE tenant_id=? AND store_id=?";
+    private final java.util.concurrent.ConcurrentMap<String,Snapshot> recent=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final class Snapshot {
+        final Map<Long,?> data;
+        final long time=System.nanoTime();
+        Snapshot(Map<Long,?> data){this.data=data;}
+    }
+
+    private long policy(long tenant,long store) {
+        List<Long> state=db.queryForList(POLICY,Long.class,tenant,store);
+        if(state.isEmpty()) {
+            // 仅第一次探测可以授予免校验。并发写配方时 INSERT IGNORE 不会覆盖强制校验标记。
+            boolean empty=Objects.requireNonNull(stock.capacity(tenant,store)).isEmpty();
+            db.update("INSERT IGNORE INTO prod_supply_policy(tenant_id,store_id,required) VALUES(?,?,?)",tenant,store,empty?0:1);
+            return db.queryForObject(POLICY,Long.class,tenant,store);
+        }
+        return state.get(0);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> Map<Long,T> read(long tenant,long store,String kind,Supplier<Map<Long,T>> query) {
+        long revision=policy(tenant,store);
+        if(revision<0)return Collections.emptyMap();
+        String key=tenant+":"+store+":"+revision+":"+kind;
+        try {
+            Map<Long,T> data=Objects.requireNonNull(query.get());
+            if(recent.size()>=512)recent.clear();
+            recent.put(key,new Snapshot(data));
+            return data;
+        } catch(feign.RetryableException down) {
+            Snapshot cached=recent.get(key);
+            if(cached==null || System.nanoTime()-cached.time>60_000_000_000L)throw down;
+            log.warn("供应链读取超时，使用一分钟内快照 key={}",key);
+            return (Map<Long,T>)cached.data;
+        }
+    }
+
     Map<Long,Integer> capacity(long tenant,long store) {
-        return Objects.requireNonNull(stock.capacity(tenant,store));
+        return read(tenant,store,"capacity",()->stock.capacity(tenant,store));
     }
 
     Map<Long,String> costs(long tenant,long store) {
-        return Objects.requireNonNull(stock.costs(tenant,store));
+        return read(tenant,store,"costs",()->stock.costs(tenant,store));
     }
 
     static BigDecimal cost(Map<Long,String> costs,Long id,BigDecimal fallback) {
@@ -49,6 +86,17 @@ class IngredientBridge {
 
     // 先提交兜底任务再开启商品事务，避免高并发时每个请求占着连接等第二条连接。
     StockOpVO withBooking(StockOpReq req,Supplier<StockOpVO> action) {
+        long tenant=req.getTenantId(),store=req.getStoreId();
+        if(policy(tenant,store)<0) {
+            StockOpVO local=independent.execute(tx->{
+                // 共享锁允许并发点餐，但令首个配方的启用等待当前订单提交。
+                if(db.queryForObject(POLICY+" LOCK IN SHARE MODE",Long.class,tenant,store)>=0)return null;
+                StockOpVO response=action.get();
+                if(!Boolean.TRUE.equals(response.getSuccess()))tx.setRollbackOnly();
+                return response;
+            });
+            if(local!=null)return local;
+        }
         long job=independent.execute(tx->enqueue(req,60));
         StockOpVO result=independent.execute(tx->{
             StockOpVO response=action.get();
@@ -65,6 +113,7 @@ class IngredientBridge {
     }
 
     Long reserve(StockOpReq req,Map<String,Integer> allocations) {
+        if(db.queryForObject(POLICY,Long.class,req.getTenantId(),req.getStoreId())<0)return null;
         Booking request=booking(req.getTenantId(),req.getStoreId(),req.getBizNo());
         request.setAllocations(allocations);
         long shortage=stock.reserve(request);
@@ -73,7 +122,8 @@ class IngredientBridge {
 
     void restore(StockOpReq req) {
         // 与商品回补一起提交，后台仅消费已提交的释放任务。
-        enqueue(req,0);
+        List<Long> state=db.queryForList(POLICY,Long.class,req.getTenantId(),req.getStoreId());
+        if(state.isEmpty() || state.get(0)>=0)enqueue(req,0);
     }
 
     private Booking booking(long tenant,long store,String biz) {

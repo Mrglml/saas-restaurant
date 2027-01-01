@@ -151,4 +151,23 @@ class MemberGrowthChangeTest {
         assertThat(growthOf(MEMBER)).isEqualTo(100);
         assertThat(jdbc.queryForObject("SELECT points FROM mem_member WHERE id=?", Integer.class, MEMBER)).isEqualTo(100);
     }
+
+    @Test
+    void releaseOnlyCreditsMatchingDebitOnce() {
+        jdbc.update("UPDATE mem_member SET points=100 WHERE id=?",MEMBER);
+        InternalDtos.InternalPointsReq r=new InternalDtos.InternalPointsReq();
+        r.setTenantId(TENANT);
+        r.setMemberId(MEMBER);
+        r.setBizNo("test-gc-early");
+        r.setPoints(30);
+        assertThat(memberService.pointsRelease(r).getPoints()).isEqualTo(100);
+        assertThat(catchThrowableOfType(()->memberService.pointsDeduct(r),BizException.class)).isNotNull();
+        r.setBizNo("test-gc-normal");
+        assertThat(memberService.pointsDeduct(r).getPoints()).isEqualTo(70);
+        r.setPoints(31);
+        assertThat(catchThrowableOfType(()->memberService.pointsRelease(r),BizException.class)).isNotNull();
+        r.setPoints(30);
+        assertThat(memberService.pointsRelease(r).getPoints()).isEqualTo(100);
+        assertThat(memberService.pointsRelease(r).getPoints()).isEqualTo(100);
+    }
 }

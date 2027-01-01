@@ -40,6 +40,19 @@ import java.util.UUID;
 /** 券模板 / 发券 / 券状态机（UNUSED→LOCKED→USED/UNUSED，UNUSED→EXPIRED）/ 转赠 / 券包。 */
 @Service
 public class CouponService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate guardDb;
+
+    private void guard(MarketingApiDtos.CouponOpReq req,boolean cancel) {
+        Object[] key={req.getTenantId(),req.getInstanceId(),req.getOrderNo()};
+        guardDb.update("INSERT INTO mkt_coupon_guard(tenant_id,instance_id,order_no) VALUES(?,?,?) "
+                +"ON DUPLICATE KEY UPDATE order_no=order_no",key);
+        String where=" WHERE tenant_id=? AND instance_id=? AND order_no=?";
+        if(cancel)guardDb.update("UPDATE mkt_coupon_guard SET cancelled=1"+where,key);
+        else if(guardDb.queryForObject("SELECT cancelled FROM mkt_coupon_guard"+where+" FOR UPDATE",Integer.class,key)==1)
+            throw new BizException(ErrorCode.STATE_CHANGED,"订单已撤销，不能再次锁券");
+    }
+
     private static final Logger log = LoggerFactory.getLogger(CouponService.class);
     private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -462,8 +475,10 @@ public class CouponService {
 
     // ===================== 状态机：lock / release / use（trade 内部调用） =====================
 
+    @org.springframework.transaction.annotation.Transactional
     public MarketingApiDtos.CouponOpResp lock(MarketingApiDtos.CouponOpReq req) {
         validateCouponOp(req);
+        guard(req,false);
         MktCouponInstance inst = requireInstance(req.getTenantId(), req.getInstanceId());
         if (req.getMemberId() != null && req.getMemberId() > 0 && !req.getMemberId().equals(inst.getMemberId())) {
             throw new BizException(ErrorCode.COUPON_UNAVAILABLE, "券不属于当前会员");
@@ -486,9 +501,13 @@ public class CouponService {
         return opResp(requireInstance(req.getTenantId(), req.getInstanceId()));
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public MarketingApiDtos.CouponOpResp release(MarketingApiDtos.CouponOpReq req) {
         validateCouponOp(req);
+        if(req.isCompensate())guard(req,true);
         MktCouponInstance inst = requireInstance(req.getTenantId(), req.getInstanceId());
+        if(req.isCompensate() && !req.getOrderNo().equals(inst.getLockedOrderNo())
+                && !req.getOrderNo().equals(inst.getUsedOrderNo()))return opResp(inst);
         if ("UNUSED".equals(inst.getStatus()) || "EXPIRED".equals(inst.getStatus())) {
             // 幂等：已经释放/过期
             return opResp(inst);

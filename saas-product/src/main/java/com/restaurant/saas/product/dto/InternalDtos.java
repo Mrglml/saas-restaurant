@@ -47,6 +47,7 @@ public class InternalDtos {
 
     @Data
     public static class StockOpReq {
+        private boolean bookingOnly;
         private Long tenantId;
         private Long storeId;
         private String bizNo;
