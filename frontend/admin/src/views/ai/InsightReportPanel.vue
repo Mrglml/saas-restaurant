@@ -211,6 +211,8 @@
         行动建议
         <span class="section-count">{{ report.actions ? report.actions.length : 0 }}</span>
       </div>
+      <el-alert v-if="couponCaution(report) && report.actions?.some(a=>a.executable)"
+        :title="couponCaution(report)" type="warning" :closable="false" show-icon/>
       <div v-if="!report.actions || !report.actions.length" class="muted empty-line">本次未生成行动建议。</div>
       <div v-for="(a, ai) in report.actions || []" :key="a.code || ai" class="action-row">
         <div class="action-main">
@@ -310,6 +312,7 @@
 
 <script setup lang="ts">
 import InsightReviewBox from './InsightReviewBox.vue'
+import { couponCaution } from './investigation'
 import type { InsightActionVO, InsightExecutionVO, InsightReportVO } from '@/types'
 
 const props = withDefaults(

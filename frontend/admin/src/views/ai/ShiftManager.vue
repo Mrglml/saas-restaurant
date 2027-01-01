@@ -19,10 +19,11 @@
       <form class="command" @submit.prevent="send">
         <el-icon><MagicStick/></el-icon>
         <input v-model="goal" maxlength="300" :disabled="busy || !data" :aria-label="store?'单店指令':'经营分析目标'"
-          :placeholder="store?'试试「明天预计 120 单」或「哪些桌在等？」':'问我营收、复购、券核销，或直接开始经营诊断'"/>
+          :placeholder="store?'试试「明天预计 120 单」或「哪些桌在等？」':'给我一个经营目标，或直接调查营收和核销'"/>
         <button :aria-label="store?'查询':'分析'" :disabled="busy || !data"><span>{{ store ? '查询' : '分析' }}</span><el-icon><Right/></el-icon></button>
       </form>
       <div class="shortcuts">
+        <button v-if="!store" :disabled="busy || !data" @click="analyze(mission)"><el-icon><Search/></el-icon>深度调查</button>
         <button v-if="!store" :disabled="busy || !shops.length" @click="changeStore(shops[0].id)"><el-icon><Shop/></el-icon>巡查重点店</button>
         <button v-else :disabled="busy || !data" @click="focusPrep"><el-icon><Bowl/></el-icon>测算备料</button>
         <button v-if="!store" :disabled="busy || !data" @click="analyze('分析会员复购、沉睡情况与优惠券核销，给出可验证的召回建议。')"><el-icon><User/></el-icon>找回老顾客</button>
@@ -33,31 +34,44 @@
     </section>
 
     <div v-if="loading || analyzing" class="notice" role="status"><el-icon class="is-loading"><Loading/></el-icon>
-      {{ analyzing ? '经营参谋正在跨服务取数与诊断，请稍候…' : store ? '正在核对本店交易、堂食进度与原料…' : '正在对比两期门店表现…' }}
+      {{ analyzing ? progress+'…' : store ? '正在核对本店交易、堂食进度与原料…' : '正在对比两期门店表现…' }}
     </div>
     <el-alert v-if="error" type="error" :title="error" :closable="false"/>
     <el-alert v-for="w in warnings" :key="w" :title="w" type="warning" :closable="false"/>
-    <section v-if="result || reply" class="panel answer" aria-live="polite">
-      <header><h2>{{ lastGoal }}</h2><button aria-label="收起回答" @click="clearReply"><el-icon><Close/></el-icon></button></header>
+    <section v-if="result || reply" class="panel answer" aria-live="polite" ref="answerBox">
+      <div v-if="thread.length" class="history">
+        <span>上文</span>
+        <template v-for="(turn,index) in thread" :key="index">
+          <router-link v-if="turn.id" :to="{path:'/ai/insight',query:{run:turn.id}}">#{{ turn.id }} {{ turn.question }}</router-link>
+          <span v-else>{{ turn.question }}</span>
+        </template>
+      </div>
+      <header><h2>{{ lastGoal }}</h2><button aria-label="收起回答" :disabled="busy" @click="clearReply"><el-icon><Close/></el-icon></button></header>
       <template v-if="result">
         <div class="source">{{ result.sourceLabel || result.source }} · {{ result.periodLabel }} · {{ result.success?'分析完成':'分析未完成' }}</div>
         <div class="steps"><span v-for="s in result.steps" :key="s.index" :class="{warn:s.ok===false}">
           {{ s.ok===false?'×':'·' }} {{ toolNames[s.tool || ''] || s.tool || '规划' }}
         </span></div>
+        <InvestigationPanel v-if="audit" :key="version" :audit="audit" :run="result" :can-inspect="auth.can('marketing:coupon:list')"
+          @visit="changeStore" @add="saveTask"/>
         <article class="proposal" v-for="item in proposals" :key="item.code">
           <div><strong>{{ item.title }}</strong><p>{{ item.detail }}</p></div>
-          <button :disabled="added.some(t=>t.code===item.code)" @click="added.push(item)">
-            {{ added.some(t=>t.code===item.code) ? '已加入交班单' : '＋ 加入交班单' }}
+          <button :disabled="saved(item)" @click="saveTask(item)">
+            {{ saved(item) ? '已加入交班单' : added.some(t=>t.code===item.code) ? '更新交班单' : '＋ 加入交班单' }}
           </button>
         </article>
-        <details v-if="proposals.length && result.source!=='INSIGHT_LLM'">
-          <summary>展开完整规则报告</summary><p>{{ result.reply }}</p>
+        <details v-if="proposals.length || audit?.warnings.length" :key="'raw'+version" :open="thread.length>0 && result.source==='INSIGHT_LLM'">
+          <summary>查看{{ result.source==='INSIGHT_LLM'?'模型原文':'规则报告' }} · 请结合复核结果判断</summary><p>{{ result.reply }}</p>
         </details>
         <p v-else>{{ result.reply || '没有可显示的结论，请查看报告。' }}</p>
         <small v-for="w in result.report?.dataWarnings" :key="w">{{ w }}</small>
         <div v-if="result.runId" class="links">
           <router-link :to="{path:'/ai/insight',query:{run:result.runId}}">查看报告与待确认建议 #{{ result.runId }} →</router-link>
         </div>
+        <form v-if="audit?.steps.length" class="continue" @submit.prevent="analyze(nextQuestion.trim(),true)">
+          <input v-model="nextQuestion" aria-label="继续追问" maxlength="100" :disabled="busy" placeholder="带上上次关键数字继续问，例如，哪家店值得先查？"/>
+          <button :disabled="busy || !nextQuestion.trim()">{{ analyzing?'调查中…':'继续追问' }}</button>
+        </form>
       </template>
       <p v-else>{{ reply }}</p>
     </section>
@@ -115,15 +129,17 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { MagicStick, Refresh, Right, Shop, Bowl, User, Timer, Document, Loading, Close, Location, List, ArrowRight } from '@element-plus/icons-vue'
+import { MagicStick, Refresh, Right, Shop, Bowl, User, Timer, Document, Loading, Close, Location, List, ArrowRight, Search } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { get, errMsg } from '@/api/request'
 import { runInsightAgent } from '@/api/ai'
-import type { InsightAgentRunVO } from '@/types'
+import type { InsightAgentRunVO, PageResult, CouponInstanceVO } from '@/types'
 import { change, money, quickAnswer, type Snapshot } from './operations'
 import { kitchen, patrol, prepare, defaultOrders, priorities, prepTarget, suggestions, type TicketRow, type Supply, type Task } from './shift'
+import InvestigationPanel from './InvestigationPanel.vue'
+import { investigate, followUp, type Investigation } from './investigation'
 import PrepPlan from './PrepPlan.vue'
 
 const auth = useAuthStore()
@@ -138,7 +154,21 @@ const scope = computed(() => store.value ? stores.value[store.value] || '所选�
 const shops = computed(() => data.value ? patrol(data.value) : [])
 const risks = computed(() => shops.value.filter(s => s.risk).length)
 const plan = computed(() => data.value && store.value ? prepare(data.value, supply.value, orders.value) : undefined)
-const proposals = computed(() => suggestions(result.value))
+const mission = '查清本期净营收变化，调用门店排名、会员健康、优惠券效果和商品洞察，再诊断。区分订单数和到店客流，核销为零先说明风险。只做分析。'
+const progress = ref(''), nextQuestion = ref(''), version = ref(0)
+const audit = ref<Investigation>(), answerBox = ref<HTMLElement>()
+const thread = ref<{question:string;id?:number}[]>([])
+const proposals = computed(() => audit.value?.steps.length ? [...audit.value.tasks, ...suggestions(result.value)] : [])
+function saved(item:Task) {
+  return added.value.some(t=>t.code===item.code && t.detail===item.detail && t.title===item.title)
+}
+function saveTask(item:Task) {
+  if (saved(item)) { ElMessage.info('已在交班单中'); return }
+  const index = tasks.value.findIndex(t=>t.code===item.code)
+  if (index>=0 && item.code) removeTask(item.code,index)
+  added.value.push(item)
+  ElMessage.success('已更新交班单')
+}
 const added = ref<Task[]>([])
 const tasks = computed(() => data.value ? [...priorities(data.value,store.value,line.value,plan.value), ...added.value] : [])
 function removeTask(code:string,index:number) {
@@ -163,6 +193,9 @@ const metrics = computed(() => {
 })
 
 function clearReply() {
+  audit.value = undefined
+  thread.value = []
+  nextQuestion.value = ''
   result.value = undefined
   reply.value = ''
   error.value = ''
@@ -218,7 +251,7 @@ function setTarget(value:number) {
 function send() {
   if (busy.value || !data.value) return
   if (store.value) queryStore(goal.value.trim() || '备料')
-  else analyze(goal.value.trim() || '诊断本期经营情况，选出优先巡查的门店，给出有数据依据的行动与复盘指标。')
+  else analyze(goal.value.trim() || mission)
 }
 function queryStore(text:string) {
   if (!data.value) return
@@ -237,13 +270,35 @@ function queryStore(text:string) {
   } else if (/备料|备餐|备货|库存/.test(text)) focusPrep()
   else reply.value = quickAnswer(text,data.value) || '单店可查营收、客单价、退款、复购、等餐和备料。跨店诊断请切回全部授权门店。'
 }
-async function analyze(text:string) {
-  if (busy.value || store.value || !data.value) return
-  clearReply()
-  lastGoal.value = text
+const request = new AbortController()
+onUnmounted(()=>request.abort())
+async function analyze(text:string,continuing=false) {
+  if (!text || busy.value || store.value || !data.value) return
+  const previous = continuing && result.value ? {question:lastGoal.value,run:result.value,audit:audit.value} : undefined
+  const prompt = previous ? followUp(text,previous) : text
+  if (prompt.length>300) { ElMessage.warning('合并上下文后超过 300 字，请缩短追问。'); return }
+  error.value = ''
+  progress.value = '经营参谋正在跨服务取数与诊断'
   analyzing.value = true
   try {
-    result.value = await runInsightAgent({goal:text,period:period.value})
+    const periodKey = period.value
+    const run = await runInsightAgent({goal:prompt,period:periodKey})
+    if (request.signal.aborted) return
+    const verified = await investigate(run,data.value,periodKey,{
+      progress: message=>{progress.value = message},
+      coupons: auth.can('marketing:coupon:list') ? pageNum=>get<PageResult<CouponInstanceVO>>(
+        '/marketing/coupon-instances',{pageNum,pageSize:100},{silent:true,signal:request.signal}) : undefined,
+      store: storeId=>get<Snapshot>('/insight/ai/center',{storeId,period:periodKey},{silent:true,timeout:45000,signal:request.signal})
+    })
+    if (request.signal.aborted) return
+    thread.value = previous ? [...thread.value,{question:previous.question,id:previous.run.runId}].slice(-4) : []
+    nextQuestion.value = ''
+    lastGoal.value = text===mission ? '深度调查 · 先处理哪件事？' : text
+    audit.value = verified
+    result.value = run
+    version.value++
+    await nextTick()
+    answerBox.value?.scrollIntoView({block:'start'})
   } catch(e) { error.value = errMsg(e) }
   finally { analyzing.value = false }
 }

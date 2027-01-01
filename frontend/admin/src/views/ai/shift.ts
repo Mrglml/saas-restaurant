@@ -1,5 +1,6 @@
 import { compareStores, money, type Snapshot } from './operations.ts'
 import type { InsightAgentRunVO } from '@/types'
+import { couponCaution } from './investigation.ts'
 
 export type TicketRow = {
   status: string; stage: number; table_no: string; order_no: string; age_seconds: number
@@ -76,7 +77,9 @@ export function suggestions(run?: InsightAgentRunVO): Task[] {
     const high = anomalies?.some(a => a.code===code && a.level==='HIGH')
     return (retention && member ? 2 : 0) + (high ? 1 : 0)
   }
-  return [...(actions || [])].sort((a,b)=>score(b.code)-score(a.code)).slice(0,3).map(a=>{
+  const caution = couponCaution(run.report)
+  return (actions || []).filter(a=>!caution || (!a.executable && a.code!=='COUPON_LOW'))
+    .sort((a,b)=>score(b.code)-score(a.code)).slice(0,3).map(a=>{
     const issue = anomalies?.find(i=>i.code===a.code)
     return {
       code: a.code,

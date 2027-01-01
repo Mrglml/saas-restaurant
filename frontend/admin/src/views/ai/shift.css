@@ -41,6 +41,14 @@ small,footer,.rowline,.panel header span{font-size:12px;color:var(--app-text-mut
 .proposal p{margin:4px 0 0}
 .proposal button{color:var(--app-primary-strong);border-radius:9px;padding:9px 12px;background:var(--app-sidebar-active)}
 .answer summary{cursor:pointer;font-size:13px;color:var(--app-text-secondary);margin-top:12px}
+.answer{scroll-margin-top:76px}
+.history,.continue{display:flex;align-items:center;gap:10px}
+.history{flex-wrap:wrap;margin-bottom:12px;font-size:12px;color:var(--app-text-muted)}
+.history a{max-width:min(220px,100%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.continue{margin-top:18px;border:1px solid var(--app-border-strong);padding:6px 6px 6px 12px;border-radius:12px}
+.continue:focus-within{border-color:var(--app-primary)}
+.continue input{flex:1;min-width:0;border:none;outline:none;font:inherit;color:inherit}
+.continue button{border-radius:8px;background:#322920;color:white;padding:9px 14px}
 .source{color:var(--app-primary-strong);margin:12px 0;font-size:13px}
 h2{font-size:17px;margin:0}
 p{line-height:1.65;font-size:13px;color:var(--app-text-secondary);margin:10px 0}

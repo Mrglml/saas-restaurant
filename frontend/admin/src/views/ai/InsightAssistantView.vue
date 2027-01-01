@@ -296,6 +296,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import InsightReportPanel from './InsightReportPanel.vue'
 import InsightReviewBox from './InsightReviewBox.vue'
+import { couponCaution } from './investigation'
 import {
   executeInsightAction,
   getInsightPatrol,
@@ -483,12 +484,15 @@ async function loadRunExecutions(m: ChatMsg) {
 async function executeAction(m: ChatMsg, a: InsightActionVO) {
   const runId = m.run?.runId
   if (!runId || !a.executable || !a.marketingGoal || m.execBusy?.[a.code]) return
+  const caution = couponCaution(m.run?.report)
   try {
     await ElMessageBox.confirm(
+      (caution ? caution + '\n\n' : '') +
       `该操作会把建议转交营销 Agent 真实执行（创建分群、券模板并定向发券，可能产生实际让利成本）。\n\n` +
         `建议：${a.title}\n执行目标：${a.marketingGoal}`,
       '确认执行建议',
-      { type: 'warning', confirmButtonText: '确认执行', cancelButtonText: '再想想' }
+      { type: 'warning', confirmButtonText: caution ? '已核对，仍要执行' : '确认执行', cancelButtonText: '再想想',
+        distinguishCancelAndClose: true, autofocus: !caution }
     )
   } catch {
     return

@@ -60,7 +60,7 @@ test('仅完整备料指令可改变目标单量',()=>{
   for(const t of ['退款20单','明天0单','-35单','100000单','昨天100单吗'])assert.equal(prepTarget(t),undefined)
 })
 test('只采纳成功报告的建议，召回优先且标明需审批',()=>{
-  const run={success:true,goal:'会员召回',runId:7,report:{actions:[{code:'SLOW_MOVING'},{code:'CHURN_HIGH',title:'召回券',executable:true}]}}
+  const run={success:true,goal:'会员召回',runId:7,report:{couponEffect:{granted:12,used:5},actions:[{code:'SLOW_MOVING'},{code:'CHURN_HIGH',title:'召回券',executable:true}]}}
   assert.equal(suggestions(run)[0].title,'待审批 · 召回券')
   assert.match(suggestions(run)[0].detail,/#7.*需人工确认/)
   assert.deepEqual(suggestions({...run,success:false}),[])
