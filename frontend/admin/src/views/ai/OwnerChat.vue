@@ -18,11 +18,11 @@
         </article>
       </details>
       <div class="question" ref="questionBox">{{ pending || latest?.question }}</div>
-      <div v-if="pending" class="loading" role="status"><el-icon class="is-loading"><Loading/></el-icon> 正在核对店里的数据，帮你想办法…</div>
+      <div v-if="pending" class="loading" role="status"><el-icon class="is-loading"><Loading/></el-icon> 正在看你的问题…</div>
       <article v-else-if="answer" aria-live="polite" class="reply">
         <div class="byline"><el-icon><MagicStick/></el-icon> 值班店长
           <small v-if="answer.source==='INSIGHT_LLM'">线上模型 · {{ answer.model }}</small>
-          <small v-else class="offline">暂未获得模型回答，以下为本地备用建议</small>
+          <small v-else-if="answer.source==='LOCAL'" class="offline">暂未获得模型回答，以下为本地备用建议</small>
         </div>
         <h2>{{ answer.answer }}</h2>
         <ol v-if="answer.steps.length"><li v-for="(step,i) in answer.steps" :key="i"><span>{{ i+1 }}</span>{{ step }}</li></ol>
@@ -32,11 +32,11 @@
         </div>
         <div v-if="answer.cost" class="point"><b>花多少钱</b>{{ answer.cost }}</div>
         <div v-if="answer.review" class="point"><b>怎么看效果</b>{{ answer.review }}</div>
-        <details :key="turns.length" class="facts">
+        <details v-if="answer.evidence.length" :key="turns.length" class="facts">
           <summary>查看这次参考的门店数据</summary>
           <p v-for="(line,i) in answer.evidence" :key="i">{{ line }}</p>
         </details>
-        <footer>
+        <footer v-if="answer.source!=='CHAT'">
           <router-link v-if="canSupply && isStock" :to="{path:'/supply',query:{store:storeId}}">核对补货与采购 →</router-link>
           <button @click="copy(handoverText(answer))"><el-icon><CopyDocument/></el-icon> 复制回答</button>
           <button v-if="canSave && task" @click="saved(task) ? emit('note') : emit('add',task)">
@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { routeQuestion } from './routeQuestion'
 import { computed, nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {useAuthStore} from '@/stores/auth'
@@ -147,8 +148,13 @@ async function ask(value: string) {
   calc.value = false
   nextTick(() => questionBox.value?.scrollIntoView({ block: 'nearest' }))
   try {
-    const reply = await post<OwnerAdvice>('/insight/ai/owner/ask', {
-      question, period: props.period, storeId: props.storeId || undefined, history: contextFor(turns.value)
+    const history = contextFor(turns.value)
+    const guide = await routeQuestion('OWNER', question, history[history.length - 1]?.question)
+    const reply: OwnerAdvice = guide ? {
+      source: 'CHAT', answer: guide.text, followups: guide.examples, evidence: [], steps: [],
+      script: '', cost: '', review: ''
+    } : await post<OwnerAdvice>('/insight/ai/owner/ask', {
+      question, period: props.period, storeId: props.storeId || undefined, history
     }, { timeout: 120000, silent: true })
     turns.value = [...turns.value, { question, reply }].slice(-20)
   } catch (e) {

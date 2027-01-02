@@ -1,5 +1,5 @@
 export type OwnerAdvice = {
-  source: 'LOCAL' | 'INSIGHT_LLM'
+  source: 'LOCAL' | 'INSIGHT_LLM' | 'CHAT'
   model?: string
   answer: string
   steps: string[]

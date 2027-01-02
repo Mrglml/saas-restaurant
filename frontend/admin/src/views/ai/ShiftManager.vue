@@ -75,6 +75,7 @@
         <div v-if="result.runId" class="links">
           <router-link :to="{path:'/ai/insight',query:{run:result.runId}}">查看报告与待确认建议 #{{ result.runId }} →</router-link>
         </div>
+        <p v-if="followupHint" role="status">{{ followupHint }}</p>
         <form v-if="audit?.steps.length" class="continue" @submit.prevent="analyze(nextQuestion.trim(),true)">
           <input v-model="nextQuestion" aria-label="继续追问" maxlength="100" :disabled="busy" placeholder="带上上次关键数字继续问，例如，哪家店值得先查？"/>
           <button :disabled="busy || !nextQuestion.trim()">{{ analyzing?'调查中…':'继续追问' }}</button>
@@ -137,6 +138,7 @@
 </template>
 
 <script lang="ts" setup>
+import { routeQuestion } from './routeQuestion'
 import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { MagicStick, Refresh, Right, Shop, Bowl, User, Timer, Document, Loading, Close, Location, List, ArrowRight, Search } from '@element-plus/icons-vue'
@@ -166,6 +168,7 @@ const shops = computed(() => data.value ? patrol(data.value) : [])
 const risks = computed(() => shops.value.filter(s => s.risk).length)
 const plan = computed(() => data.value && store.value ? prepare(data.value, supply.value, orders.value) : undefined)
 const mission = '查清本期净营收变化，调用门店排名、会员健康、优惠券效果和商品洞察，再诊断。区分订单数和到店客流，核销为零先说明风险。只做分析。'
+const followupHint = ref('')
 const progress = ref(''), nextQuestion = ref(''), version = ref(0)
 const audit = ref<Investigation>(), answerBox = ref<HTMLElement>()
 const thread = ref<{question:string;id?:number}[]>([])
@@ -204,6 +207,7 @@ const metrics = computed(() => {
 })
 
 function clearReply() {
+  followupHint.value = ''
   audit.value = undefined
   thread.value = []
   nextQuestion.value = ''
@@ -259,10 +263,18 @@ function setTarget(value:number) {
   done.value = []
   clearReply()
 }
-function send() {
+async function send() {
   if (busy.value || !data.value) return
-  if (store.value) queryStore(goal.value.trim() || '备料')
-  else analyze(goal.value.trim() || mission)
+  const text = goal.value.trim()
+  if (!text) { ElMessage.info('请先输入问题，或直接选择上方的任务。'); return }
+  if (!store.value) return analyze(text)
+  analyzing.value = true
+  progress.value = '正在理解你的问题'
+  try {
+    const guide = await routeQuestion('SHIFT', text)
+    if (guide) { clearReply(); lastGoal.value = text; reply.value = guide.text }
+    else queryStore(text)
+  } finally { analyzing.value = false }
 }
 function queryStore(text:string) {
   if (!data.value) return
@@ -293,6 +305,19 @@ async function analyze(text:string,continuing=false) {
   analyzing.value = true
   try {
     const periodKey = period.value
+    progress.value = '正在理解你的问题'
+    const guide = await routeQuestion('SHIFT', text, previous?.question)
+    if (guide) {
+      if (previous) { followupHint.value = guide.text; return }
+      clearReply()
+      lastGoal.value = text
+      reply.value = guide.text
+      await nextTick()
+      answerBox.value?.scrollIntoView({block:'nearest'})
+      return
+    }
+    followupHint.value = ''
+    progress.value = '经营参谋正在跨服务取数与诊断'
     const run = await runInsightAgent({goal:prompt,period:periodKey})
     if (request.signal.aborted) return
     const verified = await investigate(run,data.value,periodKey,{

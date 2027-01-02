@@ -3,23 +3,17 @@
     <div class="page-card ai-shell">
       <div class="ai-head">
         <div>
-          <h3 class="ai-title">{{ mode === 'agent' ? 'AI 营销 Agent · 一句话多步执行' : 'AI 营销助手 · 一句话创建活动' }}</h3>
+          <h3 class="ai-title">AI 营销助手</h3>
           <div class="muted ai-sub">
-            <template v-if="mode === 'agent'">
-              说出一句话目标，Agent 自动规划并多步执行：创建分群 → 创建券模板 → 定向发券 → 启用 → 执行 → 汇报结果；
-              支持大模型 Function Calling 工具调用，未配置时走内置多步规划；可展开查看每一步执行轨迹。
-            </template>
-            <template v-else>
-              手动输入或语音说出活动想法（如“满100减20，明天开始，持续7天”），AI 解析为活动类型、规则与时间窗并自动校验；
-              支持手动调整后一键创建为草稿或创建并启用。未配置大模型时自动使用内置规则解析。
-            </template>
+            <template v-if="mode === 'agent'">写清给谁、优惠多少、何时生效。确认后才会提交，可能向会员实际发券。</template>
+            <template v-else>先说说想做什么优惠。我会整理成草稿，你可以改好金额和时间再决定是否启用。</template>
           </div>
         </div>
         <div class="ai-head-right">
-          <el-button :type="mode === 'draft' ? 'primary' : 'default'" @click="switchMode('draft')">一句话建活动</el-button>
-          <el-button :type="mode === 'agent' ? 'primary' : 'default'" @click="switchMode('agent')">Agent 多步执行</el-button>
+          <el-button :type="mode === 'draft' ? 'primary' : 'default'" :disabled="sending" @click="switchMode('draft')">拟活动草稿</el-button>
+          <el-button :type="mode === 'agent' ? 'primary' : 'default'" :disabled="sending" @click="switchMode('agent')">确认后执行</el-button>
           <el-button v-if="mode === 'agent'" @click="openHistory">历史记录</el-button>
-          <el-button @click="resetChat">清空对话</el-button>
+          <el-button :disabled="sending" @click="resetChat">清空对话</el-button>
         </div>
       </div>
 
@@ -29,6 +23,10 @@
             <div class="avatar" :class="m.role">{{ m.role === 'user' ? '我' : 'AI' }}</div>
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
+                <div v-if="m.examples?.length && i === messages.length - 1" class="guide-options">
+                  <el-button v-for="example in m.examples" :key="example" round size="small"
+                    :disabled="sending" @click="ask(example)">{{ example }}</el-button>
+                </div>
 
               <!-- ============ Agent 执行结果与轨迹 ============ -->
               <template v-if="m.agent">
@@ -90,7 +88,7 @@
                 </div>
               </template>
 
-              <!-- ============ 活动草案（一句话建活动模式） ============ -->
+              <!-- ============ 活动草案（拟活动草稿模式） ============ -->
               <template v-if="m.draft">
                 <div class="draft-card">
                   <div class="draft-head">
@@ -169,7 +167,7 @@
           <div v-if="sending" class="msg-row assistant">
             <div class="avatar assistant">AI</div>
             <div class="bubble assistant thinking">
-              {{ mode === 'agent' ? 'Agent 正在规划并执行多步任务…' : '正在解析活动描述…' }}
+              {{ checking ? '正在理解你的问题…' : mode === 'agent' ? 'Agent 正在规划并执行多步任务…' : '正在解析活动描述…' }}
             </div>
           </div>
         </div>
@@ -271,9 +269,10 @@
 </template>
 
 <script setup lang="ts">
+import { routeQuestion } from './routeQuestion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   confirmAiActivity,
   draftAiActivity,
@@ -287,6 +286,7 @@ import type { ActivityCreateResultVO, ActivityDraftVO, AgentRunHistoryVO, AgentR
 type Mode = 'draft' | 'agent'
 
 interface ChatMsg {
+  examples?: string[]
   role: 'user' | 'assistant'
   content: string
   sourceText?: string
@@ -300,6 +300,7 @@ const router = useRouter()
 const mode = ref<Mode>('draft')
 const input = ref('')
 const sending = ref(false)
+const checking = ref(false)
 const messages = ref<ChatMsg[]>([])
 const listRef = ref<HTMLElement>()
 const recording = ref(false)
@@ -371,18 +372,14 @@ function resetChat() {
     messages.value = [
       {
         role: 'assistant',
-        content:
-          '您好！我是营销 Agent。给我一句话目标（可以说或输入），我会自动规划并多步执行：创建分群 → 创建券模板 → 定向发券 → 启用 → 执行 → 汇报结果，' +
-          '每一步的工具调用与结果都会记录在执行轨迹里。例如：「给全部会员发一张满100减20的券，明天开始持续7天，执行并告诉我结果」。'
+        content: '先核对要做的事。比如“给等级 2 以上会员发满 100 减 10 的券，明天生效，有效期 7 天”。确认前不会提交。'
       }
     ]
   } else {
     messages.value = [
       {
         role: 'assistant',
-        content:
-          '您好！我是营销活动智能助手。直接说出或输入想做活动（满减、打折、第二份半价、充值赠送、签到礼、下单送积分等），' +
-          '我会解析活动类型、规则参数和生效时间，确认后一键创建。'
+        content: '想做满减、打折，还是充值赠送？比如“周末两天，满 80 减 10”。'
       }
     ]
   }
@@ -411,7 +408,23 @@ async function ask(raw: string) {
   sending.value = true
   scrollBottom()
   try {
+    checking.value = true
+    const guide = await routeQuestion(mode.value === 'agent' ? 'EXECUTE' : 'DRAFT', text)
+    checking.value = false
+    if (guide) {
+      messages.value.push({ role: 'assistant', content: guide.text, examples: guide.examples })
+      return
+    }
     if (mode.value === 'agent') {
+      const confirmed = await ElMessageBox.confirm(
+        '将按以下指令执行，可能创建或启用活动、向会员发券。请核对人群、金额和期限。\n\n' + text,
+        '确认营销操作', { confirmButtonText: '确认执行', cancelButtonText: '先不执行', type: 'warning' }
+      ).then(() => true, () => false)
+      if (!confirmed) {
+        messages.value.push({ role: 'assistant', content: '没有提交。你可以修改下方指令，或切到草稿模式。' })
+        input.value = text
+        return
+      }
       const res = await runMarketingAgent(text)
       messages.value.push({ role: 'assistant', content: res.reply, agent: res })
     } else {
@@ -421,6 +434,7 @@ async function ask(raw: string) {
   } catch (e) {
     messages.value.push({ role: 'assistant', content: (mode.value === 'agent' ? '执行失败：' : '解析失败：') + errMsg(e) })
   } finally {
+    checking.value = false
     sending.value = false
     scrollBottom()
   }
@@ -680,6 +694,8 @@ onBeforeUnmount(() => {
   color: var(--app-text-secondary);
   font-style: italic;
 }
+.guide-options { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.guide-options .el-button { margin:0; white-space:normal; height:auto; line-height:1.5; text-align:left }
 .msg-text {
   white-space: pre-wrap;
 }

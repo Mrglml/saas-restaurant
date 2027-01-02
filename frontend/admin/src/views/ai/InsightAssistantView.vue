@@ -3,16 +3,15 @@
     <div class="page-card ai-shell">
       <div class="ai-head">
         <div>
-          <h3 class="ai-title">经营参谋 · 分析 → 执行 → 复盘闭环</h3>
+          <h3 class="ai-title">经营参谋</h3>
           <div class="muted ai-sub">
-            一句话问经营：跨服务取数（交易 / 会员 / 优惠券 / 商品 / 门店），规则诊断异常并给出行之有效的建议；
-            可执行建议经人工确认后一键转交营销 Agent 真实建群建券发券，到期自动复盘核销效果；支持每日定时自主巡检。
+            说说你最近遇到的问题。我会先看相关数据，再建议从哪里入手。发券等操作需要另行确认。
           </div>
         </div>
         <div class="ai-head-right">
           <el-button @click="openHistory">执行历史</el-button>
           <el-button @click="openExecutions">执行与复盘</el-button>
-          <el-button @click="resetChat">清空对话</el-button>
+          <el-button :disabled="sending" @click="resetChat">清空对话</el-button>
         </div>
       </div>
 
@@ -76,6 +75,10 @@
             <div class="avatar" :class="m.role">{{ m.role === 'user' ? '我' : 'AI' }}</div>
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
+                <div v-if="m.examples?.length && i === messages.length - 1" class="guide-options">
+                  <el-button v-for="example in m.examples" :key="example" round size="small"
+                    :disabled="sending" @click="ask(example)">{{ example }}</el-button>
+                </div>
 
               <!-- ============ 经营分析结果 ============ -->
               <template v-if="m.run">
@@ -152,7 +155,7 @@
           <div v-if="sending || patrolRunning" class="msg-row assistant">
             <div class="avatar assistant">AI</div>
             <div class="bubble assistant thinking">
-              {{ patrolRunning ? '正在执行自主巡检：跨服务取数 → 规则诊断 → 生成报告…' : '经营参谋正在取数分析：交易 / 会员 / 优惠券 / 商品 / 门店…' }}
+              {{ checking ? '正在理解你的问题…' : patrolRunning ? '正在执行自主巡检：跨服务取数 → 规则诊断 → 生成报告…' : '经营参谋正在取数分析：交易 / 会员 / 优惠券 / 商品 / 门店…' }}
             </div>
           </div>
         </div>
@@ -291,6 +294,7 @@
 </template>
 
 <script setup lang="ts">
+import { routeQuestion } from './routeQuestion'
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -320,6 +324,7 @@ import type {
 } from '@/types'
 
 interface ChatMsg {
+  examples?: string[]
   role: 'user' | 'assistant'
   content: string
   run?: InsightAgentRunVO
@@ -349,16 +354,14 @@ const examples = [
 const input = ref('')
 const askPeriod = ref('')
 const sending = ref(false)
+const checking = ref(false)
 const messages = ref<ChatMsg[]>([])
 const listRef = ref<HTMLElement>()
 
 function welcome(): ChatMsg {
   return {
     role: 'assistant',
-    content:
-      '您好！我是经营参谋。直接说出你想了解的经营问题（如「近7天经营情况怎么样，会员复购和券核销有没有问题」），' +
-      '我会跨服务取数（交易 / 会员 / 优惠券 / 商品 / 门店），按规则诊断异常并给出行动建议；' +
-      '对于可执行建议，经你确认后可一键转交营销 Agent 真实建券发券，并在复盘日自动核算核销效果。',
+    content: '你想先看哪件事？比如“最近营业额降了，是来的人少了，还是每单花得少了？”',
     execs: {},
     execBusy: {},
     reviewBusy: {}
@@ -452,6 +455,13 @@ async function ask(raw: string) {
   sending.value = true
   scrollBottom()
   try {
+    checking.value = true
+    const guide = await routeQuestion('INSIGHT', text)
+    checking.value = false
+    if (guide) {
+      messages.value.push({ ...newAssistant(guide.text), examples: guide.examples })
+      return
+    }
     const res = await runInsightAgent({ goal: text, period: askPeriod.value || undefined })
     const m = newAssistant(res.reply || '分析完成', res)
     messages.value.push(m)
@@ -459,6 +469,7 @@ async function ask(raw: string) {
   } catch (e) {
     messages.value.push(newAssistant('分析失败：' + errMsg(e)))
   } finally {
+    checking.value = false
     sending.value = false
     scrollBottom()
   }
@@ -870,6 +881,8 @@ onMounted(() => {
   color: var(--app-text-secondary);
   font-style: italic;
 }
+.guide-options { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.guide-options .el-button { margin:0; white-space:normal; height:auto; line-height:1.5; text-align:left }
 .msg-text {
   white-space: pre-wrap;
 }

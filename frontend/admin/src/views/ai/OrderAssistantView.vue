@@ -3,22 +3,16 @@
     <div class="page-card ai-shell">
       <div class="ai-head">
         <div>
-          <h3 class="ai-title">{{ mode === 'agent' ? 'AI 智能客服 Agent · 只读工具多步查询' : 'AI 智能客服 · 推荐点餐' }}</h3>
+          <h3 class="ai-title">AI 智能客服</h3>
           <div class="muted ai-sub">
-            <template v-if="mode === 'agent'">
-              一句话咨询，Agent 自动选择只读工具：查菜单 / 搭配推荐 / 价格试算 / 门店信息 / 会员等级积分 / 会员优惠券 / 订单状态，
-              返回结果与执行轨迹；支持大模型 Function Calling，未配置时走内置规则工具规划；所有工具只读，不下单不发券。
-            </template>
-            <template v-else>
-              基于门店在售菜单（生效价 / 库存 / 会员折扣）回答门店咨询，并按人数、预算、口味（辣 / 不辣）、品类推荐搭配；
-              未配置大模型时自动使用内置规则引擎演示。
-            </template>
+            <template v-if="mode === 'agent'">查菜价、会员权益或订单进度。只有查询权限，不会替你下单或发券。</template>
+            <template v-else>选好门店，告诉我几个人吃、预算多少、有没有忌口。我会从在售菜单里帮你搭配。</template>
           </div>
         </div>
         <div class="ai-head-right">
-          <el-button :type="mode === 'ask' ? 'primary' : 'default'" @click="switchMode('ask')">智能问答</el-button>
-          <el-button :type="mode === 'agent' ? 'primary' : 'default'" @click="switchMode('agent')">Agent 工具调用</el-button>
-          <el-select v-model="storeId" placeholder="选择门店" style="width: 210px" @change="onStoreChange">
+          <el-button :type="mode === 'ask' ? 'primary' : 'default'" :disabled="sending" @click="switchMode('ask')">智能问答</el-button>
+          <el-button :type="mode === 'agent' ? 'primary' : 'default'" :disabled="sending" @click="switchMode('agent')">Agent 工具调用</el-button>
+          <el-select v-model="storeId" :disabled="sending" placeholder="选择门店" style="width: 210px" @change="onStoreChange">
             <el-option v-for="s in stores" :key="s.id" :label="`${s.name}（#${s.id}）`" :value="s.id" />
           </el-select>
           <el-input
@@ -29,7 +23,7 @@
             style="width: 190px"
           />
           <el-button v-if="mode === 'agent'" @click="openHistory">历史记录</el-button>
-          <el-button @click="resetChat">清空对话</el-button>
+          <el-button :disabled="sending" @click="resetChat">清空对话</el-button>
         </div>
       </div>
 
@@ -39,6 +33,10 @@
             <div class="avatar" :class="m.role">{{ m.role === 'user' ? '我' : 'AI' }}</div>
             <div class="bubble" :class="m.role">
               <div class="msg-text">{{ m.content }}</div>
+                <div v-if="m.examples?.length && i === messages.length - 1" class="guide-options">
+                  <el-button v-for="example in m.examples" :key="example" round size="small"
+                    :disabled="sending" @click="ask(example)">{{ example }}</el-button>
+                </div>
 
               <!-- ============ 推荐 / 试算结果（智能问答与 Agent 共用） ============ -->
               <template v-if="recommendationsOf(m).length">
@@ -153,7 +151,7 @@
           <div v-if="sending" class="msg-row assistant">
             <div class="avatar assistant">AI</div>
             <div class="bubble assistant thinking">
-              {{ mode === 'agent' ? 'Agent 正在选择只读工具并执行查询…' : '正在思考推荐…' }}
+              {{ checking ? '正在理解你的问题…' : mode === 'agent' ? 'Agent 正在选择只读工具并执行查询…' : '正在思考推荐…' }}
             </div>
           </div>
         </div>
@@ -241,6 +239,7 @@
 </template>
 
 <script setup lang="ts">
+import { routeQuestion } from './routeQuestion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -265,6 +264,8 @@ import type {
 type Mode = 'ask' | 'agent'
 
 interface ChatMsg {
+  examples?: string[]
+  conversational?: boolean
   role: 'user' | 'assistant'
   content: string
   data?: OrderAssistantVO
@@ -278,6 +279,7 @@ const mode = ref<Mode>('agent')
 const memberIdText = ref('')
 const input = ref('')
 const sending = ref(false)
+const checking = ref(false)
 const messages = ref<ChatMsg[]>([])
 const listRef = ref<HTMLElement>()
 
@@ -432,8 +434,8 @@ function resetChat() {
       {
         role: 'assistant',
         content: s
-          ? `您好！我是「${s.name}」的 AI 客服 Agent。可以问我：搭配推荐、价格试算、会员等级积分（需会员ID）、会员优惠券（需会员ID）、订单状态（需订单号）、门店地址电话等；每次查询都会记录执行轨迹。`
-          : '您好！我是 AI 客服 Agent，请先选择要咨询的门店。'
+          ? `您好！我是「${s.name}」的客服。想查菜价、会员可用的券，还是订单进度？`
+          : '您好！我是门店客服，请先选择要咨询的门店。'
       }
     ]
   } else {
@@ -474,14 +476,23 @@ async function ask(text: string) {
   const q = (text || '').trim()
   if (!q || sending.value || !storeId.value) return
   const history: AiChatTurn[] = messages.value
-    .filter((m) => m.content && !(m.role === 'assistant' && m.content.startsWith('您好！我是')))
+    .filter((m) => !m.conversational && m.content && !(m.role === 'assistant' && m.content.startsWith('您好！我是')))
     .slice(-6)
     .map((m) => ({ role: m.role, content: m.content }))
+  const userIndex = messages.value.length
   messages.value.push({ role: 'user', content: q })
   input.value = ''
   sending.value = true
   scrollBottom()
   try {
+    checking.value = true
+    const guide = await routeQuestion('ORDER', q, history.filter(t => t.role === 'user').pop()?.content)
+    checking.value = false
+    if (guide) {
+      messages.value[userIndex].conversational = true
+      messages.value.push({ role: 'assistant', content: guide.text, examples: guide.examples, conversational: true })
+      return
+    }
     if (mode.value === 'agent') {
       const memberId = parseMemberId()
       if (memberId === null) {
@@ -497,6 +508,7 @@ async function ask(text: string) {
   } catch (e) {
     messages.value.push({ role: 'assistant', content: '抱歉，咨询失败：' + errMsg(e) })
   } finally {
+    checking.value = false
     sending.value = false
     scrollBottom()
   }
@@ -661,6 +673,8 @@ onMounted(async () => {
   color: var(--app-text-secondary);
   font-style: italic;
 }
+.guide-options { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.guide-options .el-button { margin:0; white-space:normal; height:auto; line-height:1.5; text-align:left }
 .msg-text {
   white-space: pre-wrap;
 }

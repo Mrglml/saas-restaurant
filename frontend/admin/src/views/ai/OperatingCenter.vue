@@ -36,7 +36,7 @@
       <section class="page-card">
         <header><h3>问经营数据</h3><el-button link type="primary" @click="$router.push('/ai/insight')">巡检、执行与复盘 →</el-button></header>
         <div class="ask">
-          <el-input v-model="question" maxlength="300" clearable placeholder="例如，近 7 天哪家店营收下滑？" @keyup.enter="ask(false)"/>
+          <el-input v-model="question" :disabled="asking" maxlength="300" clearable placeholder="例如，近 7 天哪家店营收下滑？" @keyup.enter="ask(false)"/>
           <el-button type="primary" :loading="asking" @click="ask(false)">查询</el-button>
           <el-button v-if="!selected" :loading="asking" @click="ask(true)">AI 深度分析</el-button>
         </div>
@@ -88,6 +88,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { routeQuestion } from './routeQuestion'
 import {computed,onMounted,ref} from 'vue'
 import {get,errMsg} from '@/api/request'
 import {runInsightAgent} from '@/api/ai'
@@ -137,10 +138,13 @@ async function load(){
 function drill(id:number){selected.value=id;question.value='';load();document.querySelector('.center')?.scrollIntoView()}
 async function ask(deep:boolean){
   if(asking.value||!data.value)return
-  const q=question.value.trim()||'请分析本期经营异常，按影响排序并给出可验证的改善建议'
+  const q=question.value.trim()
+  if(!q){ source.value='经营中心';answer.value='想看哪个指标？可以输入“近 7 天营收是多少？”';return }
   asking.value=true
   answer.value=''
   try{
+    const guide=await routeQuestion('CENTER',q)
+    if(guide){source.value='经营中心助手';answer.value=guide.text;return}
     const compact=q.replace(/\s/g,'').replace('上个月','上月')
     const key=Object.keys(periods).find(k=>compact.includes(periods[k]))
     if(key && key!==period.value){period.value=key;await load()}
