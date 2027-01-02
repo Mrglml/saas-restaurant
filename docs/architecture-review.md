@@ -1,5 +1,7 @@
 # 服务架构与排障
 
+[![食刻云项目架构](../assets/architecture.svg)](../assets/architecture.svg)
+
 ## 服务清单
 
 后台和 H5 都从网关访问业务接口。网关和认证服务不连接业务库，其余服务各用一个 MySQL 库。表中端口为本地默认值。

@@ -14,12 +14,21 @@
 
 <p align="center">
   <a href="http://47.98.59.19/"><b>在线演示</b></a> ·
+  <a href="#项目架构">项目架构</a> ·
   <a href="#本地启动">快速启动</a> ·
   <a href="docs/deployment.md">部署文档</a> ·
   <a href="docs/architecture-review.md">服务架构与排障</a>
 </p>
 
 食刻云是一套面向单店和连锁餐饮企业的多租户管理系统。顾客用手机扫码点餐，店员在收银台接单，后厨按单制作。总部统一管理菜品、会员和促销，门店自己定价、备货、收货。
+
+## 项目架构
+
+[![食刻云技术架构图，展示商家后台、扫码点餐、Nginx、网关、微服务、数据库及可选组件](assets/architecture.svg)](assets/architecture.svg)
+
+图中端口按本地 Docker Compose 配置标注。网关和认证服务不连接业务库，其余 10 个服务各用一个库。顶部四项默认关闭，按需启用。
+
+[查看服务端口和库名](docs/architecture-review.md#服务清单) · [跟踪一笔订单](docs/architecture-review.md#一笔订单经过哪些服务) · [配置可选组件](docs/deployment.md#可选服务)
 
 ## 🍜 新手必读
 
@@ -121,7 +130,7 @@ Redis、RocketMQ 和 Nacos 均可按需启用。依赖版本见 [pom.xml](pom.xm
 
 ### 微服务
 
-后端包括 3 个公共模块和 12 个服务。网关和认证服务不接业务库，其余 10 个服务各用一个数据库。完整端口和库名见[服务清单](docs/architecture-review.md#服务清单)。
+后端包括 3 个公共模块和 12 个服务。下表按职责列出各模块的源码目录。
 
 | 项目 | 说明 |
 | --- | --- |
