@@ -51,8 +51,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 规则规划落库 + 列表/详情接口、LLM 工具循环落库、LLM 失败降级落库、详情不存在/未登录、轨迹字段完整性。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

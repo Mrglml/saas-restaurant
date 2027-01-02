@@ -43,13 +43,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 拼团集成测试：真实 MySQL 测试库 + Flyway 落库，远端 Feign（org / product / marketing / member / pay）全部 Mock。
+ * 拼团集成测试：CI 临时 MySQL 实例 + Flyway 落库，远端 Feign（org / product / marketing / member / pay）全部 Mock。
  * 覆盖：开团成功落库（团 + 订单 + 明细 + 活动明细 + 团长记录）、活动/商品/限购校验、开团与参团库存/支付失败补偿、
  * 参团名额条件更新（OPEN→SUCCESS 满员）、重复参团/过期团/已满团/非本租户、查询降级、过期任务。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

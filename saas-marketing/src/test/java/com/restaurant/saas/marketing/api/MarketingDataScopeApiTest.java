@@ -37,12 +37,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 营销数据范围测试：列表/详情按数据范围收敛且保持一致：
- * 真实 MySQL 测试库 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
+ * CI 临时 MySQL 实例 + Flyway 种子（活动 #1/#2 TENANT、#3 STORE 101、#4~#12 TENANT；券实例 #3001 属会员 1001 门店 101）。
  * Org / Member Feign 被 Mock（品牌 1 门店 [101,102]；门店 101→会员[1001]、102→[1002]）。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

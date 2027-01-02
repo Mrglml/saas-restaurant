@@ -22,12 +22,13 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.when;
 
 /**
- * C 端扫码入会测试（真实 MySQL 测试库 + Flyway）：新手机号幂等入会（JOIN_MEMBER 场景，默认称呼）、
+ * C 端扫码入会测试（CI 临时 MySQL 实例 + Flyway）：新手机号幂等入会（JOIN_MEMBER 场景，默认称呼）、
  * 已有会员不重复建档且不覆盖已有归属、停用会员拒绝入会、参数校验。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",
         "saas.member.tag-auto-initial-delay-ms=3600000",

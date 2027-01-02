@@ -47,13 +47,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 事件型发奖集成测试（真实 MySQL 测试库 + Flyway + MyBatis-Plus，Mock 会员/组织 Feign）：
+ * 事件型发奖集成测试（CI 临时 MySQL 实例 + Flyway + MyBatis-Plus，Mock 会员/组织 Feign）：
  * 事件匹配与触发条件、幂等重放、每人一次、订单奖励按金额/次数、部分失败落 FAILED 与重试自愈、
  * 券+积分+成长值发放、租户/品牌/门店范围与组织降级、分页筛选。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

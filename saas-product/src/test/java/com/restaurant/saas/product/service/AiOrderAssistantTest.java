@@ -32,13 +32,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * AI 智能客服（推荐点餐）集成测试（真实 MySQL 测试库 + Flyway + Mock OrgFeignClient；未配置 AI_API_KEY → 内置规则推荐）：
+ * AI 智能客服（推荐点餐）集成测试（CI 临时 MySQL 实例 + Flyway + Mock OrgFeignClient；未配置 AI_API_KEY → 内置规则推荐）：
  * 预算/人数搭配（总价不超预算）、不辣/辣口味、面/饭筛选、纯饮品/小食、门店 FAQ、预算不足兜底、空菜单、
  * 参数与数据范围校验、MockMvc 接口与未登录拦截。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc

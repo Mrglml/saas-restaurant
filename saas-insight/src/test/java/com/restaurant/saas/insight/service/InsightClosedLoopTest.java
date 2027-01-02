@@ -52,14 +52,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 经营参谋闭环集成测试（真实 MySQL 测试库 + Flyway，Mock 五个 Feign 下游与大模型）：
+ * 经营参谋闭环集成测试（CI 临时 MySQL 实例 + Flyway，Mock 五个 Feign 下游与大模型）：
  * ① 人工确认 → 转交营销 Agent 执行 → 重复点击幂等回放 → 同 run+建议在途重复 40909 → 复盘（未到期 PENDING / 到期 DONE + 自动复盘）；
  * ② 执行护栏（未确认、非可执行建议、缺少 marketing:ai:use、越权查看他人执行）；
  * ③ 定时巡检（配置开启、立即巡检、patrolAll 原子抢占同一天只跑一次、按订阅数据范围 STORE 取数）。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_insight_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_insight?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.insight.patrol.enabled=false",
         "logging.level.root=WARN"
 })

@@ -50,12 +50,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 普通订单下单集成测试：真实 MySQL 测试库 落库 + 远端 Feign 全部 Mock。
+ * 普通订单下单集成测试：CI 临时 MySQL 实例 落库 + 远端 Feign 全部 Mock。
  * 覆盖：成功下单、幂等重放/冲突、锁券后积分失败逆序补偿、库存不足逆序补偿、建支付单失败保留订单可重放恢复。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

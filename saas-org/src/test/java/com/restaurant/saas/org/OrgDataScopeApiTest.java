@@ -18,13 +18,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 组织模块数据范围与内部接口集成测试（真实 MySQL 测试库 + Flyway + MockMvc）：
+ * 组织模块数据范围与内部接口集成测试（CI 临时 MySQL 实例 + Flyway + MockMvc）：
  * 品牌/门店列表按 ALL / BRAND / STORE / CUSTOM 收敛，门店详情跨租户 404、越权 403，
  * 关键字/品牌筛选，内部门店查询接口与缺上下文 401。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_org_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_org?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc

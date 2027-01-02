@@ -1,40 +1,40 @@
 package com.restaurant.saas.infra;
 
-import org.springframework.beans.factory.annotation.Value;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import org.springframework.boot.autoconfigure.flyway.FlywayConfigurationCustomizer;
 import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * 集成测试数据库策略（仅测试类路径生效）：测试类通过 @DirtiesContext 关闭上下文后，
- * 每次新建上下文时先 Flyway clean 再 migrate，保证结构与种子数据总是干净状态。
- * 数据源必须指向 MySQL 测试库（库名以 _test 结尾），避免误清开发库或生产库。
- */
+/** 仅 CI 临时容器允许重建夹具。校验 Flyway 实际连接，不能只看配置里的库名。 */
 @Configuration
 public class TestFlywayConfig {
-
     @Bean
-    public FlywayConfigurationCustomizer testFlywayCleanEnabled() {
-        return configuration -> configuration.cleanDisabled(false);
+    public FlywayConfigurationCustomizer ciFlyway() {
+        return configuration -> configuration.cleanDisabled(!"true".equals(System.getenv("GITHUB_ACTIONS")));
     }
 
     @Bean
-    public FlywayMigrationStrategy testCleanMigrateStrategy(@Value("${spring.datasource.url}") String url) {
-        if (!url.startsWith("jdbc:mysql:") || !isTestDatabase(url)) {
-            throw new IllegalStateException("测试仅允许连接 MySQL 测试库（库名以 _test 结尾），当前数据源: " + url);
-        }
+    public FlywayMigrationStrategy rebuildCiFixtures() {
         return flyway -> {
+            try (Connection db = flyway.getConfiguration().getDataSource().getConnection();
+                 Statement stmt = db.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT @@hostname, DATABASE()")) {
+                if (!"true".equals(System.getenv("GITHUB_ACTIONS"))
+                        || !"disposable".equals(System.getenv("SAAS_CI_MYSQL"))
+                        || !db.getMetaData().getURL().startsWith("jdbc:mysql://127.0.0.1:33306/saas_infra?")
+                        || !rs.next() || !"saas-ci-mysql".equals(rs.getString(1))
+                        || !"saas_infra".equals(rs.getString(2))) {
+                    throw new IllegalStateException("拒绝重建 CI 临时实例以外的数据库");
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("无法确认 CI 临时实例", e);
+            }
             flyway.clean();
             flyway.migrate();
         };
-    }
-
-    private static boolean isTestDatabase(String url) {
-        int query = url.indexOf('?');
-        String base = query >= 0 ? url.substring(0, query) : url;
-        int slash = base.lastIndexOf('/');
-        String database = slash >= 0 ? base.substring(slash + 1) : "";
-        return database.endsWith("_test");
     }
 }

@@ -32,14 +32,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 会员事件业务入口集成测试：真实 MySQL 测试库 + Flyway，仅 Org / Marketing Feign 被 Mock。
+ * 会员事件业务入口集成测试：CI 临时 MySQL 实例 + Flyway，仅 Org / Marketing Feign 被 Mock。
  * 覆盖：注册(REGISTER)/开卡(OPEN_CARD)/入会(JOIN_MEMBER) 三个入口与 bizKey 规则、开卡/入会幂等返回、
  * 邀请码校验与邀请关系绑定（mem_invite + inviter_id）、INVITE_REGISTER 奖励事件仅触发一次、
  * 内部 register 的 eventType 支持、营销中继失败不影响主流程、场景/门店越权校验。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.member.outbox-initial-ms=3600000",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",

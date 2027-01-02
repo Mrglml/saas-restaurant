@@ -20,12 +20,13 @@ import java.util.Arrays;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 订单统计聚合集成测试：真实 MySQL 测试库 + Flyway + MyBatis-Plus 查询条件，验证数据范围（ALL/BRAND/STORE/会员）
+ * 订单统计聚合集成测试：CI 临时 MySQL 实例 + Flyway + MyBatis-Plus 查询条件，验证数据范围（ALL/BRAND/STORE/会员）
  * 与指标定义（已支付含后续退款、营销让利=促销+券+积分、7 日趋势、门店 TOP5）。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })

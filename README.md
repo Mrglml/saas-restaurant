@@ -166,7 +166,7 @@ docker compose -f deploy/docker-compose.yml ps
 <details>
 <summary><b>展开查看本地测试与构建命令</b></summary>
 
-后端集成测试使用本机 MySQL 8，测试库名称以 `_test` 结尾。Flyway 会清空并重建测试库。请使用独立测试实例，账号需有建库、建表和清理测试数据的权限。
+日常集成验收通过线上网关使用正式业务库里的[测试租户](docs/deployment.md#接口测试和数据准备)。本机执行下列命令不会新建测试库。需要重建表和种子数据的用例由 GitHub Actions 在一次性 MySQL 容器中运行。
 
 ```powershell
 mvn -B test

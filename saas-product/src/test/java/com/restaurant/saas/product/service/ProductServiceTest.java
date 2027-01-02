@@ -36,13 +36,14 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 
 /**
- * 商品中心服务集成测试（真实 MySQL 测试库 + Flyway + MyBatis-Plus，Mock OrgFeignClient）：
+ * 商品中心服务集成测试（CI 临时 MySQL 实例 + Flyway + MyBatis-Plus，Mock OrgFeignClient）：
  * 分类树增删改校验、商品创建/更新/上下架权限与价格校验、SKU 生命周期、
  * 连锁商品下发（幂等/越权/失败明细）、批量价格查询各失败原因与生效价来源。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)

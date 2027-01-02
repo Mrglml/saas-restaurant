@@ -85,7 +85,20 @@ Compose 读取 [deploy/.env.example](../deploy/.env.example) 对应的环境变�
 
 ## 接口测试和数据准备
 
-这些脚本会写入数据，只在隔离环境运行。先确认本机 8100 端口指向测试网关。已有演示数据时可跳过第一条。
+日常验收用[租户集成脚本](../scripts/tenant_integration.py)通过线上网关访问正式业务库。它只使用已约定的演示账号，不读取数据库密码。以下 PowerShell 命令在本机仓库根目录执行，脚本通过 SSH 在演示主机上访问回环地址的网关。
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding utf8 scripts/tenant_integration.py | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes root@47.98.59.19 'python3 -'
+```
+
+1. 核对 `weiduoduo` 和 `xiaochen` 的租户 ID 分别为 1、2。确认两者仍是测试租户，西湖店 101 的商品 501 有库存。
+2. 在西湖店创建一笔未付款订单。用另一租户查询同一订单应返回 `40401`。重复提交相同请求应只预扣一份库存。
+3. 脚本在退出前尝试取消本次订单，核对库存恢复。已取消订单和审计记录会保留。测试期间同一商品的其他交易也会改变库存，核对失败时请按输出的订单号查看明细。遇到超时先核对订单状态，避免重复下单。
+
+本地 `mvn test` 执行无需重建数据库的用例。完整回归由 GitHub Actions 在一次性 MySQL 容器中运行，容器使用与业务服务相同的库名，任务结束后销毁。租户过滤仅作用于业务查询，不能限制 Flyway 清表的范围。
+
+以下旧脚本用于批量造数或模拟支付，会改变会员、活动和交易记录。仅在独立环境按需使用，日常验收不运行。
 
 ```powershell
 python scripts/seed_demo_data.py --base http://127.0.0.1:8100

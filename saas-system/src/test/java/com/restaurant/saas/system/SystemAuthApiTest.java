@@ -32,12 +32,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 系统模块（认证聚合 / 用户分页 / 配置 / 角色 / 菜单 / 内部接口）集成测试：
- * 真实 MySQL 测试库 + Flyway + MockMvc，覆盖租户+账号+角色数据范围聚合、停用/不存在租户与账号、
+ * CI 临时 MySQL 实例 + Flyway + MockMvc，覆盖租户+账号+角色数据范围聚合、停用/不存在租户与账号、
  * 多角色取最高数据范围与品牌门店归属、配置租户优先于平台默认、分页与筛选、内部接口协议。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_system_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_system?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.demo.init-passwords=false",
         "saas.pay.mock.enabled=true",
         "logging.level.root=WARN"

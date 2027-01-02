@@ -20,13 +20,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 /**
- * AUTO 标签自动打标集成测试：真实 MySQL 测试库 + Flyway 落库（不 Mock 任何依赖）。
+ * AUTO 标签自动打标集成测试：CI 临时 MySQL 实例 + Flyway 落库（不 Mock 任何依赖）。
  * 覆盖：保存即打标、幂等刷新、规则变更清理失效 AUTO 绑定、手工绑定保留、and/or/not 组合规则、
  * 停用/改 MANUAL 清理、非法规则校验、存量空规则标签跳过与失败汇总、多租户隔离与全量任务。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.member.tag-auto-enabled=false",
         "saas.member.tag-auto-interval-ms=3600000",
         "saas.member.tag-auto-initial-delay-ms=3600000",

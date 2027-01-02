@@ -38,13 +38,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 门店商品服务集成测试（真实 MySQL 测试库 + Flyway，Mock OrgFeignClient）：
+ * 门店商品服务集成测试（CI 临时 MySQL 实例 + Flyway，Mock OrgFeignClient）：
  * 门店商品列表与缓存失效、改价（override 开关）、上下架、门店自建商品、库存查询/设置、
  * 库存预扣（全成功或全回滚）/回补/核销，以及组织服务查询与数据范围的异常归一。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)

@@ -58,14 +58,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * AI 智能客服 Agent（只读工具多步执行）集成测试（真实 MySQL 测试库 + Flyway，Mock 远端 Feign + LlmClient）：
+ * AI 智能客服 Agent（只读工具多步执行）集成测试（CI 临时 MySQL 实例 + Flyway，Mock 远端 Feign + LlmClient）：
  * 规则规划：搭配推荐、价格试算、门店 FAQ/问候、会员资料、会员券、订单查询、缺会员ID 引导；
  * 大模型 Function Calling 工具循环、失败无副作用降级规则、工具后中断不重跑；
  * 执行记录落库 ai_agent_run 与历史接口、参数/数据范围校验、MockMvc 接口与未登录拦截。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_product_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc

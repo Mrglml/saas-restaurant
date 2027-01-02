@@ -36,13 +36,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 券与积分报表测试（真实 MySQL 测试库 + Flyway + MockMvc）：
+ * 券与积分报表测试（CI 临时 MySQL 实例 + Flyway + MockMvc）：
  * 券状态分布/核销率/转赠次数/发放渠道、近 7 日发放与核销趋势（窗口外不计入趋势但计总数）、
  * 发奖记录积分与成长按事件类型汇总（坏 JSON 容错、FAILED 不计入）、积分商城兑换消耗、租户隔离与缺上下文 401。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.coupon.expire-interval-ms=3600000",
         "logging.level.root=WARN"
 })

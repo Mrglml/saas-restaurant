@@ -46,13 +46,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 支付服务集成测试：真实 MySQL 测试库 + Flyway 落库，远端 Feign（trade / marketing）全部 Mock。
+ * 支付服务集成测试：CI 临时 MySQL 实例 + Flyway 落库，远端 Feign（trade / marketing）全部 Mock。
  * 覆盖：建支付单幂等与校验、渠道回调（金额校验 / 成功幂等 / 失败 / 状态冲突 / 充值结算 / 业务失败重放自愈）、
  * 关单幂等、退款累计校验与状态校验、查询数据范围。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_pay_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_pay?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN", "PAY_MOCK_ENABLED=true"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)

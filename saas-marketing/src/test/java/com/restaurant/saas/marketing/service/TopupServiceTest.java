@@ -31,13 +31,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 充值退款冲正集成测试（真实 MySQL 测试库 + Flyway，Mock MemberFeignClient）：
+ * 充值退款冲正集成测试（CI 临时 MySQL 实例 + Flyway，Mock MemberFeignClient）：
  * 全额冲回本金/赠金/赠积分并失效 UNUSED 赠券（不动 LOCKED/USED）、部分退款按比例向下取整、
  * 余额不足整体拒绝不落库、积分不足扣至 0 不阻塞、按 refundNo 幂等、无结算记录直接成功。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_marketing_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_marketing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 class TopupServiceTest {

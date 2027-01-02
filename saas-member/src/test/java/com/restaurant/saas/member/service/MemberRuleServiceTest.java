@@ -34,13 +34,14 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
 /**
- * 会员规则集成测试：真实 MySQL 测试库 + Flyway 落库，仅组织 Feign 被 Mock。
+ * 会员规则集成测试：CI 临时 MySQL 实例 + Flyway 落库，仅组织 Feign 被 Mock。
  * 覆盖：DEFAULT &lt; TENANT &lt; BRAND &lt; STORE 生效合并、缓存命中与失效、写入 upsert + 审计、
  * 门店覆盖与重置、写/读访问控制、强制下发（TENANT/BRAND/STORE）对下层覆盖的清理、参数校验与事务原子性、审计分页隔离。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_member_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_member?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "logging.level.root=WARN"
 })
 @MockitoSettings(strictness = Strictness.LENIENT)

@@ -20,8 +20,9 @@ jobs:
           MYSQL_ROOT_PASSWORD: root
           TZ: Asia/Shanghai
         ports:
-          - 3306:3306
+          - 33306:3306
         options: >-
+          --hostname saas-ci-mysql
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=3s
@@ -34,11 +35,33 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
-      - name: mvn test（MySQL 8 测试库 + Flyway）
+      - name: mvn test（一次性 MySQL 8 容器 + Flyway）
         run: mvn -B test
         env:
+          SAAS_CI_MYSQL: disposable
           DB_USERNAME: root
           DB_PASSWORD: root
+      - name: 确认需要 MySQL 的测试类均已执行
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          suites = []
+          for source in Path(".").glob("saas-*/src/test/java/**/*Test.java"):
+              if "@SpringBootTest(" not in source.read_text(encoding="utf-8"):
+                  continue
+              module = Path(source.parts[0])
+              name = ".".join(source.with_suffix("").parts[4:])
+              report = module / "target/surefire-reports" / f"TEST-{name}.xml"
+              suite = ET.parse(report).getroot()
+              if int(suite.attrib["tests"]) <= int(suite.attrib["skipped"]):
+                  raise SystemExit(f"No tests executed for {name}")
+              suites.append(name)
+          if not suites:
+              raise SystemExit("No integration suites discovered")
+          print(f"Executed {len(suites)} integration suites")
+          PY
       - name: 上传 surefire 测试报告
         if: always()
         uses: actions/upload-artifact@v4

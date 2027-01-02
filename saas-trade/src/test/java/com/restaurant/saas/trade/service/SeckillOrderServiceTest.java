@@ -40,13 +40,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 秒杀下单集成测试：真实 MySQL 测试库 + Flyway 落库，远端 Feign（marketing / product / pay 等）全部 Mock。
+ * 秒杀下单集成测试：CI 临时 MySQL 实例 + Flyway 落库，远端 Feign（marketing / product / pay 等）全部 Mock。
  * 覆盖：成功下单（占秒杀库存→建支付单→落单）、幂等重放/冲突/处理中、参数与登录校验、预占失败、
  * 支付失败回补秒杀库存、无门店跳过查价、查价异常降级。
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/saas_trade_test?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
+        "spring.datasource.url=jdbc:mysql://127.0.0.1:33306/saas_trade?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true",
         "saas.trade.close-expired-enabled=false",
         "logging.level.root=WARN"
 })
