@@ -1,40 +1,137 @@
-# 食刻云
+<p align="center">
+  <img src="frontend/admin/public/mark.svg" width="76" alt="食刻云">
+</p>
 
-食刻云是一套餐饮管理系统，支持单店和连锁门店。顾客扫码点餐，店员在后台接单、出餐、收银。总部可以统一铺货、设置会员规则和促销活动，各门店分别管理售价、采购和库存。
+<h1 align="center">食刻云 · 餐饮 SaaS</h1>
 
-[商家后台](http://47.98.59.19/) · [本地开发与部署](docs/deployment.md) · [服务架构与排障](docs/architecture-review.md)
+<p align="center">
+  <img src="https://img.shields.io/badge/Spring%20Cloud-2021.0.9-2878BD" alt="Spring Cloud 2021.0.9">
+  <img src="https://img.shields.io/badge/Spring%20Boot-2.7.18-6DB33F" alt="Spring Boot 2.7.18">
+  <img src="https://img.shields.io/badge/Vue-3-42B883" alt="Vue 3">
+  <img src="https://img.shields.io/badge/Element%20Plus-2-409EFF" alt="Element Plus 2">
+  <a href="https://github.com/Mrglml/saas-restaurant/actions/workflows/ci.yml"><img src="https://github.com/Mrglml/saas-restaurant/actions/workflows/ci.yml/badge.svg?branch=master" alt="master 分支构建状态"></a>
+</p>
 
-## 试用
+<p align="center">
+  <a href="http://47.98.59.19/"><b>在线演示</b></a> ·
+  <a href="#本地启动">快速启动</a> ·
+  <a href="docs/deployment.md">部署文档</a> ·
+  <a href="docs/architecture-review.md">服务架构与排障</a>
+</p>
 
-演示站使用模拟支付和退款，不涉及真实资金。数据由所有试用者共享，请勿填写真实顾客信息。
+食刻云是一套面向单店和连锁餐饮企业的多租户管理系统。顾客用手机扫码点餐，店员在收银台接单，后厨按单制作。总部统一管理菜品、会员和促销，门店自己定价、备货、收货。
 
-登录时填写租户编码 `weiduoduo`，密码为 `123456`。登录页也可以直接选择演示账号。
+## 🍜 新手必读
 
-| 账号 | 角色 | 可查看的门店 |
-| --- | --- | --- |
-| `chain_admin` | 总部管理员 | 全部门店 |
-| `brand_admin` | 品牌管理员 | 所属品牌的门店 |
-| `store_mgr_101` | 西湖店店长 | 西湖店 |
-| `store_mgr_102` | 滨江店店长 | 滨江店 |
+* **商家后台**　打开 [在线演示](http://47.98.59.19/)，在登录页选择演示账号，或按下表填写。演示密码统一为 `123456`。
+* **顾客点餐**　用店长账号进入 [桌台点餐码](http://47.98.59.19/trade/tables)，选择桌台，扫码或复制链接打开 H5。每张桌台的链接都不同。
+* **本地开发**　可以用 [Docker Compose 启动整套系统](#本地启动)，也可以[分别启动后端和前端](docs/deployment.md#分别启动服务)。
 
-单店示例使用租户 `xiaochen`、账号 `boss`，密码相同。
+| 租户编码 | 账号 | 身份 | 适合体验 |
+| --- | --- | --- | --- |
+| `weiduoduo` | `chain_admin` | 总部管理员 | 多店铺货、跨店经营分析 |
+| `weiduoduo` | `brand_admin` | 品牌管理员 | 查看所属品牌的门店 |
+| `weiduoduo` | `store_mgr_101` | 西湖店店长 | 扫码点餐、收银、出餐 |
+| `weiduoduo` | `store_mgr_102` | 滨江店店长 | 切换门店，对比可见订单和库存 |
+| `xiaochen` | `boss` | 单店老板 | 单店经营和会员管理 |
 
-### 从点餐到出餐
+> 演示站使用模拟支付和退款，不涉及真实资金。试用数据由多人共享，请勿录入真实顾客信息。
 
-1. 用店长账号登录，进入[桌台点餐码](http://47.98.59.19/trade/tables)，复制一张桌台的点餐链接，在浏览器里打开。也可以用手机扫描桌码。
-2. 在点餐页选择菜品、规格和数量，以游客身份提交订单并完成模拟支付。
-3. 回到[订单管理](http://47.98.59.19/trade/orders)，按订单号核对菜品和实付金额。在[后厨看板](http://47.98.59.19/trade/kitchen)查看待制作的菜品。
+## 🥢 平台简介
 
-### 门店日常操作
+以两家店卖同一道菜为例，总部只需在商品库建一次菜品，铺到西湖店和滨江店。两家店可以分别设置售价和库存。会员换一家店吃饭，仍能使用同一租户下的积分和余额。店长能查哪些订单、会员和报表，由角色和门店授权决定。
 
-| 要做的事 | 在哪里操作 |
+| 使用端 | 使用者 | 项目目录 | 本地开发端口 |
+| --- | --- | --- | ---: |
+| 商家后台 | 总部、品牌、门店员工 | [frontend/admin](frontend/admin) | 5173 |
+| 扫码点餐 H5 | 到店顾客 | [frontend/h5](frontend/h5) | 5174 |
+| API 网关 | 后台与 H5 共用 | [saas-gateway](saas-gateway) | 8100 |
+
+## 📋 内置功能
+
+### 堂食与收银
+
+| 功能 | 说明 |
 | --- | --- |
-| 总部给多家店上新菜 | [连锁运营中心](http://47.98.59.19/product/releases)可以预览铺货结果。新铺的商品库存为零，门店补录库存后才能销售。 |
-| 根据原料余量备货 | 在[供应链与库存中心](http://47.98.59.19/supply)维护原料、供应商和菜品配方，查看补货建议，创建采购单并分批收货。 |
-| 看会员有没有回来消费 | 在[经营参谋](http://47.98.59.19/ai/insight)输入“过去 30 天会员复购怎么样？发什么券合适？” |
-| 核对会员优惠 | 在会员记录里看积分和余额，在订单里核对优惠券、积分抵扣和退款金额。 |
+| [桌台点餐码](http://47.98.59.19/trade/tables) | 按门店和桌台生成二维码，支持游客点餐和会员登录 |
+| [堂食收银台](http://47.98.59.19/trade/pos) | 店员选桌、选菜、核对金额并收银 |
+| [后厨看板](http://47.98.59.19/trade/kitchen) | 查看待制作菜品，跟进制作和出餐进度 |
+| [订单管理](http://47.98.59.19/trade/orders) | 核对实付金额、券和积分抵扣，处理取消、部分退款和剩余金额退款 |
+| [充值与模拟支付](http://47.98.59.19/trade/topup) | 试用会员充值、支付确认和退款，详见[退款请求规则](docs/deployment.md#支付与退款) |
 
-同一租户的会员可以跨店使用积分和余额。员工能查看哪些会员、订单和报表，取决于账号的角色和门店授权。
+### 连锁与供应链
+
+| 功能 | 说明 |
+| --- | --- |
+| [门店与品牌](http://47.98.59.19/org/stores) | 维护品牌、门店及所属关系 |
+| [连锁运营中心](http://47.98.59.19/product/releases) | 总部选择目标门店，预览铺货结果。新铺商品的初始库存为零，门店补录后才能销售 |
+| [门店商品](http://47.98.59.19/product/store-products) | 按店维护售价、上下架状态和成品库存 |
+| [采购与收货](http://47.98.59.19/supply) | 维护原料和供应商，按补货建议创建采购单，支持分批收货 |
+| [配方与库存](http://47.98.59.19/supply) | 按配方核算成本和可售份数，下单扣料，取消时按原耗料流水回补 |
+
+例如，门店还剩 20 份牛肉面，按配方计算牛肉只够做 12 份，点餐页最多可售 **12 份**。如果顾客取消订单，即使期间改过配方，系统也按下单时实际扣掉的原料数量回补。
+
+### 会员与营销
+
+| 功能 | 说明 |
+| --- | --- |
+| [会员资产](http://47.98.59.19/member/assets) | 查询积分、成长值和储值余额，核对会员权益 |
+| [会员分群](http://47.98.59.19/member/segments) | 结合会员标签筛选人群，配合[精准营销](http://47.98.59.19/marketing/campaigns)开展活动 |
+| [优惠券](http://47.98.59.19/marketing/coupons) | 管理优惠券和[券包](http://47.98.59.19/marketing/coupon-packs)，下单锁券，支付后核销 |
+| [营销活动](http://47.98.59.19/marketing/activities) | 配置会员活动，管理[秒杀与拼团](http://47.98.59.19/marketing/seckill-group)、[积分商城](http://47.98.59.19/marketing/points-mall)和充值奖励 |
+
+### 经营分析与 AI 助手
+
+| 入口 | 可以试试 |
+| --- | --- |
+| [经营与财务](http://47.98.59.19/finance) · [数据报表](http://47.98.59.19/report) | 对比不同门店的营收和订单表现 |
+| [AI 值班店长](http://47.98.59.19/ai/manager) | 开店前查看今天有哪些事需要先处理 |
+| [经营参谋](http://47.98.59.19/ai/insight) | “过去 30 天老客回来得少了，怎么判断是菜品问题还是优惠没吸引力？” |
+| [AI 营销助手](http://47.98.59.19/ai/campaign) | “工作日下午客人少，帮我想个两人到店的促销活动。” |
+
+本地默认使用内置规则。需要调用在线大模型时，按[可选服务](docs/deployment.md#可选服务)配置模型地址、名称和密钥。经营参谋按账号的门店权限取数，报告会标明未能取得的数据。
+
+## 🧭 演示流程
+
+首次体验建议用西湖店店长账号，把商家后台和点餐页分别开在两个窗口，按订单号核对同一笔订单。
+
+```mermaid
+flowchart LR
+    A[桌台点餐码] -->|扫码或打开链接| B[顾客选菜]
+    B -->|游客下单| C[模拟支付]
+    C --> D[订单管理]
+    C --> E[后厨看板]
+    D --> F[核对桌号和实付金额]
+    E --> G[查看菜品和出餐进度]
+```
+
+## 🛠 技术栈
+
+### 框架
+
+| 类别 | 技术 | 用途 |
+| --- | --- | --- |
+| 后端 | JDK 8、Spring Boot 2.7.18、Spring Cloud 2021.0.9 | 服务启动、网关路由、Feign 调用 |
+| 数据库 | MySQL 8、MyBatis-Plus 3.4.1、Flyway 8.5.13 | 数据访问、按服务管理表结构迁移 |
+| 前端 | Vue 3、TypeScript、Vite、Element Plus、Pinia | 商家后台和 H5 采用 Vue 3，后台使用 Element Plus 和 Pinia |
+| 缓存与消息 | Caffeine、Redis、RocketMQ | 本地缓存、分布式锁、会员事件投递 |
+| 部署 | Nginx、Docker Compose、Kubernetes | 静态文件、反向代理、服务编排 |
+
+Redis、RocketMQ 和 Nacos 均可按需启用。依赖版本见 [pom.xml](pom.xml)、[后台 package.json](frontend/admin/package.json) 和 [H5 package.json](frontend/h5/package.json)。
+
+### 微服务
+
+后端包括 3 个公共模块和 12 个服务。网关和认证服务不接业务库，其余 10 个服务各用一个数据库。完整端口和库名见[服务清单](docs/architecture-review.md#服务清单)。
+
+| 项目 | 说明 |
+| --- | --- |
+| [saas-common](saas-common) · [saas-framework](saas-framework) · [saas-api](saas-api) | 公共类型、权限与日志组件、服务间接口 |
+| [saas-gateway](saas-gateway) · [saas-auth](saas-auth) | API 网关、登录与令牌 |
+| [saas-system](saas-system) · [saas-org](saas-org) · [saas-infra](saas-infra) | 租户、角色、品牌门店、登录和操作日志 |
+| [saas-product](saas-product) · [saas-supply](saas-supply) | 商品、售价、成品库存、采购、配方与原料 |
+| [saas-trade](saas-trade) · [saas-pay](saas-pay) | 订单、桌台、出餐、支付和退款 |
+| [saas-member](saas-member) · [saas-marketing](saas-marketing) | 会员资产、优惠券、活动和奖励 |
+| [saas-insight](saas-insight) | 经营数据查询、分析与建议 |
 
 ## 本地启动
 
@@ -55,22 +152,10 @@ docker compose -f deploy/docker-compose.yml ps
 
 启动后访问 [本地后台](http://localhost:8080/) 和 [网关健康检查](http://localhost:8100/actuator/health)。H5 点餐页需要从桌台链接进入。
 
-开发时也可以[分别运行 Java 服务和前端](docs/deployment.md#分别启动服务)。大模型、Redis、RocketMQ 和 Nacos 都是可选项。模型配置和降级行为见[可选服务](docs/deployment.md#可选服务)。
+部署文件见 [deploy](deploy)，演示数据和接口测试脚本见 [scripts](scripts)。
 
-## 代码目录
-
-| 目录 | 内容 |
-| --- | --- |
-| [frontend/admin](frontend/admin) | 商家后台，Vue 3、TypeScript、Element Plus |
-| [frontend/h5](frontend/h5) | 顾客扫码点餐 |
-| [saas-api](saas-api) | 服务间的 Feign 接口、请求和响应类型 |
-| [saas-common](saas-common)、[saas-framework](saas-framework) | 用户上下文、权限校验、异常处理、日志、缓存和消息组件 |
-| [deploy](deploy) | 数据库账号初始化、Compose、Kubernetes 和 Nginx 配置 |
-| [scripts](scripts) | 演示数据、接口测试和数据权限检查 |
-
-后端使用 Spring Boot 2.7、Spring Cloud 和 MySQL 8。根目录的 [pom.xml](pom.xml) 包含 3 个公共模块和 12 个服务，端口及职责见[服务清单](docs/architecture-review.md#服务清单)。
-
-## 运行测试
+<details>
+<summary><b>展开查看本地测试与构建命令</b></summary>
 
 后端集成测试使用本机 MySQL 8，测试库名称以 `_test` 结尾。Flyway 会清空并重建测试库。请使用独立测试实例，账号需有建库、建表和清理测试数据的权限。
 
@@ -92,5 +177,9 @@ npm --prefix frontend/h5 run build
 ```
 
 [持续集成配置](.github/workflows/ci.yml)列出了自动执行的检查。[接口测试和数据准备](docs/deployment.md#接口测试和数据准备)需要运行中的服务。
+
+</details>
+
+## 📄 许可证
 
 仓库尚未声明开源许可证。第三方依赖按各自的许可证使用。
